@@ -827,8 +827,8 @@
   color: var(--uprimfg);
 }
 
-.connector-card-copy {
-  min-width: 0;
+.connector-card-heading {
+  min-inline-size: 0;
 }
 
 .connector-card-actions {
@@ -839,10 +839,6 @@
 }
 
 .connector-card-icon-btn {
-  min-inline-size: 36px;
-  block-size: 36px;
-  padding: 0;
-  justify-content: center;
   color: var(--ufg2);
   border-color: transparent;
   background: transparent;
@@ -851,19 +847,24 @@
 @media (hover: hover) and (pointer: fine) {
   .connector-card-icon-btn:hover {
     color: var(--ufg);
-    background: var(--uprim);
+    background: var(--hover);
   }
 }
 
 .connector-card-icon-btn:focus-visible {
   color: var(--ufg);
-  background: var(--uprim);
+  background: var(--hover);
 }
 
 .connector-card-actions .dialog-icon-trigger {
-  min-inline-size: 36px;
-  block-size: 36px;
   margin-block-start: 0;
+}
+
+@media (pointer: coarse) {
+  .connector-card-actions .btn.icon {
+    min-inline-size: 44px;
+    block-size: 44px;
+  }
 }
 
 .connector-card-title {
@@ -873,7 +874,7 @@
 }
 
 .connector-card-desc {
-  margin: 4px 0 0;
+  margin: 0;
   font-size: 12px;
   line-height: 1.45;
   color: var(--ufg3);

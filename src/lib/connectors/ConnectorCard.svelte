@@ -23,13 +23,13 @@
     <span class="connector-card-icon" aria-hidden="true">
       <Icon name={provider.icon} size={20} />
     </span>
-    <div class="connector-card-copy od-field">
+    <div class="connector-card-heading od-field">
       <h3 class="connector-card-title">{connector.name || provider.label}</h3>
-      <p class="connector-card-desc od-clamp-2">{provider.description}</p>
     </div>
     <div class="connector-card-actions">
       <Button
         type="button"
+        variant="icon"
         class="connector-card-icon-btn"
         title="Edit"
         aria-label={`Edit ${displayName}`}
@@ -58,6 +58,7 @@
       />
     </div>
   </div>
+  <p class="connector-card-desc od-clamp-2">{provider.description}</p>
   <dl class="connector-card-meta">
     <div>
       <dt>Host</dt>

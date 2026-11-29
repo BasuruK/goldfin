@@ -318,8 +318,8 @@
       </div>
 
       <aside class="playground-sidebar" aria-label="Configuration">
-        <div class="playground-sidebar-section">
-          <h2 class="playground-sidebar-title">OCR</h2>
+        <section class="playground-sidebar-section" aria-labelledby="playground-ocr-config-title">
+          <h2 class="playground-sidebar-title" id="playground-ocr-config-title">OCR</h2>
           <div class="playground-controls">
             <Select
               label="Connector"
@@ -367,11 +367,11 @@
           {#if playgroundStore.error}
             <p class="note error" role="alert">{playgroundStore.error}</p>
           {/if}
-        </div>
+        </section>
 
         {#if llmStore.listState === 'loaded' && llmStore.connectors.length > 0}
-          <div class="playground-sidebar-section">
-            <h2 class="playground-sidebar-title">LLM extraction</h2>
+          <section class="playground-sidebar-section" aria-labelledby="playground-llm-config-title">
+            <h2 class="playground-sidebar-title" id="playground-llm-config-title">LLM</h2>
             <div class="playground-controls">
               <Select
                 label="Connector"
@@ -426,7 +426,7 @@
               bind:checked={llmStore.showFullOutput}
               disabled={!llmStore.result || probeBusy}
             />
-          </div>
+          </section>
         {/if}
       </aside>
     </div>
@@ -439,6 +439,7 @@
   .playground-page {
     display: grid;
     gap: 24px;
+    container-type: inline-size;
   }
 
   .playground-layout {
@@ -448,20 +449,16 @@
     align-items: start;
   }
 
-  @media (max-width: 900px) {
+  @container (max-width: 760px) {
     .playground-layout {
       grid-template-columns: minmax(0, 1fr);
-    }
-
-    .playground-sidebar {
-      order: -1;
     }
   }
 
   .playground-main {
     display: grid;
     gap: 24px;
-    min-width: 0;
+    min-inline-size: 0;
   }
 
   .playground-sidebar {
@@ -471,11 +468,20 @@
     border: 1px solid var(--uline);
     border-radius: 8px;
     background: var(--usurf);
-    position: sticky;
-    top: 16px;
     align-self: start;
-    max-block-size: calc(100dvh - 32px);
-    overflow-y: auto;
+    position: static;
+    max-block-size: none;
+    overflow-y: visible;
+  }
+
+  @container (min-width: 761px) {
+    .playground-sidebar {
+      position: sticky;
+      inset-block-start: 16px;
+      max-block-size: calc(100dvh - var(--h-topbar) - 32px);
+      overflow-y: auto;
+      overscroll-behavior: contain;
+    }
   }
 
   .playground-sidebar-section {
