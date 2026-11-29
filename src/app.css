@@ -810,6 +810,7 @@
 .workflows-sidebar-section {
   display: grid;
   gap: 16px;
+  min-inline-size: 0;
 }
 
 .playground-sidebar-section + .playground-sidebar-section,

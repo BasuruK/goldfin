@@ -77,19 +77,16 @@
 </svelte:head>
 
 <div class="workflows-page">
+  <header class="workflows-head od-field">
+    <h1 class="page-title">Workflows</h1>
+    <p class="page-lead">Wire saved Connectors into a directed graph, save it, and run a Probe over one Document.</p>
+  </header>
+
   {#if workflowStore.listState === 'loading' || workflowStore.listState === 'idle'}
-    <header class="workflows-head od-field">
-      <h1 class="page-title">Workflows</h1>
-      <p class="page-lead">Wire saved Connectors into a directed graph, save it, and run a Probe over one Document.</p>
-    </header>
     <Section title="Workflows" id="workflows-loading">
       <p class="note" role="status">Loading Workflows…</p>
     </Section>
   {:else if workflowStore.listState === 'failed'}
-    <header class="workflows-head od-field">
-      <h1 class="page-title">Workflows</h1>
-      <p class="page-lead">Wire saved Connectors into a directed graph, save it, and run a Probe over one Document.</p>
-    </header>
     <Section title="Workflows unavailable" id="workflows-failed">
       <p class="note error" role="alert">{workflowStore.listError}</p>
       <Button type="button" onclick={() => loadWorkflowPage()}>Retry</Button>
@@ -97,11 +94,6 @@
   {:else}
     <div class="workflows-layout">
       <div class="workflows-main">
-        <header class="workflows-head od-field">
-          <h1 class="page-title">Workflows</h1>
-          <p class="page-lead">Wire saved Connectors into a directed graph, save it, and run a Probe over one Document.</p>
-        </header>
-
         {#if workflowStore.saveNotice}
           <p class="note" role="status">{workflowStore.saveNotice}</p>
         {/if}
@@ -203,7 +195,7 @@
               />
 
               <div class="workflow-nodes-head">
-                <h2 class="workflow-section-title">Nodes</h2>
+                <h3 class="workflow-section-title">Nodes</h3>
                 <Button
                   type="button"
                   disabled={workflowStore.saving || workflowStore.probeBusy}
@@ -294,6 +286,7 @@
   .workflow-form {
     display: grid;
     gap: 20px;
+    min-inline-size: 0;
   }
   .workflow-nodes-head {
     display: flex;
@@ -309,6 +302,7 @@
   .workflow-nodes {
     display: grid;
     gap: 16px;
+    min-inline-size: 0;
   }
   .probe-results {
     margin: 16px 0 0;
