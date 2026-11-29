@@ -11,7 +11,7 @@
 
 .DEFAULT_GOAL := help
 
-.PHONY: help check lint lint-go lint-types lint-ts up run watch down migrate logs
+.PHONY: help check lint lint-go lint-types lint-ts up run watch dev down migrate logs
 
 COMPOSE := portless compose
 
@@ -26,6 +26,7 @@ help:
 	@echo "  make up       Start postgres, migrate, api; wait until api is healthy"
 	@echo "  make run      Vite on the host via portless (after make up)"
 	@echo "  make watch    Rebuild api on Go changes (foreground; run make up after)"
+	@echo "  make dev      make up, then Vite and api auto-rebuild in one terminal"
 	@echo "  make down     Stop all services"
 	@echo "  make migrate  Apply migrations"
 	@echo "  make logs     Follow api logs"
@@ -71,6 +72,24 @@ run:
 watch: MAKEFLAGS += -Onone
 watch:
 	$(COMPOSE) up --build --no-deps --watch api
+
+# Background api watch plus foreground `portless run`; Ctrl+C trap stops both (no `make down`).
+dev: MAKEFLAGS += -Onone
+dev:
+	$(MAKE) up
+	@watch_pid=; \
+	status=0; \
+	cleanup() { \
+		if [ -n "$$watch_pid" ] && kill -0 "$$watch_pid" 2>/dev/null; then \
+			kill -TERM "$$watch_pid" 2>/dev/null || true; \
+			wait "$$watch_pid" 2>/dev/null || true; \
+		fi; \
+		$(COMPOSE) stop api 2>/dev/null || true; \
+	}; \
+	trap 'cleanup' EXIT INT TERM; \
+	$(COMPOSE) up --build --no-deps --watch api & watch_pid=$$!; \
+	portless run || status=$$?; \
+	exit $$status
 
 down:
 	$(COMPOSE) down

@@ -33,6 +33,7 @@
     selectOcrConnector,
     stopAnalyze
   } from '#lib/ocr/store.svelte.js';
+  import MasterDetailLayout from '#lib/MasterDetailLayout.svelte';
   import { loadPromptList, promptStore } from '#lib/prompts/store.svelte.js';
 
   const NO_PROMPT_VALUE = '';
@@ -188,19 +189,17 @@
 </script>
 
 <svelte:head>
-  <title>OCR Playground · Goldfin</title>
+  <title>Playground · Goldfin</title>
 </svelte:head>
 
-<div class="playground-page">
-  <header class="playground-head od-field">
-    <h1 class="page-title">OCR Playground</h1>
-    <p class="page-lead">
-      Run one Document through a saved Azure OCR Connector and inspect the extracted text.
-    </p>
-  </header>
-
-  {#if connectorStore.saveNotice}
-    <p class="note" role="status">{connectorStore.saveNotice}</p>
+<div class="playground-page master-detail-page">
+  {#if playgroundStore.listState !== 'loaded' || playgroundStore.connectors.length === 0}
+    <header class="playground-head od-field">
+      <h1 class="page-title">Playground</h1>
+      <p class="page-lead">
+        Run a Document through OCR and LLM Connectors and inspect what each step extracted.
+      </p>
+    </header>
   {/if}
 
   {#if playgroundStore.listState === 'loading' || playgroundStore.listState === 'idle'}
@@ -223,8 +222,132 @@
       </div>
     </Section>
   {:else}
-    <div class="playground-layout">
-      <div class="playground-main">
+    <MasterDetailLayout sidebarLabel="Configuration">
+      {#snippet sidebar()}
+        <section class="master-detail-sidebar-section" aria-labelledby="playground-ocr-config-title">
+          <h2 class="master-detail-sidebar-title" id="playground-ocr-config-title">OCR</h2>
+          <div class="playground-controls">
+            <Select
+              label="Connector"
+              items={connectorItems}
+              bind:value={playgroundStore.connectorId}
+              disabled={probeBusy}
+            />
+            {#if showOcrModelSelect}
+              <Select
+                label="Model"
+                items={ocrModelItems}
+                bind:value={playgroundStore.modelId}
+                disabled={probeBusy || ocrModelItems.length === 0}
+              />
+            {/if}
+            <FileDrop
+              bind:file={playgroundStore.document}
+              accept={DOCUMENT_ACCEPT}
+              label="Document"
+              name="Select a document"
+              disabled={probeBusy}
+              description={`PDF, JPEG, PNG, or DOCX · up to ${Math.round(MAX_DOCUMENT_BYTES / 1_000_000)} MB`}
+            />
+            {#if playgroundStore.documentError}
+              <p class="note error" role="alert">{playgroundStore.documentError}</p>
+            {/if}
+          </div>
+
+          <div class="playground-actions">
+            <Button type="button" disabled={!playgroundStore.busy} onclick={() => stopAnalyze()}>Stop</Button>
+            <Button
+              type="button"
+              class="primary"
+              disabled={analyzeDisabled}
+              aria-busy={playgroundStore.busy}
+              onclick={() => analyzeDocument()}
+            >
+              {playgroundStore.busy ? 'Analyzing…' : 'Analyze'}
+            </Button>
+          </div>
+
+          {#if playgroundStore.stoppedNotice}
+            <p class="note" role="status">{playgroundStore.stoppedNotice}</p>
+          {/if}
+          {#if playgroundStore.error}
+            <p class="note error" role="alert">{playgroundStore.error}</p>
+          {/if}
+        </section>
+
+        {#if llmStore.listState === 'loaded' && llmStore.connectors.length > 0}
+          <section class="master-detail-sidebar-section" aria-labelledby="playground-llm-config-title">
+            <h2 class="master-detail-sidebar-title" id="playground-llm-config-title">LLM</h2>
+            <div class="playground-controls">
+              <Select
+                label="Connector"
+                items={llmConnectorItems}
+                bind:value={llmStore.connectorId}
+                disabled={probeBusy}
+              />
+              <Select
+                label="Model"
+                items={llmModelItems}
+                bind:value={llmStore.modelId}
+                disabled={probeBusy || llmModelItems.length === 0}
+              />
+              {#if promptStore.listState === 'failed'}
+                <div class="playground-field-error">
+                  <p class="note error" role="alert">{promptStore.listError}</p>
+                  <Button type="button" onclick={() => loadPromptList()}>Retry</Button>
+                </div>
+              {:else}
+                <Select
+                  label="Prompt"
+                  items={promptItems}
+                  bind:value={promptSelectValue}
+                  disabled={probeBusy || promptStore.listState === 'loading'}
+                />
+              {/if}
+            </div>
+
+            <div class="playground-actions">
+              <Button type="button" disabled={!llmStore.busy} onclick={() => stopLlm()}>Stop</Button>
+              <Button
+                type="button"
+                class="primary"
+                disabled={llmRunDisabled}
+                aria-busy={llmStore.busy}
+                onclick={() => runLlm(extractionText)}
+              >
+                {llmStore.busy ? 'Running…' : 'Run'}
+              </Button>
+            </div>
+
+            {#if llmStore.stoppedNotice}
+              <p class="note" role="status">{llmStore.stoppedNotice}</p>
+            {/if}
+            {#if llmStore.error}
+              <p class="note error" role="alert">{llmStore.error}</p>
+            {/if}
+
+            <Switch
+              label="Full output"
+              description="Show the raw provider response"
+              bind:checked={llmStore.showFullOutput}
+              disabled={!llmStore.result || probeBusy}
+            />
+          </section>
+        {/if}
+      {/snippet}
+
+      {#snippet main()}
+        <header class="playground-head od-field">
+          <h1 class="page-title">Playground</h1>
+          <p class="page-lead">
+            Run a Document through OCR and LLM Connectors and inspect what each step extracted.
+          </p>
+        </header>
+
+        {#if connectorStore.saveNotice}
+          <p class="note" role="status">{connectorStore.saveNotice}</p>
+        {/if}
+
         <Section title="Extraction" id="playground-extraction">
           <div class="playground-extraction">
             <dl class="playground-stats">
@@ -315,121 +438,8 @@
             </div>
           {/if}
         </Section>
-      </div>
-
-      <aside class="playground-sidebar" aria-label="Configuration">
-        <section class="playground-sidebar-section" aria-labelledby="playground-ocr-config-title">
-          <h2 class="playground-sidebar-title" id="playground-ocr-config-title">OCR</h2>
-          <div class="playground-controls">
-            <Select
-              label="Connector"
-              items={connectorItems}
-              bind:value={playgroundStore.connectorId}
-              disabled={probeBusy}
-            />
-            {#if showOcrModelSelect}
-              <Select
-                label="Model"
-                items={ocrModelItems}
-                bind:value={playgroundStore.modelId}
-                disabled={probeBusy || ocrModelItems.length === 0}
-              />
-            {/if}
-            <FileDrop
-              bind:file={playgroundStore.document}
-              accept={DOCUMENT_ACCEPT}
-              label="Document"
-              name="Select a document"
-              disabled={probeBusy}
-              description={`PDF, JPEG, PNG, or DOCX · up to ${Math.round(MAX_DOCUMENT_BYTES / 1_000_000)} MB`}
-            />
-            {#if playgroundStore.documentError}
-              <p class="note error" role="alert">{playgroundStore.documentError}</p>
-            {/if}
-          </div>
-
-          <div class="playground-actions">
-            <Button type="button" disabled={!playgroundStore.busy} onclick={() => stopAnalyze()}>Stop</Button>
-            <Button
-              type="button"
-              class="primary"
-              disabled={analyzeDisabled}
-              aria-busy={playgroundStore.busy}
-              onclick={() => analyzeDocument()}
-            >
-              {playgroundStore.busy ? 'Analyzing…' : 'Analyze'}
-            </Button>
-          </div>
-
-          {#if playgroundStore.stoppedNotice}
-            <p class="note" role="status">{playgroundStore.stoppedNotice}</p>
-          {/if}
-          {#if playgroundStore.error}
-            <p class="note error" role="alert">{playgroundStore.error}</p>
-          {/if}
-        </section>
-
-        {#if llmStore.listState === 'loaded' && llmStore.connectors.length > 0}
-          <section class="playground-sidebar-section" aria-labelledby="playground-llm-config-title">
-            <h2 class="playground-sidebar-title" id="playground-llm-config-title">LLM</h2>
-            <div class="playground-controls">
-              <Select
-                label="Connector"
-                items={llmConnectorItems}
-                bind:value={llmStore.connectorId}
-                disabled={probeBusy}
-              />
-              <Select
-                label="Model"
-                items={llmModelItems}
-                bind:value={llmStore.modelId}
-                disabled={probeBusy || llmModelItems.length === 0}
-              />
-              {#if promptStore.listState === 'failed'}
-                <div class="playground-field-error">
-                  <p class="note error" role="alert">{promptStore.listError}</p>
-                  <Button type="button" onclick={() => loadPromptList()}>Retry</Button>
-                </div>
-              {:else}
-                <Select
-                  label="Prompt"
-                  items={promptItems}
-                  bind:value={promptSelectValue}
-                  disabled={probeBusy || promptStore.listState === 'loading'}
-                />
-              {/if}
-            </div>
-
-            <div class="playground-actions">
-              <Button type="button" disabled={!llmStore.busy} onclick={() => stopLlm()}>Stop</Button>
-              <Button
-                type="button"
-                class="primary"
-                disabled={llmRunDisabled}
-                aria-busy={llmStore.busy}
-                onclick={() => runLlm(extractionText)}
-              >
-                {llmStore.busy ? 'Running…' : 'Run'}
-              </Button>
-            </div>
-
-            {#if llmStore.stoppedNotice}
-              <p class="note" role="status">{llmStore.stoppedNotice}</p>
-            {/if}
-            {#if llmStore.error}
-              <p class="note error" role="alert">{llmStore.error}</p>
-            {/if}
-
-            <Switch
-              label="Full output"
-              description="Show the raw provider response"
-              bind:checked={llmStore.showFullOutput}
-              disabled={!llmStore.result || probeBusy}
-            />
-          </section>
-        {/if}
-      </aside>
-    </div>
+      {/snippet}
+    </MasterDetailLayout>
   {/if}
 </div>
 

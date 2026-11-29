@@ -103,7 +103,7 @@ for (const viewport of [{ width: 1280, height: 800 }, { width: 375, height: 720 
       await page.getByRole('button', { name: 'Open navigation', exact: true }).click();
     }
     await page.screenshot({ path: `test-results/playground-${viewport.width}.png`, fullPage: true });
-    const link = page.getByRole('link', { name: 'OCR Playground', exact: true });
+    const link = page.getByRole('link', { name: 'Playground', exact: true });
     await link.focus();
     await expect(link).toBeFocused();
   });
