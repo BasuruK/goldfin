@@ -412,7 +412,7 @@ for (const viewport of [{ width: 1280, height: 900 }, { width: 375, height: 720 
     const longOcrName =
       'Upstreamnodewithalongunbrokennamethatwouldoverflowwithoutmininlinesizezero';
     await page.getByLabel('Node name', { exact: true }).first().fill(longOcrName);
-    const sidebar = page.locator('.workflows-sidebar');
+    const sidebar = page.locator('.master-detail-sidebar');
     await expect(sidebar).toBeVisible();
     await expect.poll(async () =>
       sidebar.evaluate(el => getComputedStyle(el).position)

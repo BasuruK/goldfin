@@ -33,6 +33,7 @@
     selectOcrConnector,
     stopAnalyze
   } from '#lib/ocr/store.svelte.js';
+  import MasterDetailLayout from '#lib/MasterDetailLayout.svelte';
   import { loadPromptList, promptStore } from '#lib/prompts/store.svelte.js';
 
   const NO_PROMPT_VALUE = '';
@@ -188,15 +189,15 @@
 </script>
 
 <svelte:head>
-  <title>OCR Playground · Goldfin</title>
+  <title>Playground · Goldfin</title>
 </svelte:head>
 
-<div class="playground-page">
+<div class="playground-page master-detail-page">
   {#if playgroundStore.listState !== 'loaded' || playgroundStore.connectors.length === 0}
     <header class="playground-head od-field">
-      <h1 class="page-title">OCR Playground</h1>
+      <h1 class="page-title">Playground</h1>
       <p class="page-lead">
-        Run one Document through a saved Azure OCR Connector and inspect the extracted text.
+        Run a Document through OCR and LLM Connectors and inspect what each step extracted.
       </p>
     </header>
   {/if}
@@ -221,10 +222,10 @@
       </div>
     </Section>
   {:else}
-    <div class="playground-layout">
-      <aside class="playground-sidebar" aria-label="Configuration">
-        <section class="playground-sidebar-section" aria-labelledby="playground-ocr-config-title">
-          <h2 class="playground-sidebar-title" id="playground-ocr-config-title">OCR</h2>
+    <MasterDetailLayout sidebarLabel="Configuration">
+      {#snippet sidebar()}
+        <section class="master-detail-sidebar-section" aria-labelledby="playground-ocr-config-title">
+          <h2 class="master-detail-sidebar-title" id="playground-ocr-config-title">OCR</h2>
           <div class="playground-controls">
             <Select
               label="Connector"
@@ -275,8 +276,8 @@
         </section>
 
         {#if llmStore.listState === 'loaded' && llmStore.connectors.length > 0}
-          <section class="playground-sidebar-section" aria-labelledby="playground-llm-config-title">
-            <h2 class="playground-sidebar-title" id="playground-llm-config-title">LLM</h2>
+          <section class="master-detail-sidebar-section" aria-labelledby="playground-llm-config-title">
+            <h2 class="master-detail-sidebar-title" id="playground-llm-config-title">LLM</h2>
             <div class="playground-controls">
               <Select
                 label="Connector"
@@ -333,13 +334,13 @@
             />
           </section>
         {/if}
-      </aside>
+      {/snippet}
 
-      <div class="playground-main">
+      {#snippet main()}
         <header class="playground-head od-field">
-          <h1 class="page-title">OCR Playground</h1>
+          <h1 class="page-title">Playground</h1>
           <p class="page-lead">
-            Run one Document through a saved Azure OCR Connector and inspect the extracted text.
+            Run a Document through OCR and LLM Connectors and inspect what each step extracted.
           </p>
         </header>
 
@@ -437,8 +438,8 @@
             </div>
           {/if}
         </Section>
-      </div>
-    </div>
+      {/snippet}
+    </MasterDetailLayout>
   {/if}
 </div>
 

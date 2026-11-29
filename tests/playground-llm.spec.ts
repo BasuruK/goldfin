@@ -42,7 +42,7 @@ function llmSection(page: import('@playwright/test').Page) {
 }
 
 function llmConfig(page: import('@playwright/test').Page) {
-  return page.locator('.playground-sidebar');
+  return page.locator('.master-detail-sidebar');
 }
 
 async function runOcrThenLlm(page: import('@playwright/test').Page) {

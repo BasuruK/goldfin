@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onDestroy, onMount } from 'svelte';
   import { Button, Input, Section, Select } from '$goldfin/lib/index.js';
+  import MasterDetailLayout from '#lib/MasterDetailLayout.svelte';
   import {
     disposePromptsPage,
     getPromptSelectItems,
@@ -33,17 +34,20 @@
   <title>Prompts · Goldfin</title>
 </svelte:head>
 
-<div class="prompts-page">
-  <header class="od-field">
-    <h1 class="page-title">Prompts</h1>
-    <p class="page-lead">Save system instructions and select them on LLM nodes.</p>
-  </header>
-
+<div class="prompts-page master-detail-page">
   {#if promptStore.listState === 'loading' || promptStore.listState === 'idle'}
+    <header class="od-field">
+      <h1 class="page-title">Prompts</h1>
+      <p class="page-lead">Save system instructions and select them on LLM nodes.</p>
+    </header>
     <Section title="Prompts" id="prompts-loading">
       <p class="note" role="status">Loading Prompts…</p>
     </Section>
   {:else if promptStore.listState === 'failed'}
+    <header class="od-field">
+      <h1 class="page-title">Prompts</h1>
+      <p class="page-lead">Save system instructions and select them on LLM nodes.</p>
+    </header>
     <Section title="Prompts unavailable" id="prompts-failed">
       <p class="note" role="alert">{promptStore.listError}</p>
       <Button type="button" onclick={() => loadPromptList()}>Retry</Button>
@@ -56,73 +60,80 @@
         void savePrompt();
       }}
     >
-      <div class="prompt-toolbar">
-        <Select
-          label="Saved prompt"
-          items={selectItems}
-          bind:value={getSelectedValue, selectPromptValue}
-          disabled={promptStore.saving}
-        />
-        <Input
-          label="Prompt name"
-          maxlength={80}
-          required
-          bind:value={promptStore.name}
-          disabled={promptStore.saving}
-          oninput={() => markPromptDirty()}
-        />
-        <Button type="submit" class="primary" disabled={saveDisabled}>
-          {promptStore.saving ? 'Saving…' : 'Save prompt'}
-        </Button>
-      </div>
+      <MasterDetailLayout sidebarLabel="Prompt library">
+        {#snippet sidebar()}
+          <section class="master-detail-sidebar-section" aria-labelledby="prompts-library-title">
+            <h2 class="master-detail-sidebar-title" id="prompts-library-title">Library</h2>
+            <div class="prompt-toolbar">
+              <Select
+                label="Saved prompt"
+                items={selectItems}
+                bind:value={getSelectedValue, selectPromptValue}
+                disabled={promptStore.saving}
+              />
+              <Input
+                label="Prompt name"
+                maxlength={80}
+                required
+                bind:value={promptStore.name}
+                disabled={promptStore.saving}
+                oninput={() => markPromptDirty()}
+              />
+              <Button type="submit" class="primary" disabled={saveDisabled}>
+                {promptStore.saving ? 'Saving…' : 'Save prompt'}
+              </Button>
+            </div>
+          </section>
+        {/snippet}
 
-      <Section title="Prompt content" id="prompt-content">
-        <div class="field">
-          <label class="label" for="prompt-content-field">System instructions</label>
-          <textarea
-            id="prompt-content-field"
-            class="input prompt-editor"
-            spellcheck="false"
-            placeholder="Write system instructions in Markdown…"
-            bind:value={promptStore.content}
-            disabled={promptStore.saving}
-            oninput={() => markPromptDirty()}
-          ></textarea>
-        </div>
-      </Section>
+        {#snippet main()}
+          <header class="od-field">
+            <h1 class="page-title">Prompts</h1>
+            <p class="page-lead">Save system instructions and select them on LLM nodes.</p>
+          </header>
 
-      {#if promptStore.saveError}
-        <p class="note error" role="alert">{promptStore.saveError}</p>
-      {/if}
-      <p class="note" role="status">{promptStore.statusMessage}</p>
+          <Section title="Prompt content" id="prompt-content">
+            <div class="field">
+              <label class="label" for="prompt-content-field">System instructions</label>
+              <textarea
+                id="prompt-content-field"
+                class="input prompt-editor"
+                spellcheck="false"
+                placeholder="Write system instructions in Markdown…"
+                bind:value={promptStore.content}
+                disabled={promptStore.saving}
+                oninput={() => markPromptDirty()}
+              ></textarea>
+            </div>
+          </Section>
+
+          {#if promptStore.saveError}
+            <p class="note error" role="alert">{promptStore.saveError}</p>
+          {/if}
+          <p class="note" role="status">{promptStore.statusMessage}</p>
+        {/snippet}
+      </MasterDetailLayout>
     </form>
   {/if}
 </div>
 
 <style>
   .prompts-page {
-    display: flex;
-    flex-direction: column;
+    display: grid;
     gap: 24px;
+  }
+
+  .prompts-page:not(:has(.master-detail-layout)) {
     max-inline-size: 960px;
   }
 
   .prompt-form {
-    display: flex;
-    flex-direction: column;
-    gap: 16px;
+    display: contents;
   }
 
   .prompt-toolbar {
     display: grid;
     gap: 16px;
-  }
-
-  @media (min-width: 768px) {
-    .prompt-toolbar {
-      grid-template-columns: minmax(12rem, 1fr) minmax(12rem, 1fr) auto;
-      align-items: end;
-    }
   }
 
   /* `.input` gives the border, fill and focus ring; this makes it a tall editor. */

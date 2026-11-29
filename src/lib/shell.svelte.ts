@@ -72,7 +72,7 @@ export const NAV: NavGroup[] = [
   {
     label: 'Integrations',
     items: [
-      { href: '/playground/', label: 'OCR Playground', icon: 'file' },
+      { href: '/playground/', label: 'Playground', icon: 'file' },
       { href: '/workflows/', label: 'Workflows', icon: 'link' },
       { href: '/prompts/', label: 'Prompts', icon: 'branch' },
       { href: '/connectors/', label: 'Connectors', icon: 'plug' }

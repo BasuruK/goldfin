@@ -12,6 +12,7 @@
     Spinner
   } from '$goldfin/lib/index.js';
   import { DOCUMENT_ACCEPT, validateDocument } from '#lib/ocr/documents.js';
+  import MasterDetailLayout from '#lib/MasterDetailLayout.svelte';
   import DagView from '#lib/workflows/DagView.svelte';
   import WorkflowNodeCard from '#lib/workflows/WorkflowNodeCard.svelte';
   import {
@@ -76,7 +77,7 @@
   <title>Workflows · Goldfin</title>
 </svelte:head>
 
-<div class="workflows-page">
+<div class="workflows-page master-detail-page">
   {#if workflowStore.listState === 'loading' || workflowStore.listState === 'idle'}
     <header class="workflows-head od-field">
       <h1 class="page-title">Workflows</h1>
@@ -95,10 +96,10 @@
       <Button type="button" onclick={() => loadWorkflowPage()}>Retry</Button>
     </Section>
   {:else}
-    <div class="workflows-layout">
-      <aside class="workflows-sidebar" aria-label="Configuration">
-        <section class="workflows-sidebar-section" aria-labelledby="workflows-config-title">
-          <h2 class="workflows-sidebar-title" id="workflows-config-title">Workflow</h2>
+    <MasterDetailLayout sidebarLabel="Configuration">
+      {#snippet sidebar()}
+        <section class="master-detail-sidebar-section" aria-labelledby="workflows-config-title">
+          <h2 class="master-detail-sidebar-title" id="workflows-config-title">Workflow</h2>
           <div class="workflows-toolbar">
             {#if selectItems.length > 0}
               <Select
@@ -178,8 +179,8 @@
         </section>
 
         {#if workflowStore.draft}
-          <section class="workflows-sidebar-section" aria-labelledby="workflows-probe-config-title" id="workflow-probe">
-            <h2 class="workflows-sidebar-title" id="workflows-probe-config-title">Probe</h2>
+          <section class="master-detail-sidebar-section" aria-labelledby="workflows-probe-config-title" id="workflow-probe">
+            <h2 class="master-detail-sidebar-title" id="workflows-probe-config-title">Probe</h2>
             <div class="workflows-controls">
               <FileDrop
                 bind:file={() => workflowStore.probeDocument, setProbeDocument}
@@ -209,9 +210,9 @@
             </div>
           </section>
         {/if}
-      </aside>
+      {/snippet}
 
-      <div class="workflows-main">
+      {#snippet main()}
         <header class="workflows-head od-field">
           <h1 class="page-title">Workflows</h1>
           <p class="page-lead">Wire saved Connectors into a directed graph, save it, and run a Probe over one Document.</p>
@@ -275,8 +276,8 @@
             <p class="note">Choose a saved Workflow from the list or start a new one.</p>
           </Section>
         {/if}
-      </div>
-    </div>
+      {/snippet}
+    </MasterDetailLayout>
   {/if}
 </div>
 
