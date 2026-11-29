@@ -77,176 +77,206 @@
 </svelte:head>
 
 <div class="workflows-page">
-  <header class="workflows-head od-field">
-    <h1 class="page-title">Workflows</h1>
-    <p class="page-lead">Wire saved Connectors into a directed graph, save it, and run a Probe over one Document.</p>
-  </header>
-
   {#if workflowStore.listState === 'loading' || workflowStore.listState === 'idle'}
+    <header class="workflows-head od-field">
+      <h1 class="page-title">Workflows</h1>
+      <p class="page-lead">Wire saved Connectors into a directed graph, save it, and run a Probe over one Document.</p>
+    </header>
     <Section title="Workflows" id="workflows-loading">
       <p class="note" role="status">Loading Workflows…</p>
     </Section>
   {:else if workflowStore.listState === 'failed'}
+    <header class="workflows-head od-field">
+      <h1 class="page-title">Workflows</h1>
+      <p class="page-lead">Wire saved Connectors into a directed graph, save it, and run a Probe over one Document.</p>
+    </header>
     <Section title="Workflows unavailable" id="workflows-failed">
       <p class="note error" role="alert">{workflowStore.listError}</p>
       <Button type="button" onclick={() => loadWorkflowPage()}>Retry</Button>
     </Section>
   {:else}
-    <div class="workflows-toolbar">
-      {#if selectItems.length > 0}
-        <Select
-          label="Saved workflow"
-          items={selectItems}
-          placeholder="Choose a saved Workflow"
-          bind:value={() => workflowStore.selection ?? '', (value: string) => selectWorkflow(value)}
-          disabled={workflowStore.saving || workflowStore.probeBusy || workflowStore.deleteBusy}
-        />
-      {/if}
-      <Button
-        type="button"
-        class="primary"
-        disabled={workflowStore.saving || workflowStore.probeBusy || workflowStore.deleteBusy}
-        onclick={() => startNewWorkflow()}
-      >
-        <Icon name="branch" size={16} />
-        New workflow
-      </Button>
-    </div>
+    <div class="workflows-layout">
+      <div class="workflows-main">
+        <header class="workflows-head od-field">
+          <h1 class="page-title">Workflows</h1>
+          <p class="page-lead">Wire saved Connectors into a directed graph, save it, and run a Probe over one Document.</p>
+        </header>
 
-    {#if workflowStore.saveNotice}
-      <p class="note" role="status">{workflowStore.saveNotice}</p>
-    {/if}
+        {#if workflowStore.saveNotice}
+          <p class="note" role="status">{workflowStore.saveNotice}</p>
+        {/if}
 
-    {#if workflowStore.draft}
-      <form
-        class="workflow-form"
-        onsubmit={(event) => {
-          event.preventDefault();
-          void saveWorkflowDraft();
-        }}
-      >
-        <Input
-          label="Workflow name"
-          maxlength={80}
-          required
-          bind:value={() => workflowStore.draft?.name ?? '', setWorkflowName}
-          disabled={workflowStore.saving || workflowStore.probeBusy}
-        />
+        {#if workflowStore.draft}
+          <Section title="Graph" id="workflow-graph">
+            {#if workflowStore.draft.nodes.length === 0}
+              <p class="note">Add nodes to build the Workflow.</p>
+            {:else}
+              <DagView nodes={workflowStore.draft.nodes} {providerType} />
+            {/if}
+          </Section>
 
-        <Section title="Graph" id="workflow-graph">
-          {#if workflowStore.draft.nodes.length === 0}
-            <p class="note">Add nodes to build the Workflow.</p>
-          {:else}
-            <DagView nodes={workflowStore.draft.nodes} {providerType} />
+          {#if workflowStore.probeBusy || workflowStore.probeResult || workflowStore.probeError}
+            <Section title="Probe results" id="workflow-probe-results">
+              {#if workflowStore.probeError}
+                <p class="note error" role="alert">{workflowStore.probeError}</p>
+              {/if}
+              {#if workflowStore.probeBusy}
+                <p class="note" role="status"><Spinner tone="key" label="Running Workflow Probe" /></p>
+              {/if}
+              {#if workflowStore.probeResult}
+                <ol class="probe-results">
+                  {#each workflowStore.probeResult.nodes as item (item.nodeId)}
+                    <li class="probe-node" data-sink={workflowStore.probeSinkIds[item.nodeId] ? 'true' : 'false'}>
+                      <header class="probe-node-head">
+                        <h3 class="probe-node-title">{item.nodeName}</h3>
+                        <Pill variant={item.status === 'failed' ? 'missing' : item.status === 'incomplete' ? 'running-pill' : 'ok-pill'}>
+                          {item.status}
+                        </Pill>
+                        {#if item.stopReason}
+                          <Pill>{item.stopReason}</Pill>
+                        {/if}
+                        {#if item.promptVersion}
+                          <span class="probe-meta">Prompt v{item.promptVersion}</span>
+                        {/if}
+                        <span class="probe-meta">{item.durationMs} ms</span>
+                      </header>
+                      {#if item.status === 'failed'}
+                        <p class="note error" role="alert">{item.error}</p>
+                      {:else if item.text}
+                        <pre class="probe-text">{item.text}</pre>
+                      {/if}
+                    </li>
+                  {/each}
+                </ol>
+              {/if}
+            </Section>
           {/if}
-        </Section>
-
-        <div class="workflow-nodes-head">
-          <h2 class="workflow-section-title">Nodes</h2>
-          <Button
-            type="button"
-            disabled={workflowStore.saving || workflowStore.probeBusy}
-            onclick={() => addWorkflowNode()}
-          >
-            Add node
-          </Button>
-        </div>
-
-        <div class="workflow-nodes">
-          {#each workflowStore.draft.nodes as node (node.id)}
-            <WorkflowNodeCard {node} />
-          {/each}
-        </div>
-
-        <div class="workflow-actions">
-          <Button type="submit" class="primary" disabled={workflowStore.saving || workflowStore.probeBusy}>
-            {workflowStore.saving ? 'Saving…' : 'Save workflow'}
-          </Button>
-          {#if workflowStore.selection}
-            <ConfirmDialog
-              trigger="Delete workflow"
-              title="Delete this Workflow?"
-              description="This removes the saved Workflow. Connectors and Prompts stay."
-              action="Delete"
-              tone="bad"
-              icon="trash"
-              onConfirm={() => deleteSelectedWorkflow()}
-            />
-          {/if}
-        </div>
-
-        {#if workflowStore.saveError}
-          <p class="note error" role="alert">{workflowStore.saveError}</p>
+        {:else if workflowStore.workflows.length === 0}
+          <Section title="No workflows yet" id="workflows-empty">
+            <p class="note">Create a Workflow to wire OCR and LLM Connectors.</p>
+          </Section>
+        {:else}
+          <Section title="Pick or create" id="workflows-pick">
+            <p class="note">Choose a saved Workflow from the list or start a new one.</p>
+          </Section>
         {/if}
-      </form>
+      </div>
 
-      <Section title="Workflow Probe" id="workflow-probe">
-        <FileDrop
-          bind:file={() => workflowStore.probeDocument, setProbeDocument}
-          accept={DOCUMENT_ACCEPT}
-          label="Document"
-          name="Select a document"
-          disabled={workflowStore.probeBusy}
-        />
-        {#if documentValidation}
-          <p class="note error" role="alert">{documentValidation}</p>
-        {:else if workflowStore.probeError}
-          <p class="note error" role="alert">{workflowStore.probeError}</p>
-        {/if}
-        {#if probeBlockedReason && !workflowStore.probeBusy}
-          <p class="note" role="status">{probeBlockedReason}</p>
-        {/if}
-        <div class="probe-actions">
-          <Button type="button" disabled={!workflowStore.probeBusy} onclick={() => stopWorkflowProbe()}>Stop</Button>
-          <Button
-            type="button"
-            class="primary"
-            disabled={probeRunDisabled}
-            aria-busy={workflowStore.probeBusy}
-            onclick={() => runWorkflowProbeFromStore()}
-          >
-            {workflowStore.probeBusy ? 'Running…' : 'Run Probe'}
-          </Button>
-        </div>
-        {#if workflowStore.probeBusy}
-          <p class="note" role="status"><Spinner tone="key" label="Running Workflow Probe" /></p>
-        {/if}
-        {#if workflowStore.probeResult}
-          <ol class="probe-results">
-            {#each workflowStore.probeResult.nodes as item (item.nodeId)}
-              <li class="probe-node" data-sink={workflowStore.probeSinkIds[item.nodeId] ? 'true' : 'false'}>
-                <header class="probe-node-head">
-                  <h3 class="probe-node-title">{item.nodeName}</h3>
-                  <Pill variant={item.status === 'failed' ? 'missing' : item.status === 'incomplete' ? 'running-pill' : 'ok-pill'}>
-                    {item.status}
-                  </Pill>
-                  {#if item.stopReason}
-                    <Pill>{item.stopReason}</Pill>
-                  {/if}
-                  {#if item.promptVersion}
-                    <span class="probe-meta">Prompt v{item.promptVersion}</span>
-                  {/if}
-                  <span class="probe-meta">{item.durationMs} ms</span>
-                </header>
-                {#if item.status === 'failed'}
-                  <p class="note error" role="alert">{item.error}</p>
-                {:else if item.text}
-                  <pre class="probe-text">{item.text}</pre>
+      <aside class="workflows-sidebar" aria-label="Configuration">
+        <section class="workflows-sidebar-section" aria-labelledby="workflows-config-title">
+          <h2 class="workflows-sidebar-title" id="workflows-config-title">Workflow</h2>
+          <div class="workflows-toolbar">
+            {#if selectItems.length > 0}
+              <Select
+                label="Saved workflow"
+                items={selectItems}
+                placeholder="Choose a saved Workflow"
+                bind:value={() => workflowStore.selection ?? '', (value: string) => selectWorkflow(value)}
+                disabled={workflowStore.saving || workflowStore.probeBusy || workflowStore.deleteBusy}
+              />
+            {/if}
+            <Button
+              type="button"
+              class="primary"
+              disabled={workflowStore.saving || workflowStore.probeBusy || workflowStore.deleteBusy}
+              onclick={() => startNewWorkflow()}
+            >
+              <Icon name="branch" size={16} />
+              New workflow
+            </Button>
+          </div>
+
+          {#if workflowStore.draft}
+            <form
+              class="workflow-form"
+              onsubmit={(event) => {
+                event.preventDefault();
+                void saveWorkflowDraft();
+              }}
+            >
+              <Input
+                label="Workflow name"
+                maxlength={80}
+                required
+                bind:value={() => workflowStore.draft?.name ?? '', setWorkflowName}
+                disabled={workflowStore.saving || workflowStore.probeBusy}
+              />
+
+              <div class="workflow-nodes-head">
+                <h2 class="workflow-section-title">Nodes</h2>
+                <Button
+                  type="button"
+                  disabled={workflowStore.saving || workflowStore.probeBusy}
+                  onclick={() => addWorkflowNode()}
+                >
+                  Add node
+                </Button>
+              </div>
+
+              <div class="workflow-nodes">
+                {#each workflowStore.draft.nodes as node (node.id)}
+                  <WorkflowNodeCard {node} />
+                {/each}
+              </div>
+
+              <div class="workflow-actions">
+                <Button type="submit" class="primary" disabled={workflowStore.saving || workflowStore.probeBusy}>
+                  {workflowStore.saving ? 'Saving…' : 'Save workflow'}
+                </Button>
+                {#if workflowStore.selection}
+                  <ConfirmDialog
+                    trigger="Delete workflow"
+                    title="Delete this Workflow?"
+                    description="This removes the saved Workflow. Connectors and Prompts stay."
+                    action="Delete"
+                    tone="bad"
+                    icon="trash"
+                    onConfirm={() => deleteSelectedWorkflow()}
+                  />
                 {/if}
-              </li>
-            {/each}
-          </ol>
+              </div>
+
+              {#if workflowStore.saveError}
+                <p class="note error" role="alert">{workflowStore.saveError}</p>
+              {/if}
+            </form>
+          {/if}
+        </section>
+
+        {#if workflowStore.draft}
+          <section class="workflows-sidebar-section" aria-labelledby="workflows-probe-config-title" id="workflow-probe">
+            <h2 class="workflows-sidebar-title" id="workflows-probe-config-title">Probe</h2>
+            <div class="workflows-controls">
+              <FileDrop
+                bind:file={() => workflowStore.probeDocument, setProbeDocument}
+                accept={DOCUMENT_ACCEPT}
+                label="Document"
+                name="Select a document"
+                disabled={workflowStore.probeBusy}
+              />
+              {#if documentValidation}
+                <p class="note error" role="alert">{documentValidation}</p>
+              {/if}
+              {#if probeBlockedReason && !workflowStore.probeBusy}
+                <p class="note" role="status">{probeBlockedReason}</p>
+              {/if}
+            </div>
+            <div class="probe-actions">
+              <Button type="button" disabled={!workflowStore.probeBusy} onclick={() => stopWorkflowProbe()}>Stop</Button>
+              <Button
+                type="button"
+                class="primary"
+                disabled={probeRunDisabled}
+                aria-busy={workflowStore.probeBusy}
+                onclick={() => runWorkflowProbeFromStore()}
+              >
+                {workflowStore.probeBusy ? 'Running…' : 'Run Probe'}
+              </Button>
+            </div>
+          </section>
         {/if}
-      </Section>
-    {:else if workflowStore.workflows.length === 0}
-      <Section title="No workflows yet" id="workflows-empty">
-        <p class="note">Create a Workflow to wire OCR and LLM Connectors.</p>
-      </Section>
-    {:else}
-      <Section title="Pick or create" id="workflows-pick">
-        <p class="note">Choose a saved Workflow from the list or start a new one.</p>
-      </Section>
-    {/if}
+      </aside>
+    </div>
   {/if}
 </div>
 
@@ -279,18 +309,6 @@
   .workflow-nodes {
     display: grid;
     gap: 16px;
-  }
-  .workflow-actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 12px;
-    align-items: center;
-  }
-  .probe-actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 12px;
-    align-items: center;
   }
   .probe-results {
     margin: 16px 0 0;
