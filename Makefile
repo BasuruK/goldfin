@@ -73,11 +73,12 @@ watch: MAKEFLAGS += -Onone
 watch:
 	$(COMPOSE) up --build --no-deps --watch api
 
-# Background `make watch` plus foreground `make run`; Ctrl+C trap stops both (no `make down`).
+# Background api watch plus foreground `portless run`; Ctrl+C trap stops both (no `make down`).
 dev: MAKEFLAGS += -Onone
 dev:
 	$(MAKE) up
 	@watch_pid=; \
+	status=0; \
 	cleanup() { \
 		if [ -n "$$watch_pid" ] && kill -0 "$$watch_pid" 2>/dev/null; then \
 			kill -TERM "$$watch_pid" 2>/dev/null || true; \
@@ -86,9 +87,9 @@ dev:
 		$(COMPOSE) stop api 2>/dev/null || true; \
 	}; \
 	trap 'cleanup' EXIT INT TERM; \
-	$(MAKE) watch & watch_pid=$$!; \
-	portless run; \
-	cleanup
+	$(COMPOSE) up --build --no-deps --watch api & watch_pid=$$!; \
+	portless run || status=$$?; \
+	exit $$status
 
 down:
 	$(COMPOSE) down

@@ -754,6 +754,7 @@
 .view:has(.master-detail-page) {
   max-inline-size: none;
   gap: 0;
+  container-type: inline-size;
 }
 
 /* ── Master-detail config panel ─────────────────────────────────────────── */
@@ -846,13 +847,17 @@
   padding: 0;
 }
 
-/* Straddles the panel edge like the nav rail toggle. */
+/* Straddles the panel edge like the nav rail toggle; sticky so it stays beside the sidebar viewport. */
 .master-detail-layout > .master-detail-toggle {
-  position: absolute;
-  inset-block-start: 50%;
-  inset-inline-start: min(360px, 100%);
-  translate: -50% -50%;
+  position: sticky;
+  inset-block-start: calc((100dvh - var(--h-topbar)) / 2 - 15px);
+  grid-column: 1;
+  grid-row: 1;
+  justify-self: end;
+  align-self: start;
+  translate: 50% 0;
   margin: 0;
+  margin-inline-end: -12px;
   inline-size: 24px;
   width: 24px;
   min-inline-size: 0;
@@ -867,8 +872,6 @@
   cursor: pointer;
   color: var(--ufg2);
   z-index: 2;
-  grid-column: 1 / -1;
-  grid-row: 1;
   pointer-events: auto;
 }
 
@@ -889,8 +892,9 @@
 }
 
 .master-detail-layout[data-panel-collapsed='true'] > .master-detail-toggle {
-  inset-inline-start: 0;
-  translate: 0 -50%;
+  justify-self: start;
+  translate: -50% 0;
+  margin-inline-end: 0;
   margin-inline-start: -12px;
 }
 
@@ -929,6 +933,13 @@
     overflow-y: visible;
     block-size: auto;
     max-block-size: none;
+  }
+
+  .master-detail-layout[data-panel-collapsed='true'] .master-detail-sidebar {
+    padding: 16px;
+    border: 1px solid var(--uline);
+    border-radius: 8px;
+    border-inline-end: 1px solid var(--uline);
   }
 
   .master-detail-layout[data-panel-collapsed='true'] .master-detail-sidebar-body {
