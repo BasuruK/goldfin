@@ -799,7 +799,7 @@
 
 .connector-card {
   display: grid;
-  grid-template-rows: auto auto 1fr auto;
+  grid-template-rows: auto 1fr;
   gap: 12px;
   padding: 16px;
   border: 1px solid var(--uline);
@@ -831,8 +831,39 @@
   min-width: 0;
 }
 
-.connector-card-top .dialog-trigger {
-  margin-block-start: 2px;
+.connector-card-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+
+.connector-card-icon-btn {
+  min-inline-size: 36px;
+  block-size: 36px;
+  padding: 0;
+  justify-content: center;
+  color: var(--ufg2);
+  border-color: transparent;
+  background: transparent;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .connector-card-icon-btn:hover {
+    color: var(--ufg);
+    background: var(--uprim);
+  }
+}
+
+.connector-card-icon-btn:focus-visible {
+  color: var(--ufg);
+  background: var(--uprim);
+}
+
+.connector-card-actions .dialog-icon-trigger {
+  min-inline-size: 36px;
+  block-size: 36px;
+  margin-block-start: 0;
 }
 
 .connector-card-title {
@@ -885,15 +916,3 @@
   white-space: nowrap;
 }
 
-.connector-card-foot {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-block-start: auto;
-  padding-block-start: 2px;
-}
-
-.connector-card-action {
-  flex: 1 1 auto;
-  justify-content: center;
-}
