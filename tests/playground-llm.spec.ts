@@ -41,12 +41,16 @@ function llmSection(page: import('@playwright/test').Page) {
   return page.locator('#playground-llm');
 }
 
+function llmConfig(page: import('@playwright/test').Page) {
+  return page.locator('.playground-sidebar');
+}
+
 async function runOcrThenLlm(page: import('@playwright/test').Page) {
   await page.goto('/playground/');
   await page.locator('input[type="file"]').setInputFiles(blankPdf);
   await page.getByRole('button', { name: 'Analyze', exact: true }).click();
   await expect(page.locator('.playground-text').first()).toHaveText('Known OCR text', { timeout: 5_000 });
-  await llmSection(page).getByRole('button', { name: 'Run', exact: true }).click();
+  await llmConfig(page).getByRole('button', { name: 'Run', exact: true }).click();
 }
 
 test('OCR then LLM shows parsed output, metadata, and Full output without a second LLM request', async ({
@@ -66,9 +70,9 @@ test('OCR then LLM shows parsed output, metadata, and Full output without a seco
   await page.locator('input[type="file"]').setInputFiles(blankPdf);
   await page.getByRole('button', { name: 'Analyze', exact: true }).click();
   await expect(page.locator('.playground-text').first()).toHaveText('Known OCR text', { timeout: 5_000 });
-  await llmSection(page).getByLabel('Prompt', { exact: true }).click();
+  await llmConfig(page).getByLabel('Prompt', { exact: true }).click();
   await page.getByRole('option', { name: 'Invoices', exact: true }).click();
-  await llmSection(page).getByRole('button', { name: 'Run', exact: true }).click();
+  await llmConfig(page).getByRole('button', { name: 'Run', exact: true }).click();
 
   const llmPane = llmSection(page).locator('.playground-text');
   await expect(llmPane).toHaveText('Parsed LLM text', { timeout: 5_000 });
@@ -76,11 +80,11 @@ test('OCR then LLM shows parsed output, metadata, and Full output without a seco
   await expect(llmSection(page).getByText('Input 12 · Output 4 · Total 16')).toBeVisible();
   expect(llm.getCalls()).toBe(1);
 
-  await llmSection(page).getByRole('switch', { name: 'Full output' }).click();
+  await llmConfig(page).getByRole('switch', { name: 'Full output' }).click();
   await expect(llmPane).toHaveText('{"fixture":"raw-response"}');
   expect(llm.getCalls()).toBe(1);
 
-  await llmSection(page).getByRole('switch', { name: 'Full output' }).click();
+  await llmConfig(page).getByRole('switch', { name: 'Full output' }).click();
   await expect(llmPane).toHaveText('Parsed LLM text');
   expect(llm.getCalls()).toBe(1);
 });

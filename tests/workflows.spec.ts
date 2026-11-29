@@ -397,3 +397,26 @@ test('deletes a saved Workflow after confirmation', async ({ page }) => {
   await page.reload();
   await expect(page.getByRole('option', { name: 'Legacy', exact: true })).toHaveCount(0);
 });
+
+for (const viewport of [{ width: 1280, height: 900 }, { width: 375, height: 720 }]) {
+  test(`workflows config panel layout at ${viewport.width}px`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    if (viewport.width < 768) {
+      await page.addInitScript(() => localStorage.setItem('goldfin.sidebar', 'expanded'));
+    }
+    await mockWorkflowFixtures(page);
+    await startDraft(page);
+    await addOcrNode(page);
+    await addLlmNode(page);
+    const longOcrName =
+      'Upstreamnodewithalongunbrokennamethatwouldoverflowwithoutmininlinesizezero';
+    await page.getByLabel('Node name', { exact: true }).first().fill(longOcrName);
+    const sidebar = page.locator('.workflows-sidebar');
+    await expect(sidebar).toBeVisible();
+    await expect.poll(async () =>
+      sidebar.evaluate(el => getComputedStyle(el).position)
+    ).toBe(viewport.width >= 1280 ? 'sticky' : 'static');
+    expect(await sidebar.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  });
+}

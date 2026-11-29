@@ -35,7 +35,7 @@
 
 <article class="wf-node" aria-label={`Node ${node.name}`}>
   <header class="wf-node-head">
-    <h3 class="wf-node-title">Node</h3>
+    <h4 class="wf-node-title">Node</h4>
     <Button
       type="button"
       class="icon"
@@ -159,6 +159,7 @@
     border: 1px solid var(--uline);
     border-radius: 8px;
     background: var(--usurf);
+    min-inline-size: 0;
   }
   .wf-node-head {
     display: flex;
@@ -177,6 +178,7 @@
     border: 0;
     display: grid;
     gap: 8px;
+    min-inline-size: 0;
   }
   .wf-input-list {
     margin: 0;
@@ -204,8 +206,10 @@
   }
   .wf-input-name {
     flex: 1 1 auto;
+    min-inline-size: 0;
     font-size: 13px;
     color: var(--ufg);
+    overflow-wrap: anywhere;
   }
   .wf-input-check {
     display: inline-flex;
