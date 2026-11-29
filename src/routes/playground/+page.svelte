@@ -192,15 +192,13 @@
 </svelte:head>
 
 <div class="playground-page">
-  <header class="playground-head od-field">
-    <h1 class="page-title">OCR Playground</h1>
-    <p class="page-lead">
-      Run one Document through a saved Azure OCR Connector and inspect the extracted text.
-    </p>
-  </header>
-
-  {#if connectorStore.saveNotice}
-    <p class="note" role="status">{connectorStore.saveNotice}</p>
+  {#if playgroundStore.listState !== 'loaded' || playgroundStore.connectors.length === 0}
+    <header class="playground-head od-field">
+      <h1 class="page-title">OCR Playground</h1>
+      <p class="page-lead">
+        Run one Document through a saved Azure OCR Connector and inspect the extracted text.
+      </p>
+    </header>
   {/if}
 
   {#if playgroundStore.listState === 'loading' || playgroundStore.listState === 'idle'}
@@ -224,99 +222,6 @@
     </Section>
   {:else}
     <div class="playground-layout">
-      <div class="playground-main">
-        <Section title="Extraction" id="playground-extraction">
-          <div class="playground-extraction">
-            <dl class="playground-stats">
-              <div>
-                <dt>Status</dt>
-                <dd>{playgroundStore.statusLabel}{playgroundStore.statusHint ? ` — ${playgroundStore.statusHint}` : ''}</dd>
-              </div>
-              <div>
-                <dt>Document</dt>
-                <dd>{playgroundStore.extraction?.sourceName ?? '—'}</dd>
-              </div>
-              <div>
-                <dt>Pages</dt>
-                <dd>{playgroundStore.extraction ? playgroundStore.extraction.pages : 0}</dd>
-              </div>
-              <div>
-                <dt>Characters</dt>
-                <dd>{playgroundStore.extraction ? playgroundStore.extraction.characters.toLocaleString() : '0'}</dd>
-              </div>
-              <div>
-                <dt>Elapsed</dt>
-                <dd>{playgroundStore.extraction ? `${playgroundStore.extraction.elapsedSeconds}s` : '0s'}</dd>
-              </div>
-            </dl>
-
-            <div class="playground-output" aria-busy={playgroundStore.busy}>
-              {#if playgroundStore.busy}
-                <div class="playground-busy" role="status">
-                  <Spinner tone="key" label="Running OCR" />
-                  <span>Running OCR…</span>
-                </div>
-              {/if}
-              <pre class="playground-text">{extractionText}</pre>
-            </div>
-
-            {#if playgroundStore.extraction}
-              <div class="playground-export">
-                <CopyButton text={extractionText} label="Copy text" />
-                <Button
-                  type="button"
-                  onclick={() => downloadExtraction()}
-                >
-                  Download .txt
-                </Button>
-              </div>
-            {/if}
-          </div>
-        </Section>
-
-        <Section title="LLM extraction" id="playground-llm">
-          {#if llmStore.listState === 'loading' || llmStore.listState === 'idle'}
-            <p class="note" role="status">Loading LLM Connectors…</p>
-          {:else if llmStore.listState === 'failed'}
-            <p class="note error" role="alert">{llmStore.listError}</p>
-            <Button type="button" onclick={() => loadLlmConnectors()}>Retry</Button>
-          {:else if llmStore.connectors.length === 0}
-            <p class="note">
-              Save an LLM Connector, then return here to run the extraction through a Prompt.
-            </p>
-            <div class="playground-empty-actions">
-              <Button type="button" class="primary" onclick={() => openAddDialog()}>Add connector</Button>
-              <a class="btn" href="/connectors/">Open Connectors</a>
-            </div>
-          {:else}
-            <div class="playground-llm">
-              <div class="playground-output" aria-busy={llmStore.busy}>
-                {#if llmStore.busy}
-                  <div class="playground-busy" role="status">
-                    <Spinner tone="key" label="Running LLM" />
-                    <span>Running LLM…</span>
-                  </div>
-                {/if}
-                <pre class="playground-text">{llmPaneText}</pre>
-              </div>
-
-              {#if llmStore.result}
-                <div class="playground-llm-meta">
-                  {#if llmStoppedLabel}
-                    <p class="note" role="status">{llmStoppedLabel}</p>
-                  {/if}
-                  <p class="playground-llm-detail">{llmPromptLabel}</p>
-                  {#if llmUsageLine}
-                    <p class="playground-llm-detail">{llmUsageLine}</p>
-                  {/if}
-                </div>
-                <CopyButton text={llmPaneText} label="Copy text" />
-              {/if}
-            </div>
-          {/if}
-        </Section>
-      </div>
-
       <aside class="playground-sidebar" aria-label="Configuration">
         <section class="playground-sidebar-section" aria-labelledby="playground-ocr-config-title">
           <h2 class="playground-sidebar-title" id="playground-ocr-config-title">OCR</h2>
@@ -429,6 +334,110 @@
           </section>
         {/if}
       </aside>
+
+      <div class="playground-main">
+        <header class="playground-head od-field">
+          <h1 class="page-title">OCR Playground</h1>
+          <p class="page-lead">
+            Run one Document through a saved Azure OCR Connector and inspect the extracted text.
+          </p>
+        </header>
+
+        {#if connectorStore.saveNotice}
+          <p class="note" role="status">{connectorStore.saveNotice}</p>
+        {/if}
+
+        <Section title="Extraction" id="playground-extraction">
+          <div class="playground-extraction">
+            <dl class="playground-stats">
+              <div>
+                <dt>Status</dt>
+                <dd>{playgroundStore.statusLabel}{playgroundStore.statusHint ? ` — ${playgroundStore.statusHint}` : ''}</dd>
+              </div>
+              <div>
+                <dt>Document</dt>
+                <dd>{playgroundStore.extraction?.sourceName ?? '—'}</dd>
+              </div>
+              <div>
+                <dt>Pages</dt>
+                <dd>{playgroundStore.extraction ? playgroundStore.extraction.pages : 0}</dd>
+              </div>
+              <div>
+                <dt>Characters</dt>
+                <dd>{playgroundStore.extraction ? playgroundStore.extraction.characters.toLocaleString() : '0'}</dd>
+              </div>
+              <div>
+                <dt>Elapsed</dt>
+                <dd>{playgroundStore.extraction ? `${playgroundStore.extraction.elapsedSeconds}s` : '0s'}</dd>
+              </div>
+            </dl>
+
+            <div class="playground-output" aria-busy={playgroundStore.busy}>
+              {#if playgroundStore.busy}
+                <div class="playground-busy" role="status">
+                  <Spinner tone="key" label="Running OCR" />
+                  <span>Running OCR…</span>
+                </div>
+              {/if}
+              <pre class="playground-text">{extractionText}</pre>
+            </div>
+
+            {#if playgroundStore.extraction}
+              <div class="playground-export">
+                <CopyButton text={extractionText} label="Copy text" />
+                <Button
+                  type="button"
+                  onclick={() => downloadExtraction()}
+                >
+                  Download .txt
+                </Button>
+              </div>
+            {/if}
+          </div>
+        </Section>
+
+        <Section title="LLM extraction" id="playground-llm">
+          {#if llmStore.listState === 'loading' || llmStore.listState === 'idle'}
+            <p class="note" role="status">Loading LLM Connectors…</p>
+          {:else if llmStore.listState === 'failed'}
+            <p class="note error" role="alert">{llmStore.listError}</p>
+            <Button type="button" onclick={() => loadLlmConnectors()}>Retry</Button>
+          {:else if llmStore.connectors.length === 0}
+            <p class="note">
+              Save an LLM Connector, then return here to run the extraction through a Prompt.
+            </p>
+            <div class="playground-empty-actions">
+              <Button type="button" class="primary" onclick={() => openAddDialog()}>Add connector</Button>
+              <a class="btn" href="/connectors/">Open Connectors</a>
+            </div>
+          {:else}
+            <div class="playground-llm">
+              <div class="playground-output" aria-busy={llmStore.busy}>
+                {#if llmStore.busy}
+                  <div class="playground-busy" role="status">
+                    <Spinner tone="key" label="Running LLM" />
+                    <span>Running LLM…</span>
+                  </div>
+                {/if}
+                <pre class="playground-text">{llmPaneText}</pre>
+              </div>
+
+              {#if llmStore.result}
+                <div class="playground-llm-meta">
+                  {#if llmStoppedLabel}
+                    <p class="note" role="status">{llmStoppedLabel}</p>
+                  {/if}
+                  <p class="playground-llm-detail">{llmPromptLabel}</p>
+                  {#if llmUsageLine}
+                    <p class="playground-llm-detail">{llmUsageLine}</p>
+                  {/if}
+                </div>
+                <CopyButton text={llmPaneText} label="Copy text" />
+              {/if}
+            </div>
+          {/if}
+        </Section>
+      </div>
     </div>
   {/if}
 </div>

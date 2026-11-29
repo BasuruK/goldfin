@@ -77,83 +77,25 @@
 </svelte:head>
 
 <div class="workflows-page">
-  <header class="workflows-head od-field">
-    <h1 class="page-title">Workflows</h1>
-    <p class="page-lead">Wire saved Connectors into a directed graph, save it, and run a Probe over one Document.</p>
-  </header>
-
   {#if workflowStore.listState === 'loading' || workflowStore.listState === 'idle'}
+    <header class="workflows-head od-field">
+      <h1 class="page-title">Workflows</h1>
+      <p class="page-lead">Wire saved Connectors into a directed graph, save it, and run a Probe over one Document.</p>
+    </header>
     <Section title="Workflows" id="workflows-loading">
       <p class="note" role="status">Loading Workflows…</p>
     </Section>
   {:else if workflowStore.listState === 'failed'}
+    <header class="workflows-head od-field">
+      <h1 class="page-title">Workflows</h1>
+      <p class="page-lead">Wire saved Connectors into a directed graph, save it, and run a Probe over one Document.</p>
+    </header>
     <Section title="Workflows unavailable" id="workflows-failed">
       <p class="note error" role="alert">{workflowStore.listError}</p>
       <Button type="button" onclick={() => loadWorkflowPage()}>Retry</Button>
     </Section>
   {:else}
     <div class="workflows-layout">
-      <div class="workflows-main">
-        {#if workflowStore.saveNotice}
-          <p class="note" role="status">{workflowStore.saveNotice}</p>
-        {/if}
-
-        {#if workflowStore.draft}
-          <Section title="Graph" id="workflow-graph">
-            {#if workflowStore.draft.nodes.length === 0}
-              <p class="note">Add nodes to build the Workflow.</p>
-            {:else}
-              <DagView nodes={workflowStore.draft.nodes} {providerType} />
-            {/if}
-          </Section>
-
-          {#if workflowStore.probeBusy || workflowStore.probeResult || workflowStore.probeError}
-            <Section title="Probe results" id="workflow-probe-results">
-              {#if workflowStore.probeError}
-                <p class="note error" role="alert">{workflowStore.probeError}</p>
-              {/if}
-              {#if workflowStore.probeBusy}
-                <p class="note" role="status"><Spinner tone="key" label="Running Workflow Probe" /></p>
-              {/if}
-              {#if workflowStore.probeResult}
-                <ol class="probe-results">
-                  {#each workflowStore.probeResult.nodes as item (item.nodeId)}
-                    <li class="probe-node" data-sink={workflowStore.probeSinkIds[item.nodeId] ? 'true' : 'false'}>
-                      <header class="probe-node-head">
-                        <h3 class="probe-node-title">{item.nodeName}</h3>
-                        <Pill variant={item.status === 'failed' ? 'missing' : item.status === 'incomplete' ? 'running-pill' : 'ok-pill'}>
-                          {item.status}
-                        </Pill>
-                        {#if item.stopReason}
-                          <Pill>{item.stopReason}</Pill>
-                        {/if}
-                        {#if item.promptVersion}
-                          <span class="probe-meta">Prompt v{item.promptVersion}</span>
-                        {/if}
-                        <span class="probe-meta">{item.durationMs} ms</span>
-                      </header>
-                      {#if item.status === 'failed'}
-                        <p class="note error" role="alert">{item.error}</p>
-                      {:else if item.text}
-                        <pre class="probe-text">{item.text}</pre>
-                      {/if}
-                    </li>
-                  {/each}
-                </ol>
-              {/if}
-            </Section>
-          {/if}
-        {:else if workflowStore.workflows.length === 0}
-          <Section title="No workflows yet" id="workflows-empty">
-            <p class="note">Create a Workflow to wire OCR and LLM Connectors.</p>
-          </Section>
-        {:else}
-          <Section title="Pick or create" id="workflows-pick">
-            <p class="note">Choose a saved Workflow from the list or start a new one.</p>
-          </Section>
-        {/if}
-      </div>
-
       <aside class="workflows-sidebar" aria-label="Configuration">
         <section class="workflows-sidebar-section" aria-labelledby="workflows-config-title">
           <h2 class="workflows-sidebar-title" id="workflows-config-title">Workflow</h2>
@@ -268,6 +210,72 @@
           </section>
         {/if}
       </aside>
+
+      <div class="workflows-main">
+        <header class="workflows-head od-field">
+          <h1 class="page-title">Workflows</h1>
+          <p class="page-lead">Wire saved Connectors into a directed graph, save it, and run a Probe over one Document.</p>
+        </header>
+
+        {#if workflowStore.saveNotice}
+          <p class="note" role="status">{workflowStore.saveNotice}</p>
+        {/if}
+
+        {#if workflowStore.draft}
+          <Section title="Graph" id="workflow-graph">
+            {#if workflowStore.draft.nodes.length === 0}
+              <p class="note">Add nodes to build the Workflow.</p>
+            {:else}
+              <DagView nodes={workflowStore.draft.nodes} {providerType} />
+            {/if}
+          </Section>
+
+          {#if workflowStore.probeBusy || workflowStore.probeResult || workflowStore.probeError}
+            <Section title="Probe results" id="workflow-probe-results">
+              {#if workflowStore.probeError}
+                <p class="note error" role="alert">{workflowStore.probeError}</p>
+              {/if}
+              {#if workflowStore.probeBusy}
+                <p class="note" role="status"><Spinner tone="key" label="Running Workflow Probe" /></p>
+              {/if}
+              {#if workflowStore.probeResult}
+                <ol class="probe-results">
+                  {#each workflowStore.probeResult.nodes as item (item.nodeId)}
+                    <li class="probe-node" data-sink={workflowStore.probeSinkIds[item.nodeId] ? 'true' : 'false'}>
+                      <header class="probe-node-head">
+                        <h3 class="probe-node-title">{item.nodeName}</h3>
+                        <Pill variant={item.status === 'failed' ? 'missing' : item.status === 'incomplete' ? 'running-pill' : 'ok-pill'}>
+                          {item.status}
+                        </Pill>
+                        {#if item.stopReason}
+                          <Pill>{item.stopReason}</Pill>
+                        {/if}
+                        {#if item.promptVersion}
+                          <span class="probe-meta">Prompt v{item.promptVersion}</span>
+                        {/if}
+                        <span class="probe-meta">{item.durationMs} ms</span>
+                      </header>
+                      {#if item.status === 'failed'}
+                        <p class="note error" role="alert">{item.error}</p>
+                      {:else if item.text}
+                        <pre class="probe-text">{item.text}</pre>
+                      {/if}
+                    </li>
+                  {/each}
+                </ol>
+              {/if}
+            </Section>
+          {/if}
+        {:else if workflowStore.workflows.length === 0}
+          <Section title="No workflows yet" id="workflows-empty">
+            <p class="note">Create a Workflow to wire OCR and LLM Connectors.</p>
+          </Section>
+        {:else}
+          <Section title="Pick or create" id="workflows-pick">
+            <p class="note">Choose a saved Workflow from the list or start a new one.</p>
+          </Section>
+        {/if}
+      </div>
     </div>
   {/if}
 </div>

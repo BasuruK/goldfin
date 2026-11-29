@@ -746,10 +746,15 @@
 
 /* ── Connectors ───────────────────────────────────────────────────────────── */
 
-.view:has(.connectors-page),
+.view:has(.connectors-page) {
+  max-inline-size: 1120px;
+}
+
+/* Playground and Workflows use a full-bleed split layout; width is owned by the grid. */
 .view:has(.playground-page),
 .view:has(.workflows-page) {
-  max-inline-size: 1120px;
+  max-inline-size: none;
+  gap: 0;
 }
 
 /* ── Playground / Workflows config panel ─────────────────────────────────── */
@@ -759,18 +764,34 @@
   container-type: inline-size;
 }
 
+.playground-page:has(.playground-layout),
+.workflows-page:has(.workflows-layout) {
+  margin-inline: -24px;
+  margin-block: -24px;
+  min-block-size: calc(100dvh - var(--h-topbar));
+}
+
 .playground-layout,
 .workflows-layout {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) min(360px, 100%);
-  gap: 24px;
-  align-items: start;
+  grid-template-columns: min(360px, 100%) minmax(0, 1fr);
+  gap: 0;
+  align-items: stretch;
+  min-block-size: inherit;
 }
 
 @container (max-width: 760px) {
+  .playground-page:has(.playground-layout),
+  .workflows-page:has(.workflows-layout) {
+    margin-inline: 0;
+    margin-block: 0;
+    min-block-size: 0;
+  }
+
   .playground-layout,
   .workflows-layout {
     grid-template-columns: minmax(0, 1fr);
+    gap: 24px;
   }
 }
 
@@ -779,30 +800,56 @@
   display: grid;
   gap: 24px;
   min-inline-size: 0;
+  padding: 24px;
+  min-block-size: 0;
+}
+
+@container (max-width: 760px) {
+  .playground-main,
+  .workflows-main {
+    padding: 0;
+  }
 }
 
 .playground-sidebar,
 .workflows-sidebar {
   display: grid;
   gap: 24px;
-  padding: 16px;
-  border: 1px solid var(--uline);
-  border-radius: 8px;
+  align-content: start;
+  padding: 24px 16px;
+  border: none;
+  border-radius: 0;
+  border-inline-end: 1px solid var(--uline);
   background: var(--usurf);
-  align-self: start;
   position: static;
   max-block-size: none;
   overflow-y: visible;
+  min-inline-size: 0;
 }
 
 @container (min-width: 761px) {
   .playground-sidebar,
   .workflows-sidebar {
     position: sticky;
-    inset-block-start: 16px;
-    max-block-size: calc(100dvh - var(--h-topbar) - 32px);
+    inset-block-start: 0;
+    align-self: start;
+    block-size: calc(100dvh - var(--h-topbar));
+    max-block-size: calc(100dvh - var(--h-topbar));
     overflow-y: auto;
     overscroll-behavior: contain;
+  }
+}
+
+@container (max-width: 760px) {
+  .playground-sidebar,
+  .workflows-sidebar {
+    padding: 16px;
+    border: 1px solid var(--uline);
+    border-radius: 8px;
+    border-inline-end: 1px solid var(--uline);
+    overflow-y: visible;
+    block-size: auto;
+    max-block-size: none;
   }
 }
 
