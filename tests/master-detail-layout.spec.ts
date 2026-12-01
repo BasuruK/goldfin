@@ -65,7 +65,7 @@ async function assertDesktopMasterDetailGeometry(page: Page) {
 
   const collapsedSidebarBox = await boxOf(sidebar);
   const collapsedMainBox = await boxOf(main);
-  expect(collapsedMainBox.width).toBeGreaterThan(expandedMainWidth - 8);
+  expect(collapsedMainBox.width).toBeGreaterThan(expandedMainWidth + expandedSidebarWidth - 8);
   expect(collapsedSidebarBox.width).toBeLessThan(expandedSidebarWidth * 0.2);
 
   await clickToggle();
