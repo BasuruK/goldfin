@@ -912,6 +912,8 @@
 
 @container (min-width: 761px) {
   .master-detail-sidebar {
+    grid-column: 1;
+    grid-row: 1;
     position: sticky;
     inset-block-start: 0;
     align-self: start;
@@ -922,10 +924,16 @@
     overscroll-behavior: contain;
   }
 
+  .master-detail-main {
+    grid-column: 2;
+    grid-row: 1;
+  }
 }
 
 @container (max-width: 760px) {
   .master-detail-sidebar {
+    grid-column: 1;
+    grid-row: 1;
     padding: 16px;
     border: 1px solid var(--uline);
     border-radius: 8px;
@@ -933,6 +941,11 @@
     overflow-y: visible;
     block-size: auto;
     max-block-size: none;
+  }
+
+  .master-detail-main {
+    grid-column: 1;
+    grid-row: 2;
   }
 
   .master-detail-layout[data-panel-collapsed='true'] .master-detail-sidebar {

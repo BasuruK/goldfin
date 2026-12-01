@@ -23,6 +23,10 @@
     </div>
   </aside>
 
+  <div class="master-detail-main">
+    {@render main()}
+  </div>
+
   <Button
     class="master-detail-toggle icon"
     aria-expanded={!collapsed}
@@ -34,8 +38,4 @@
   >
     <RailToggleIcon mirrored={collapsed} />
   </Button>
-
-  <div class="master-detail-main">
-    {@render main()}
-  </div>
 </div>
