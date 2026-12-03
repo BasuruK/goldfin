@@ -1,9 +1,10 @@
 import type { WorkflowNodeDraft } from './api.ts';
 import { layeredLayout } from './graph.ts';
 
-const layerGap = 64;
+const layerGap = 56;
 const nodeGap = 12;
-const boxH = 44;
+/** Fits kind, name, and optional Probe status chip inside each dag node. */
+const boxH = 72;
 const padX = 0;
 const padY = 0;
 

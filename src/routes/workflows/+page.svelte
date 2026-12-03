@@ -23,6 +23,7 @@
   import MarkdownField from '#lib/MarkdownField.svelte';
   import { DOCUMENT_ACCEPT, validateDocument } from '#lib/ocr/documents.js';
   import DagView from '#lib/workflows/DagView.svelte';
+  import { dagGeometry } from '#lib/workflows/graph-geometry.ts';
   import WorkflowNodeEditor from '#lib/workflows/WorkflowNodeEditor.svelte';
   import ProbeWaterfall from '#lib/workflows/ProbeWaterfall.svelte';
   import {
@@ -71,6 +72,7 @@
   } from '#lib/workflows/probe-view.ts';
 
   let workbenchEl = $state<HTMLDivElement | null>(null);
+  let dagOuterEl = $state<HTMLDivElement | null>(null);
   let probeOpen = $state(true);
   let runButton = $state<{ trigger: () => void } | null>(null);
   let jsonViewer = $state<{ collapseAll: () => void; expandAll: () => void } | null>(null);
@@ -129,6 +131,22 @@
     if (!draft) return null;
     const v = validateWorkflowGraph(draft.name, draft.nodes, providerType);
     return v.kind === 'invalid' ? v.message : null;
+  });
+
+  const dagGeo = $derived(
+    workflowStore.draft && workflowStore.draft.nodes.length > 0
+      ? dagGeometry(workflowStore.draft.nodes)
+      : null
+  );
+
+  $effect(() => {
+    const id = workflowStore.selectedNodeId;
+    const el = dagOuterEl;
+    if (!id || !el) return;
+    el.querySelector<HTMLElement>('.dag-node[aria-pressed="true"]')?.scrollIntoView({
+      block: 'nearest',
+      inline: 'nearest'
+    });
   });
 
   const runPlan = $derived(
@@ -548,7 +566,11 @@
               disabled={workflowStore.saving || workflowStore.probeBusy}
             />
           </div>
-          <div class="dag-outer">
+          <div
+            class="dag-outer"
+            bind:this={dagOuterEl}
+            style:--dag-h={dagGeo ? `${dagGeo.height}px` : '0px'}
+          >
             <DagView
               nodes={workflowStore.draft.nodes}
               {providerType}
@@ -908,8 +930,10 @@
             onStop={stopWorkflowProbe}
           />
           <p class="field-desc wf-run-status" role="status">
-            {runPlan.blocked ?? runPlan.status}
-            {#if !runPlan.blocked}
+            {#if runPlan.blocked}
+              {runPlan.blocked}
+            {:else if runPlan.status}
+              {runPlan.status}
               <span class="kbd" aria-hidden="true">{isMac ? '⌘' : 'Ctrl'}↵</span>
             {/if}
           </p>
@@ -1062,6 +1086,7 @@
     display: flex;
     flex-direction: column;
     padding-block-end: 16px;
+    min-block-size: 0;
   }
   .wf-name-row {
     padding: 12px 16px 0;
@@ -1075,7 +1100,9 @@
   }
   .dag-outer {
     margin: 12px 16px;
-    max-block-size: 240px;
+    flex: 0 0 auto;
+    block-size: min(calc(var(--dag-h) + 32px), 36dvh);
+    min-block-size: min(calc(var(--dag-h) + 32px), 120px);
     overflow: auto;
     overscroll-behavior: contain;
     border-radius: 8px;
@@ -1451,9 +1478,6 @@
     .wf-probe-foot {
       position: sticky;
       inset-block-end: 0;
-    }
-    :global(.wf-prompt) {
-      min-block-size: 240px;
     }
     .wf-json:global(.jsonbox),
     .wf-viewer-box {

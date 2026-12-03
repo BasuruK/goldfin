@@ -488,6 +488,41 @@ test('deletes a saved Workflow after confirmation', async ({ page }) => {
   await expect(page.getByRole('option', { name: 'Legacy', exact: true })).toHaveCount(0);
 });
 
+test('dag graph fits all nodes at 1440', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await mockWorkflowFixtures(page);
+  await startDraft(page);
+  await addOcrNode(page);
+  await addLlmNode(page);
+  const nodes = page.locator('.dag-node');
+  await expect(nodes).toHaveCount(2);
+  const outer = await page.locator('.dag-outer').boundingBox();
+  assert.ok(outer);
+  for (let i = 0; i < 2; i++) {
+    const box = await nodes.nth(i).boundingBox();
+    assert.ok(box);
+    expect(box.y + box.height).toBeLessThanOrEqual(outer.y + outer.height + 1);
+    expect(box.x + box.width).toBeLessThanOrEqual(outer.x + outer.width + 1);
+    expect(box.y).toBeGreaterThanOrEqual(outer.y - 1);
+    expect(box.x).toBeGreaterThanOrEqual(outer.x - 1);
+  }
+});
+
+test('prompt editor does not overlap Connection section', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await mockWorkflowFixtures(page);
+  await startDraft(page);
+  await addOcrNode(page);
+  await addLlmNode(page);
+  const card = editor(page);
+  const prompt = card.locator('.wf-prompt');
+  await expect(prompt).toBeVisible();
+  const conn = card.locator('details.wf-connection summary');
+  const [pBox, cBox] = await Promise.all([prompt.boundingBox(), conn.boundingBox()]);
+  assert.ok(pBox && cBox);
+  expect(pBox.y + pBox.height).toBeLessThanOrEqual(cBox.y + 1);
+});
+
 for (const viewport of [
   { width: 1440, height: 900, columns: 3 },
   { width: 1024, height: 800, columns: 2 },

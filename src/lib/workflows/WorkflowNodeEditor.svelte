@@ -201,7 +201,6 @@
     display: flex;
     flex-direction: column;
     gap: 16px;
-    min-block-size: 0;
   }
   .wf-editor-head {
     display: grid;
@@ -216,11 +215,10 @@
     min-inline-size: 0;
   }
   .wf-prompt-block {
-    flex: 1 1 auto;
+    flex: none;
     display: flex;
     flex-direction: column;
     gap: 8px;
-    min-block-size: 320px;
   }
   .wf-prompt-meta-row {
     display: flex;
@@ -244,9 +242,13 @@
   .wf-prompt-meta.dirty :global(.warn-bit) {
     color: var(--ufg2);
   }
+  .wf-connection {
+    flex: none;
+  }
   .wf-prompt {
-    flex: 1 1 auto;
-    min-block-size: 280px;
+    display: block;
+    block-size: min(240px, 32dvh);
+    overflow-y: auto;
     resize: none;
     inline-size: 100%;
     padding: 14px 16px;

@@ -89,7 +89,7 @@
             style:left="{pos.x}px"
             style:top="{pos.y}px"
             style:inline-size="{pos.w}px"
-            style:block-size="{pos.h}px"
+            style:min-block-size="{pos.h}px"
             aria-pressed={selectedId === node.id}
             title={node.name.trim() || node.id}
             aria-label={nodeAria(node)}
