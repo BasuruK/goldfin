@@ -1049,6 +1049,62 @@
   gap: 16px;
 }
 
+.playground-page:has(.master-detail-layout) .master-detail-main {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  min-block-size: 0;
+  overflow: clip;
+}
+
+.playground-page:has(.master-detail-layout) .master-detail-main > .playground-head {
+  flex: none;
+}
+
+.playground-page:has(.master-detail-layout) .master-detail-main > .section {
+  flex: 1 1 0;
+  min-block-size: 12rem;
+  display: flex;
+  flex-direction: column;
+  margin-block-end: 0;
+  min-inline-size: 0;
+}
+
+.playground-page:has(.master-detail-layout) .master-detail-main > .section .section-head {
+  flex: none;
+}
+
+.prompts-page:has(.master-detail-layout) .master-detail-main {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  min-block-size: 0;
+  overflow: clip;
+}
+
+.prompts-page:has(.master-detail-layout) .prompts-main-head {
+  flex: none;
+}
+
+.prompts-page:has(.master-detail-layout) #prompt-content {
+  flex: 1 1 auto;
+  min-block-size: 0;
+  display: flex;
+  flex-direction: column;
+  margin-block-end: 0;
+}
+
+.prompts-page:has(.master-detail-layout) #prompt-content .section-head {
+  flex: none;
+}
+
+.prompts-page:has(.master-detail-layout) #prompt-content .field {
+  flex: 1 1 auto;
+  min-block-size: 0;
+  display: flex;
+  flex-direction: column;
+}
+
 /* Legacy aliases used in page markup and tests */
 .playground-controls,
 .workflows-controls {

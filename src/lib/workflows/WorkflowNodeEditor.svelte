@@ -201,6 +201,8 @@
     display: flex;
     flex-direction: column;
     gap: 16px;
+    flex: 1 1 auto;
+    min-block-size: 0;
   }
   .wf-editor-head {
     display: grid;
@@ -247,7 +249,8 @@
   }
   .wf-prompt {
     display: block;
-    block-size: min(240px, 32dvh);
+    block-size: min(60dvh, 480px);
+    min-block-size: min(240px, 32dvh);
     overflow-y: auto;
     resize: none;
     inline-size: 100%;
@@ -265,7 +268,8 @@
     outline-offset: 3px;
   }
   .wf-prompt-placeholder {
-    min-block-size: 160px;
+    min-block-size: min(240px, 32dvh);
+    block-size: min(60dvh, 480px);
     display: grid;
     place-items: center;
     border: 1px dashed var(--uline);

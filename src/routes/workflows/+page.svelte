@@ -743,7 +743,7 @@
                         {nodeLabel(fromId)}
                       </h3>
                       {#if upstream?.text}
-                        <MarkdownField value={upstream.text} class="embedded wf-md" />
+                        <MarkdownField fill value={upstream.text} class="embedded wf-md" />
                       {:else}
                         <p class="note">No output from this node.</p>
                       {/if}
@@ -802,7 +802,7 @@
                 <header class="wf-output-subhead">
                   <span class="wf-output-label">Output</span>
                 </header>
-                <MarkdownField value={selectedProbe.text} class="embedded wf-md wf-viewer-box" />
+                <MarkdownField fill value={selectedProbe.text} class="embedded wf-md wf-viewer-box" />
               {/if}
             </div>
           {:else}
@@ -1118,12 +1118,16 @@
     color: var(--ufg2);
   }
   .wf-summary {
+    flex: none;
     display: flex;
     flex-wrap: wrap;
     gap: 8px;
     padding: 10px 16px;
     border-block-end: 1px solid var(--uline);
     align-items: center;
+  }
+  .wf-tabs {
+    flex: none;
   }
   .wf-summary .mono {
     font-family: var(--font-mono);
@@ -1277,6 +1281,14 @@
     display: flex;
     flex-direction: column;
     gap: 16px;
+    overflow: auto;
+  }
+  .wf-input-section {
+    flex: 1 1 auto;
+    min-block-size: min(12rem, 28dvh);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
   }
   .wf-input-head {
     margin: 0 0 8px;
@@ -1481,8 +1493,9 @@
       inset-block-end: 0;
     }
     .wf-json:global(.jsonbox),
-    .wf-viewer-box {
-      max-block-size: 70dvh;
+    .wf-viewer-box,
+    :global(.markdown-field.fill) {
+      min-block-size: 40dvh;
     }
   }
 </style>

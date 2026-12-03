@@ -399,6 +399,7 @@
                 </div>
               {/if}
               <MarkdownField
+                fill
                 bind:viewMode={ocrViewMode}
                 value={extractionText}
                 toolbarEnd={extractionOutputActions}
@@ -431,6 +432,7 @@
                   </div>
                 {/if}
                 <MarkdownField
+                  fill
                   bind:viewMode={llmViewMode}
                   value={llmPaneText}
                   toolbarEnd={llmOutputActions}
@@ -472,8 +474,11 @@
 
   .playground-extraction,
   .playground-llm {
-    display: grid;
+    display: flex;
+    flex-direction: column;
     gap: 16px;
+    flex: 1 1 auto;
+    min-block-size: 0;
   }
 
   .playground-field-error {
@@ -484,6 +489,7 @@
   .playground-llm-meta {
     display: grid;
     gap: 4px;
+    flex: none;
   }
 
   .playground-llm-detail {
@@ -496,6 +502,7 @@
   .playground-stats {
     display: grid;
     gap: 8px;
+    flex: none;
   }
 
   .playground-stats div {
@@ -526,10 +533,13 @@
   }
 
   .playground-output {
-    display: grid;
+    display: flex;
+    flex-direction: column;
     gap: 0;
     position: relative;
     min-inline-size: 0;
+    flex: 1 1 auto;
+    min-block-size: 0;
   }
 
   .playground-output .playground-busy {
