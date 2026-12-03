@@ -9,6 +9,7 @@
     Select,
     Switch
   } from '$goldfin/lib/index.js';
+  import MarkdownField from '#lib/MarkdownField.svelte';
   import ConnectorDialog from '#lib/connectors/ConnectorDialog.svelte';
   import { AZURE_FOUNDRY_PROVIDER_TYPE, providerByType } from '#lib/connectors/api.ts';
   import { connectorStore, openAddDialog } from '#lib/connectors/store.svelte.js';
@@ -43,6 +44,8 @@
   let promptSelectValue = $state(NO_PROMPT_VALUE);
   let lastOcrConnectorId = $state('');
   let lastLlmConnectorId = $state('');
+  let ocrViewMode = $state<'raw' | 'preview'>('raw');
+  let llmViewMode = $state<'raw' | 'preview'>('raw');
 
   onMount(() => {
     void loadOcrConnectors();
@@ -187,6 +190,21 @@
     return `Input ${formatTokenCount(usage.inputTokens)} · Output ${formatTokenCount(usage.outputTokens)} · Total ${formatTokenCount(usage.totalTokens)}`;
   });
 </script>
+
+{#snippet extractionOutputActions()}
+  {#if playgroundStore.extraction}
+    <CopyButton text={extractionText} label="Copy text" />
+    <Button type="button" onclick={() => downloadExtraction()}>
+      Download .txt
+    </Button>
+  {/if}
+{/snippet}
+
+{#snippet llmOutputActions()}
+  {#if llmStore.result}
+    <CopyButton text={llmPaneText} label="Copy text" />
+  {/if}
+{/snippet}
 
 <svelte:head>
   <title>Playground · Goldfin</title>
@@ -380,20 +398,12 @@
                   <span>Running OCR…</span>
                 </div>
               {/if}
-              <pre class="playground-text">{extractionText}</pre>
+              <MarkdownField
+                bind:viewMode={ocrViewMode}
+                value={extractionText}
+                toolbarEnd={extractionOutputActions}
+              />
             </div>
-
-            {#if playgroundStore.extraction}
-              <div class="playground-export">
-                <CopyButton text={extractionText} label="Copy text" />
-                <Button
-                  type="button"
-                  onclick={() => downloadExtraction()}
-                >
-                  Download .txt
-                </Button>
-              </div>
-            {/if}
           </div>
         </Section>
 
@@ -420,7 +430,11 @@
                     <span>Running LLM…</span>
                   </div>
                 {/if}
-                <pre class="playground-text">{llmPaneText}</pre>
+                <MarkdownField
+                  bind:viewMode={llmViewMode}
+                  value={llmPaneText}
+                  toolbarEnd={llmOutputActions}
+                />
               </div>
 
               {#if llmStore.result}
@@ -433,7 +447,6 @@
                     <p class="playground-llm-detail">{llmUsageLine}</p>
                   {/if}
                 </div>
-                <CopyButton text={llmPaneText} label="Copy text" />
               {/if}
             </div>
           {/if}
@@ -513,32 +526,17 @@
   }
 
   .playground-output {
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
+    display: grid;
+    gap: 0;
     position: relative;
-    border: 1px solid var(--uline);
-    border-radius: 8px;
-    background: var(--usurf);
-    min-block-size: 12rem;
-    padding: 16px;
+    min-inline-size: 0;
   }
 
-  .playground-text {
-    margin: 0;
-    font-family: var(--font-mono);
-    font-size: 12px;
-    line-height: 1.55;
-    color: var(--ufg);
-    white-space: pre-wrap;
-    word-break: break-word;
-  }
-
-  .playground-export {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 12px;
-    align-items: flex-start;
+  .playground-output .playground-busy {
+    position: absolute;
+    inset-block-start: 16px;
+    inset-inline-start: 16px;
+    z-index: 3;
   }
 
   .note.error {
