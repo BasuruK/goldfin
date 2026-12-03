@@ -18,6 +18,7 @@
     class: className = '',
     monospace = true,
     hideToolbar = false,
+    fill = false,
     toolbarEnd,
     oninput
   }: {
@@ -32,6 +33,7 @@
     class?: string;
     monospace?: boolean;
     hideToolbar?: boolean;
+    fill?: boolean;
     toolbarEnd?: Snippet;
     oninput?: (event: Event) => void;
   } = $props();
@@ -40,7 +42,7 @@
   const showToolbar = $derived(!hideToolbar);
 </script>
 
-<div class={['markdown-field', className]}>
+<div class={['markdown-field', fill && 'fill', className]}>
   <div class="markdown-field-shell">
     {#if showToolbar}
       <div class="markdown-field-corner-toolbar">
@@ -106,6 +108,13 @@
     min-inline-size: 0;
   }
 
+  .markdown-field.fill {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-block-size: 0;
+  }
+
   .markdown-field-shell {
     --markdown-toolbar-inset: 8px;
     --markdown-scrollbar-gutter: 12px;
@@ -122,6 +131,13 @@
     border-radius: 0;
     background: transparent;
     min-block-size: 0;
+  }
+
+  .markdown-field.fill .markdown-field-shell {
+    flex: 1 1 auto;
+    min-block-size: 0;
+    display: flex;
+    flex-direction: column;
   }
 
   .markdown-field-corner-toolbar {
@@ -208,10 +224,16 @@
     min-block-size: 0;
   }
 
+  .markdown-field.fill .markdown-field-body {
+    flex: 1 1 auto;
+    min-block-size: 0;
+    max-block-size: none;
+    overflow: auto;
+  }
+
   .markdown-field-raw {
     white-space: pre-wrap;
     word-break: break-word;
-    resize: vertical;
     background: transparent;
     border: none;
   }
@@ -220,6 +242,11 @@
   .markdown-field-preview {
     max-block-size: min(60vh, 32rem);
     overflow: auto;
+  }
+
+  .markdown-field.fill .markdown-field-readonly,
+  .markdown-field.fill .markdown-field-preview {
+    max-block-size: none;
   }
 
   .markdown-field-mono {
@@ -233,6 +260,15 @@
     min-block-size: 12rem;
     max-block-size: min(60vh, 32rem);
     overflow: auto;
+    resize: none;
+  }
+
+  .markdown-field.fill textarea.markdown-field-raw {
+    field-sizing: fixed;
+    flex: 1 1 auto;
+    block-size: auto;
+    min-block-size: 12rem;
+    max-block-size: none;
   }
 
   .markdown-field-preview {

@@ -88,7 +88,7 @@
         {/snippet}
 
         {#snippet main()}
-          <header class="od-field">
+          <header class="od-field prompts-main-head">
             <h1 class="page-title">Prompts</h1>
             <p class="page-lead">Save system instructions and select them on LLM nodes.</p>
           </header>
@@ -97,6 +97,7 @@
             <div class="field">
               <label class="label" for="prompt-content-field">System instructions</label>
               <MarkdownField
+                fill
                 id="prompt-content-field"
                 class="prompt-editor-field"
                 editable
@@ -140,11 +141,6 @@
   }
 
   :global(.prompt-editor-field .markdown-field-body) {
-    min-block-size: 20rem;
     font: 12px/1.7 var(--font-mono);
-  }
-
-  :global(.prompt-editor-field textarea.markdown-field-body) {
-    resize: vertical;
   }
 </style>
