@@ -1173,7 +1173,7 @@
     display: flex;
     flex-direction: column;
     position: relative;
-    overflow: hidden;
+    overflow: auto;
     overscroll-behavior: contain;
   }
   .wf-result :global(.gf-tab-content) {
@@ -1285,7 +1285,7 @@
   }
   .wf-input-section {
     flex: 1 1 auto;
-    min-block-size: 0;
+    min-block-size: min(12rem, 28dvh);
     display: flex;
     flex-direction: column;
     gap: 8px;

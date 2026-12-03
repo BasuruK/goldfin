@@ -1054,7 +1054,7 @@
   flex-direction: column;
   gap: 24px;
   min-block-size: 0;
-  overflow: hidden;
+  overflow: clip;
 }
 
 .playground-page:has(.master-detail-layout) .master-detail-main > .playground-head {
@@ -1079,7 +1079,7 @@
   flex-direction: column;
   gap: 24px;
   min-block-size: 0;
-  overflow: hidden;
+  overflow: clip;
 }
 
 .prompts-page:has(.master-detail-layout) .prompts-main-head {
