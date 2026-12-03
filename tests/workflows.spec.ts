@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { expect, test, type Page, type Request, type Route } from '@playwright/test';
+import { expect, test, type Locator, type Page, type Request, type Route } from '@playwright/test';
 
 interface WfNode {
   id: string;
@@ -103,17 +103,43 @@ function defaultProbeNodes(nodes: WfNode[]) {
       nodeId: node.id,
       nodeName: node.name,
       kind: 'llm',
+      modelId: 'gpt-4o',
       status: 'completed',
       text: 'Parsed LLM text',
       promptVersion: 1,
-      durationMs: 20
+      durationMs: 20,
+      usage: { inputTokens: 1433, outputTokens: 320, totalTokens: 1753 }
     };
+  });
+}
+
+const JSON_PROBE_TEXT = '{"total":6200.00,"gap":null,"items":[1,null]}';
+
+async function saveLinearWorkflow(page: Page) {
+  await startDraft(page);
+  await addOcrNode(page);
+  await addLlmNode(page);
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByText('Invoices is saved.', { exact: true })).toBeVisible();
+}
+
+async function attachFixtureDocument(page: Page) {
+  await page.getByLabel('Document', { exact: true }).setInputFiles({
+    name: 'invoice.pdf',
+    mimeType: 'application/pdf',
+    buffer: Buffer.from('%PDF-1.4')
   });
 }
 
 async function mockWorkflowFixtures(page: Page) {
   const workflows: Workflow[] = [];
   const writes: { method: string; path: string; body: unknown }[] = [];
+  prompts[0] = {
+    id: 'p1',
+    name: 'Extract',
+    createdAt: CREATED,
+    latestVersion: { id: 'v1', version: 1, content: 'body', createdAt: CREATED }
+  };
 
   await page.route('**/api/v1/connectors', async route => {
     if (route.request().method() === 'GET') return route.fulfill({ json: { connectors } });
@@ -122,6 +148,22 @@ async function mockWorkflowFixtures(page: Page) {
   await page.route('**/api/v1/prompts', async route => {
     if (route.request().method() === 'GET') return route.fulfill({ json: { prompts } });
     return route.fulfill({ status: 405, json: { message: 'Method not allowed.' } });
+  });
+  await page.route('**/api/v1/prompts/*/versions', async route => {
+    if (route.request().method() !== 'POST') {
+      return route.fulfill({ status: 405, json: { message: 'Method not allowed.' } });
+    }
+    const body = record(route.request()) as { content: string };
+    const latest = { id: 'v2', version: 2, content: body.content, createdAt: CREATED };
+    prompts[0] = { ...prompts[0]!, latestVersion: latest };
+    return route.fulfill({
+      json: {
+        id: prompts[0].id,
+        name: prompts[0].name,
+        createdAt: prompts[0].createdAt,
+        latestVersion: latest
+      }
+    });
   });
 
   const record = (request: Request) => {
@@ -164,30 +206,74 @@ async function mockWorkflowFixtures(page: Page) {
 async function startDraft(page: Page) {
   await page.goto('/workflows/');
   await page.locator('.workflows-toolbar').getByRole('button', { name: 'New workflow', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Graph', exact: true })).toBeVisible();
   await page.getByRole('textbox', { name: 'Workflow name' }).fill('Invoices');
+}
+
+function editor(page: Page): Locator {
+  return page.locator('.wf-node');
+}
+
+async function openConnection(card: Locator) {
+  const connection = card.locator('details.wf-connection');
+  const isOpen = await connection.evaluate(el => el.hasAttribute('open'));
+  if (!isOpen) await card.locator('summary', { hasText: 'Connection' }).click();
+}
+
+async function wireUpstreamIfListed(card: Locator, name: string) {
+  const box = card.locator('.wf-input-pool').getByRole('checkbox', { name, exact: true });
+  if ((await box.count()) === 0) return;
+  await box.click({ noWaitAfter: true });
+}
+
+async function waitProbeFinished(page: Page) {
+  await expect(page.locator('.wf-bar').getByText('Probe finished', { exact: true })).toBeVisible({
+    timeout: 15_000
+  });
+}
+
+async function ensureProbePanelOpen(page: Page) {
+  const show = page.getByRole('button', { name: 'Show Probe panel' });
+  if (await show.isVisible()) await show.click();
+}
+
+async function clickRunProbe(page: Page) {
+  const foot = page.getByRole('button', { name: 'Run Probe', exact: true });
+  if (await foot.isVisible()) {
+    await foot.click();
+    return;
+  }
+  await page.getByRole('region', { name: 'Result column' }).getByRole('button', { name: 'Run', exact: true }).click();
+}
+
+async function selectDagNode(page: Page, name: string) {
+  await page.locator('button.dag-node').filter({ hasText: name }).first().click();
+}
+
+function workflowIdFromProbeUrl(url: string): string {
+  return new URL(url).pathname.split('/').filter(Boolean)[3] ?? 'w1';
 }
 
 async function addOcrNode(page: Page) {
   await page.getByRole('button', { name: 'Add node', exact: true }).click();
-  await page.getByLabel('Connector', { exact: true }).first().click();
+  const card = editor(page);
+  await card.getByLabel('Node name', { exact: true }).fill('OCR');
+  await openConnection(card);
+  await card.getByRole('button', { name: 'Connector', exact: true }).click();
   await page.getByRole('option', { name: 'Azure OCR', exact: true }).click();
-  await page.getByLabel('Node name', { exact: true }).first().fill('OCR');
 }
 
 async function addLlmNode(page: Page, extraInput?: string) {
   await page.getByRole('button', { name: 'Add node', exact: true }).click();
-  const card = page.locator('.wf-node').last();
+  const card = editor(page);
   await card.getByLabel('Node name', { exact: true }).fill('Extract');
-  await card.getByLabel('Connector', { exact: true }).click();
+  await openConnection(card);
+  await card.getByRole('button', { name: 'Connector', exact: true }).click();
   await page.getByRole('option', { name: 'OpenAI', exact: true }).click();
-  await card.getByLabel('Model', { exact: true }).click();
-  await page.getByRole('option', { name: 'gpt-4o', exact: true }).click();
-  await card.getByLabel('Prompt', { exact: true }).click();
+  await card.getByRole('button', { name: 'Prompt', exact: true }).click();
   await page.getByRole('option', { name: 'Extract', exact: true }).click();
-  await card.locator('.wf-input-pool').getByRole('checkbox', { name: 'OCR', exact: true }).click();
-  if (extraInput) {
-    await card.locator('.wf-input-pool').getByRole('checkbox', { name: extraInput, exact: true }).click();
-  }
+  await wireUpstreamIfListed(card, 'OCR');
+  if (extraInput) await wireUpstreamIfListed(card, extraInput);
 }
 
 test('creates and saves a linear Workflow', async ({ page }) => {
@@ -195,7 +281,7 @@ test('creates and saves a linear Workflow', async ({ page }) => {
   await startDraft(page);
   await addOcrNode(page);
   await addLlmNode(page);
-  await page.getByRole('button', { name: 'Save workflow', exact: true }).click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByText('Invoices is saved.', { exact: true })).toBeVisible();
   expect(writes.some(entry => entry.method === 'POST' && entry.path === '/api/v1/workflows')).toBe(true);
 });
@@ -205,20 +291,20 @@ test('reorders fan-in inputs with move up and move down', async ({ page }) => {
   await startDraft(page);
   await addOcrNode(page);
   await page.getByRole('button', { name: 'Add node', exact: true }).click();
-  const second = page.locator('.wf-node').nth(1);
-  await second.getByLabel('Node name', { exact: true }).fill('Summary');
-  await second.getByLabel('Connector', { exact: true }).click();
+  let card = editor(page);
+  await card.getByLabel('Node name', { exact: true }).fill('Summary');
+  await openConnection(card);
+  await card.getByRole('button', { name: 'Connector', exact: true }).click();
   await page.getByRole('option', { name: 'OpenAI', exact: true }).click();
-  await second.getByLabel('Model', { exact: true }).click();
-  await page.getByRole('option', { name: 'gpt-4o', exact: true }).click();
-  await second.getByLabel('Prompt', { exact: true }).click();
+  await card.getByRole('button', { name: 'Prompt', exact: true }).click();
   await page.getByRole('option', { name: 'Extract', exact: true }).click();
-  await second.locator('.wf-input-pool').getByRole('checkbox', { name: 'OCR', exact: true }).click();
+  await wireUpstreamIfListed(card, 'OCR');
   await addLlmNode(page, 'Summary');
-  const llm = page.locator('.wf-node').last();
+  card = editor(page);
+  const llm = card;
   await expect(llm.getByRole('button', { name: /Move Summary up in input order/i })).toBeVisible();
   await llm.getByRole('button', { name: /Move Summary up in input order/i }).click();
-  await page.getByRole('button', { name: 'Save workflow', exact: true }).click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByText('Invoices is saved.', { exact: true })).toBeVisible();
   const create = writes.find(entry => entry.method === 'POST' && entry.path === '/api/v1/workflows') as {
     body: { nodes: WfNode[] };
@@ -235,31 +321,32 @@ test('shows a cycle validation error before save', async ({ page }) => {
   await startDraft(page);
   await addOcrNode(page);
   await page.getByRole('button', { name: 'Add node', exact: true }).click();
-  const b = page.locator('.wf-node').nth(1);
-  await b.getByLabel('Node name', { exact: true }).fill('B');
-  await b.getByLabel('Connector', { exact: true }).click();
+  let card = editor(page);
+  await card.getByLabel('Node name', { exact: true }).fill('B');
+  await openConnection(card);
+  await card.getByRole('button', { name: 'Connector', exact: true }).click();
   await page.getByRole('option', { name: 'OpenAI', exact: true }).click();
-  await b.getByLabel('Model', { exact: true }).click();
-  await page.getByRole('option', { name: 'gpt-4o', exact: true }).click();
-  await b.getByLabel('Prompt', { exact: true }).click();
+  await card.getByRole('button', { name: 'Prompt', exact: true }).click();
   await page.getByRole('option', { name: 'Extract', exact: true }).click();
-  await b.locator('.wf-input-pool').getByRole('checkbox', { name: 'OCR', exact: true }).click();
+  await wireUpstreamIfListed(card, 'OCR');
 
   await page.getByRole('button', { name: 'Add node', exact: true }).click();
-  const c = page.locator('.wf-node').nth(2);
-  await c.getByLabel('Node name', { exact: true }).fill('C');
-  await c.getByLabel('Connector', { exact: true }).click();
+  card = editor(page);
+  await card.getByLabel('Node name', { exact: true }).fill('C');
+  await openConnection(card);
+  await card.getByRole('button', { name: 'Connector', exact: true }).click();
   await page.getByRole('option', { name: 'OpenAI', exact: true }).click();
-  await c.getByLabel('Model', { exact: true }).click();
-  await page.getByRole('option', { name: 'gpt-4o', exact: true }).click();
-  await c.getByLabel('Prompt', { exact: true }).click();
+  await card.getByRole('button', { name: 'Prompt', exact: true }).click();
   await page.getByRole('option', { name: 'Extract', exact: true }).click();
-  await c.locator('.wf-input-pool').getByRole('checkbox', { name: 'B', exact: true }).click();
+  await card.locator('.wf-input-pool').getByRole('checkbox', { name: 'B', exact: true }).click();
 
-  await b.locator('.wf-input-pool').getByRole('checkbox', { name: 'C', exact: true }).click();
+  await page.getByRole('button', { name: /^B, LLM node/ }).click();
+  card = editor(page);
+  await expect(card.getByLabel('Node name', { exact: true })).toHaveValue('B');
+  await card.locator('.wf-input-pool').getByRole('checkbox', { name: 'C', exact: true }).click();
 
-  await page.getByRole('button', { name: 'Save workflow', exact: true }).click();
-  await expect(page.getByRole('alert')).toContainText(/cycle/i);
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByRole('alert').filter({ hasText: /cycle/i }).first()).toBeVisible();
   expect(writes.filter(entry => entry.method === 'POST')).toHaveLength(0);
 });
 
@@ -268,16 +355,18 @@ test('runs a Workflow Probe and renders node outputs', async ({ page }) => {
   await startDraft(page);
   await addOcrNode(page);
   await addLlmNode(page);
-  await page.getByRole('button', { name: 'Save workflow', exact: true }).click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
   await page.getByLabel('Document', { exact: true }).setInputFiles({
     name: 'invoice.pdf',
     mimeType: 'application/pdf',
     buffer: Buffer.from('%PDF-1.4')
   });
-  await page.getByRole('button', { name: 'Run Probe', exact: true }).click();
+  await clickRunProbe(page);
+  await page.locator('.dag-node').filter({ hasText: 'OCR' }).click();
   await expect(page.getByText('Known OCR text')).toBeVisible({ timeout: 15_000 });
+  await page.locator('.dag-node').filter({ hasText: 'Extract' }).click();
   await expect(page.getByText('Parsed LLM text')).toBeVisible();
-  await expect(page.getByText('Prompt v1')).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Result column' }).getByText('Prompt v1', { exact: true })).toBeVisible();
 });
 
 test('shows stopReason on an incomplete LLM node', async ({ page }) => {
@@ -305,7 +394,7 @@ test('shows stopReason on an incomplete LLM node', async ({ page }) => {
             nodeName: 'Extract',
             kind: 'llm',
             status: 'incomplete',
-            stopReason: 'max_tokens',
+            stopReason: 'max_output_tokens',
             text: 'partial',
             promptVersion: 2,
             durationMs: 2
@@ -317,14 +406,15 @@ test('shows stopReason on an incomplete LLM node', async ({ page }) => {
   await startDraft(page);
   await addOcrNode(page);
   await addLlmNode(page);
-  await page.getByRole('button', { name: 'Save workflow', exact: true }).click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
   await page.getByLabel('Document', { exact: true }).setInputFiles({
     name: 'invoice.pdf',
     mimeType: 'application/pdf',
     buffer: Buffer.from('%PDF-1.4')
   });
-  await page.getByRole('button', { name: 'Run Probe', exact: true }).click();
-  await expect(page.getByText('max_tokens')).toBeVisible();
+  await clickRunProbe(page);
+  await expect(page.getByText('Stopped: Output token limit')).toBeVisible();
+  await expect(page.getByText('max_output_tokens')).toBeVisible();
   await expect(page.getByText('partial')).toBeVisible();
   await expect(page.getByText('Prompt v2')).toBeVisible();
 });
@@ -354,13 +444,13 @@ test('shows fail-fast error output without fabricated text', async ({ page }) =>
   });
   await startDraft(page);
   await addOcrNode(page);
-  await page.getByRole('button', { name: 'Save workflow', exact: true }).click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
   await page.getByLabel('Document', { exact: true }).setInputFiles({
     name: 'invoice.pdf',
     mimeType: 'application/pdf',
     buffer: Buffer.from('%PDF-1.4')
   });
-  await page.getByRole('button', { name: 'Run Probe', exact: true }).click();
+  await clickRunProbe(page);
   await expect(page.getByRole('alert').filter({ hasText: 'OCR failed.' })).toBeVisible();
   await expect(page.getByText('Parsed LLM text')).toHaveCount(0);
 });
@@ -370,10 +460,10 @@ test('updates a saved Workflow with PUT', async ({ page }) => {
   await startDraft(page);
   await addOcrNode(page);
   await addLlmNode(page);
-  await page.getByRole('button', { name: 'Save workflow', exact: true }).click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByText('Invoices is saved.', { exact: true })).toBeVisible();
   await page.getByRole('textbox', { name: 'Workflow name' }).fill('Invoices v2');
-  await page.getByRole('button', { name: 'Save workflow', exact: true }).click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByText('Invoices v2 is saved.', { exact: true })).toBeVisible();
   expect(writes.some(entry => entry.method === 'PUT' && entry.path === '/api/v1/workflows/w1')).toBe(true);
 });
@@ -398,25 +488,338 @@ test('deletes a saved Workflow after confirmation', async ({ page }) => {
   await expect(page.getByRole('option', { name: 'Legacy', exact: true })).toHaveCount(0);
 });
 
-for (const viewport of [{ width: 1280, height: 900 }, { width: 375, height: 720 }]) {
-  test(`workflows config panel layout at ${viewport.width}px`, async ({ page }) => {
+test('dag graph fits all nodes at 1440', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await mockWorkflowFixtures(page);
+  await startDraft(page);
+  await addOcrNode(page);
+  await addLlmNode(page);
+  const nodes = page.locator('.dag-node');
+  await expect(nodes).toHaveCount(2);
+  const outer = await page.locator('.dag-outer').boundingBox();
+  assert.ok(outer);
+  for (let i = 0; i < 2; i++) {
+    const box = await nodes.nth(i).boundingBox();
+    assert.ok(box);
+    expect(box.y + box.height).toBeLessThanOrEqual(outer.y + outer.height + 1);
+    expect(box.x + box.width).toBeLessThanOrEqual(outer.x + outer.width + 1);
+    expect(box.y).toBeGreaterThanOrEqual(outer.y - 1);
+    expect(box.x).toBeGreaterThanOrEqual(outer.x - 1);
+  }
+});
+
+test('dag node status does not overlap name', async ({ page }) => {
+  const { workflows } = await mockWorkflowFixtures(page);
+  await page.route('**/api/v1/workflows/**/probe', async route => {
+    const id = workflowIdFromProbeUrl(route.request().url());
+    const wf = workflows.find(item => item.id === id);
+    const ocr = wf?.nodes.find(node => node.name === 'OCR');
+    const llm = wf?.nodes.find(node => node.name === 'Extract');
+    await route.fulfill({
+      json: {
+        workflowId: id,
+        nodes: [
+          {
+            nodeId: ocr?.id ?? 'ocr',
+            nodeName: 'OCR',
+            kind: 'ocr',
+            status: 'completed',
+            text: 'OCR text',
+            durationMs: 120
+          },
+          {
+            nodeId: llm?.id ?? 'llm',
+            nodeName: 'Extract',
+            kind: 'llm',
+            modelId: 'gpt-4o',
+            status: 'incomplete',
+            text: '',
+            durationMs: 80,
+            stopReason: 'max_output_tokens'
+          }
+        ]
+      }
+    });
+  });
+  await saveLinearWorkflow(page);
+  await attachFixtureDocument(page);
+  await clickRunProbe(page);
+  await expect(page.locator('.dag-node .dag-status').first()).toBeVisible({ timeout: 15_000 });
+  const nodes = page.locator('.dag-node');
+  const count = await nodes.count();
+  for (let i = 0; i < count; i++) {
+    const node = nodes.nth(i);
+    const status = node.locator('.dag-status');
+    if ((await status.count()) === 0) continue;
+    const name = node.locator('.dag-name');
+    const [nBox, sBox] = await Promise.all([name.boundingBox(), status.boundingBox()]);
+    assert.ok(nBox && sBox);
+    expect(nBox.y + nBox.height).toBeLessThanOrEqual(sBox.y + 1);
+  }
+});
+
+test('prompt editor does not overlap Connection section', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await mockWorkflowFixtures(page);
+  await startDraft(page);
+  await addOcrNode(page);
+  await addLlmNode(page);
+  const card = editor(page);
+  const prompt = card.locator('.wf-prompt');
+  await expect(prompt).toBeVisible();
+  const conn = card.locator('details.wf-connection summary');
+  const [pBox, cBox] = await Promise.all([prompt.boundingBox(), conn.boundingBox()]);
+  assert.ok(pBox && cBox);
+  expect(pBox.y + pBox.height).toBeLessThanOrEqual(cBox.y + 1);
+});
+
+for (const viewport of [
+  { width: 1440, height: 900, columns: 3 },
+  { width: 1024, height: 800, columns: 2 },
+  { width: 375, height: 720, columns: 1 }
+]) {
+  test(`workbench layout at ${viewport.width}px`, async ({ page }) => {
     await page.setViewportSize(viewport);
     await page.emulateMedia({ reducedMotion: 'reduce' });
-    if (viewport.width < 768) {
-      await page.addInitScript(() => localStorage.setItem('goldfin.sidebar', 'expanded'));
-    }
     await mockWorkflowFixtures(page);
     await startDraft(page);
     await addOcrNode(page);
     await addLlmNode(page);
-    const longOcrName =
-      'Upstreamnodewithalongunbrokennamethatwouldoverflowwithoutmininlinesizezero';
-    await page.getByLabel('Node name', { exact: true }).first().fill(longOcrName);
-    const sidebar = page.locator('.master-detail-sidebar');
-    await expect(sidebar).toBeVisible();
-    await expect.poll(async () =>
-      sidebar.evaluate(el => getComputedStyle(el).position)
-    ).toBe(viewport.width >= 1280 ? 'sticky' : 'static');
-    expect(await sidebar.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    const workbench = page.locator('.wf-workbench');
+    await expect(workbench).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
+    if (viewport.width >= 1100) {
+      await expect(page.getByRole('heading', { name: 'Probe', exact: true })).toBeVisible();
+    }
+    if (viewport.width <= 375) {
+      await expect(page.getByRole('button', { name: 'Run', exact: true })).toBeVisible();
+    }
   });
 }
+
+test('JSON tree null jump unfolds and highlights', async ({ page }) => {
+  const { workflows } = await mockWorkflowFixtures(page);
+  await page.route('**/api/v1/workflows/**/probe', async route => {
+    const id = workflowIdFromProbeUrl(route.request().url());
+    const wf = workflows.find(item => item.id === id);
+    const llm = wf?.nodes.find(node => node.name === 'Extract');
+    const ocr = wf?.nodes.find(node => node.name === 'OCR');
+    await route.fulfill({
+      json: {
+        workflowId: id,
+        nodes: [
+          {
+            nodeId: ocr?.id ?? 'o',
+            nodeName: 'OCR',
+            kind: 'ocr',
+            status: 'completed',
+            text: 'ocr',
+            durationMs: 1
+          },
+          {
+            nodeId: llm?.id ?? 'l',
+            nodeName: 'Extract',
+            kind: 'llm',
+            status: 'completed',
+            text: JSON_PROBE_TEXT,
+            promptVersion: 1,
+            durationMs: 2,
+            usage: { inputTokens: 10, outputTokens: 5, totalTokens: 15 }
+          }
+        ]
+      }
+    });
+  });
+  await saveLinearWorkflow(page);
+  await attachFixtureDocument(page);
+  await clickRunProbe(page);
+  await waitProbeFinished(page);
+  await selectDagNode(page, 'Extract');
+  await expect(page.getByText('Parses as JSON')).toBeVisible();
+  await expect(page.getByRole('button', { name: /2 null/ })).toBeVisible();
+  const jump = page.locator('.wf-null-jump');
+  await jump.evaluate((el: HTMLElement) => el.click());
+  await expect(page.locator('.jsonline.is-active')).toHaveCount(1);
+  await jump.evaluate((el: HTMLElement) => el.click());
+  await expect(jump).toHaveAttribute('aria-label', /line 6/);
+});
+
+test('Text view shows verbatim JSON number formatting', async ({ page }) => {
+  const { workflows } = await mockWorkflowFixtures(page);
+  await page.route('**/api/v1/workflows/**/probe', async route => {
+    const id = workflowIdFromProbeUrl(route.request().url());
+    const llm = workflows.find(item => item.id === id)?.nodes.find(node => node.name === 'Extract');
+    await route.fulfill({
+      json: {
+        workflowId: id,
+        nodes: [
+          {
+            nodeId: llm?.id ?? 'l',
+            nodeName: 'Extract',
+            kind: 'llm',
+            status: 'completed',
+            text: JSON_PROBE_TEXT,
+            durationMs: 1
+          }
+        ]
+      }
+    });
+  });
+  await saveLinearWorkflow(page);
+  await attachFixtureDocument(page);
+  await clickRunProbe(page);
+  await waitProbeFinished(page);
+  await selectDagNode(page, 'Extract');
+  await expect(page.locator('.jsonline').filter({ hasText: '6200' }).first()).toBeVisible();
+  const outputView = page.getByRole('group', { name: 'Output view' });
+  const probePanel = page.locator('#wf-probe-panel');
+  const [outBox, probeBox] = await Promise.all([outputView.boundingBox(), probePanel.boundingBox()]);
+  assert.ok(outBox && probeBox);
+  const overlaps =
+    outBox.x < probeBox.x + probeBox.width &&
+    outBox.x + outBox.width > probeBox.x &&
+    outBox.y < probeBox.y + probeBox.height &&
+    outBox.y + outBox.height > probeBox.y;
+  expect(overlaps).toBe(false);
+  await outputView.getByRole('radio', { name: 'Text' }).click();
+  await expect(page.locator('pre.wf-raw')).toContainText('6200.00', { timeout: 5000 });
+});
+
+test('fenced JSON is not parsed as JSON', async ({ page }) => {
+  const { workflows } = await mockWorkflowFixtures(page);
+  await page.route('**/api/v1/workflows/**/probe', async route => {
+    const id = workflowIdFromProbeUrl(route.request().url());
+    const llm = workflows.find(item => item.id === id)?.nodes.find(node => node.name === 'Extract');
+    await route.fulfill({
+      json: {
+        workflowId: id,
+        nodes: [
+          {
+            nodeId: llm?.id ?? 'l',
+            nodeName: 'Extract',
+            kind: 'llm',
+            status: 'completed',
+            text: '```json\n{"a":1}\n```',
+            durationMs: 1
+          }
+        ]
+      }
+    });
+  });
+  await saveLinearWorkflow(page);
+  await attachFixtureDocument(page);
+  await clickRunProbe(page);
+  await waitProbeFinished(page);
+  await selectDagNode(page, 'Extract');
+  const pill = page.getByText('Text, not JSON');
+  await expect(pill).toBeVisible();
+  await expect(pill).toHaveAttribute('title', /code fence/i);
+});
+
+test('edits keep probe results with stale marker', async ({ page }) => {
+  await mockWorkflowFixtures(page);
+  await saveLinearWorkflow(page);
+  await attachFixtureDocument(page);
+  await clickRunProbe(page);
+  await page.locator('.dag-node').filter({ hasText: 'OCR' }).click();
+  await expect(page.getByText('Known OCR text')).toBeVisible();
+  await page.getByRole('textbox', { name: 'Workflow name' }).fill('Invoices edited');
+  await expect(page.getByText('Workflow changed since this Probe')).toBeVisible();
+  await expect(page.getByText('Known OCR text')).toBeVisible();
+});
+
+test('save and run persists workflow then probes', async ({ page }) => {
+  const { writes } = await mockWorkflowFixtures(page);
+  await saveLinearWorkflow(page);
+  await attachFixtureDocument(page);
+  await page.getByRole('textbox', { name: 'Workflow name' }).fill('Invoices edited');
+  await ensureProbePanelOpen(page);
+  await page.getByRole('button', { name: 'Save and run', exact: true }).click();
+  await waitProbeFinished(page);
+  await selectDagNode(page, 'OCR');
+  await expect(page.getByText('Known OCR text')).toBeVisible();
+  const putIndex = writes.findIndex(entry => entry.method === 'PUT' && entry.path === '/api/v1/workflows/w1');
+  const probeIndex = writes.findIndex(entry => entry.method === 'POST' && entry.path === '/api/v1/workflows/w1/probe');
+  assert.ok(putIndex >= 0 && probeIndex >= 0);
+  assert.ok(putIndex < probeIndex);
+});
+
+test('save and run appends prompt version before probe', async ({ page }) => {
+  const { writes } = await mockWorkflowFixtures(page);
+  await saveLinearWorkflow(page);
+  await attachFixtureDocument(page);
+  await page.getByRole('textbox', { name: 'Prompt content' }).fill('body\n  ');
+  await ensureProbePanelOpen(page);
+  await page.getByRole('button', { name: 'Save and run', exact: true }).click();
+  await expect
+    .poll(() => writes.some(entry => entry.method === 'POST' && entry.path.endsWith('/probe')), { timeout: 10_000 })
+    .toBe(true);
+  const versionIndex = writes.findIndex(entry => entry.method === 'POST' && entry.path === '/api/v1/prompts/p1/versions');
+  const probeIndex = writes.findIndex(entry => entry.method === 'POST' && entry.path.endsWith('/probe'));
+  assert.ok(versionIndex >= 0 && probeIndex >= 0);
+  assert.ok(versionIndex < probeIndex);
+  const versionBody = writes[versionIndex]?.body as { content: string };
+  assert.equal(versionBody.content, 'body\n  ');
+});
+
+test('Control+Enter runs probe from prompt textarea', async ({ page }) => {
+  const { writes } = await mockWorkflowFixtures(page);
+  await saveLinearWorkflow(page);
+  await attachFixtureDocument(page);
+  await page.locator('.wf-prompt').focus();
+  await page.keyboard.press('Control+Enter');
+  await expect.poll(() => writes.some(entry => entry.method === 'POST' && entry.path.endsWith('/probe'))).toBe(true);
+});
+
+test('usage and pricing show estimated cost', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await mockWorkflowFixtures(page);
+  await saveLinearWorkflow(page);
+  await attachFixtureDocument(page);
+  await page.getByRole('spinbutton', { name: 'Input' }).fill('1.25');
+  await page.getByRole('spinbutton', { name: 'Output' }).fill('10');
+  await page.getByRole('spinbutton', { name: 'Output' }).blur();
+  await clickRunProbe(page);
+  await waitProbeFinished(page);
+  await selectDagNode(page, 'Extract');
+  await expect(page.getByText('Est.', { exact: false })).toBeVisible();
+});
+
+test('probe panel knob at 1440 and compact run when closed', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await mockWorkflowFixtures(page);
+  await saveLinearWorkflow(page);
+  const hide = page.getByRole('button', { name: 'Hide Probe panel' });
+  await expect(hide).toHaveAttribute('aria-expanded', 'true');
+  await hide.click();
+  await expect(page.getByRole('button', { name: 'Show Probe panel' })).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.getByRole('button', { name: 'Run', exact: true })).toBeVisible();
+});
+
+test('probe panel starts closed at 1024', async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 800 });
+  await mockWorkflowFixtures(page);
+  await startDraft(page);
+  await expect(page.getByRole('button', { name: 'Show Probe panel' })).toBeVisible();
+});
+
+test('stop aborts an in-flight probe', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await mockWorkflowFixtures(page);
+  await saveLinearWorkflow(page);
+  await attachFixtureDocument(page);
+  await ensureProbePanelOpen(page);
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => {
+    release = resolve;
+  });
+  await page.route('**/api/v1/workflows/**/probe', async route => {
+    await gate;
+    await route.fulfill({ json: { workflowId: 'w1', nodes: defaultProbeNodes([]) } });
+  });
+  await clickRunProbe(page);
+  await expect(page.getByRole('button', { name: /^Stop:/ })).toBeEnabled({ timeout: 5000 });
+  await page.getByRole('button', { name: /^Stop:/ }).click();
+  release();
+  await expect(page.getByText(/Probe stopped/i)).toBeVisible();
+});

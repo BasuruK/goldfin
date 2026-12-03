@@ -94,8 +94,32 @@ func TestAPICreatesAConnectorAndEncryptsItsCredential(t *testing.T) {
 		t.Fatal("Credential stored in plaintext")
 	}
 	plain, err := box.Decrypt(ciphertext)
-	if err != nil || string(plain) != padded {
-		t.Fatal("stored Credential does not decrypt to the submitted bytes")
+	if err != nil || string(plain) != strings.TrimSpace(padded) {
+		t.Fatal("stored Credential does not decrypt to the trimmed submitted bytes")
+	}
+
+	trimBody, err := json.Marshal(map[string]string{
+		"name": "Gateway", "providerType": "web_request", "baseUrl": "https://example.com",
+		"credential": "  " + secret + "  ", "credentialLabel": "Prod key",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	trimmed := request(t, handler, http.MethodPost, "/api/v1/connectors", string(trimBody))
+	if trimmed.Code != http.StatusCreated {
+		t.Fatalf("trim create: %d %s", trimmed.Code, trimmed.Body.String())
+	}
+	var trimmedGot connector
+	if err := json.Unmarshal(trimmed.Body.Bytes(), &trimmedGot); err != nil {
+		t.Fatal(err)
+	}
+	var trimmedCipher []byte
+	if err := pool.QueryRow(t.Context(), "SELECT credential_ciphertext FROM connectors WHERE id = $1", trimmedGot.ID).Scan(&trimmedCipher); err != nil {
+		t.Fatal(err)
+	}
+	trimmedPlain, err := box.Decrypt(trimmedCipher)
+	if err != nil || string(trimmedPlain) != secret {
+		t.Fatal("trimmed Credential does not round-trip")
 	}
 
 	listed := request(t, handler, http.MethodGet, "/api/v1/connectors", "")
@@ -103,9 +127,18 @@ func TestAPICreatesAConnectorAndEncryptsItsCredential(t *testing.T) {
 	if err := json.Unmarshal(listed.Body.Bytes(), &list); err != nil || listed.Code != http.StatusOK {
 		t.Fatalf("list: %d %s", listed.Code, listed.Body.String())
 	}
-	if len(list.Connectors) != 1 || list.Connectors[0].ID != got.ID || list.Connectors[0].CredentialLabel != "Prod key" ||
-		strings.Contains(listed.Body.String(), secret) {
+	if len(list.Connectors) != 2 || strings.Contains(listed.Body.String(), secret) {
 		t.Fatalf("list: %s", listed.Body.String())
+	}
+	var found bool
+	for _, c := range list.Connectors {
+		if c.ID == got.ID && c.CredentialLabel == "Prod key" {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatalf("list missing first connector: %+v", list.Connectors)
 	}
 }
 

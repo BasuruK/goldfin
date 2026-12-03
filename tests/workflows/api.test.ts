@@ -108,6 +108,50 @@ describe('deleteWorkflow', () => {
 });
 
 describe('runWorkflowProbe', () => {
+  it('parses usage on LLM nodes and rejects bad usage', async () => {
+    mock.method(globalThis, 'fetch', async (url: string) => {
+      if (String(url).includes('/probe')) {
+        return jsonResponse(200, {
+          workflowId: 'w1',
+          nodes: [
+            {
+              nodeId: 'n1',
+              nodeName: 'LLM',
+              kind: 'llm',
+              status: 'completed',
+              text: 'ok',
+              durationMs: 1,
+              usage: { inputTokens: 1, outputTokens: 2, totalTokens: 3 }
+            }
+          ]
+        });
+      }
+      return jsonResponse(404, { message: 'Workflow not found.' });
+    });
+    const file = new File(['x'], 'fixture.pdf', { type: 'application/pdf' });
+    const result = await runWorkflowProbe('w1', file, 1);
+    assert.equal(result.nodes[0]?.usage?.totalTokens, 3);
+
+    mock.restoreAll();
+    mock.method(globalThis, 'fetch', async () =>
+      jsonResponse(200, {
+        workflowId: 'w1',
+        nodes: [
+          {
+            nodeId: 'n1',
+            nodeName: 'LLM',
+            kind: 'llm',
+            status: 'completed',
+            text: 'ok',
+            durationMs: 1,
+            usage: 'x'
+          }
+        ]
+      })
+    );
+    await assert.rejects(runWorkflowProbe('w1', file, 1));
+  });
+
   it('parses node probe results', async () => {
     mock.method(globalThis, 'fetch', async () =>
       jsonResponse(200, {

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onDestroy, onMount } from 'svelte';
   import { Button, Input, Section, Select } from '$goldfin/lib/index.js';
+  import MarkdownField from '#lib/MarkdownField.svelte';
   import MasterDetailLayout from '#lib/MasterDetailLayout.svelte';
   import {
     disposePromptsPage,
@@ -95,15 +96,17 @@
           <Section title="Prompt content" id="prompt-content">
             <div class="field">
               <label class="label" for="prompt-content-field">System instructions</label>
-              <textarea
+              <MarkdownField
                 id="prompt-content-field"
-                class="input prompt-editor"
-                spellcheck="false"
+                class="prompt-editor-field"
+                editable
+                minRows={16}
+                spellcheck={false}
                 placeholder="Write system instructions in Markdown…"
                 bind:value={promptStore.content}
                 disabled={promptStore.saving}
                 oninput={() => markPromptDirty()}
-              ></textarea>
+              />
             </div>
           </Section>
 
@@ -136,12 +139,12 @@
     gap: 16px;
   }
 
-  /* `.input` gives the border, fill and focus ring; this makes it a tall editor. */
-  .prompt-editor {
-    block-size: auto;
+  :global(.prompt-editor-field .markdown-field-body) {
     min-block-size: 20rem;
-    padding: 16px;
     font: 12px/1.7 var(--font-mono);
+  }
+
+  :global(.prompt-editor-field textarea.markdown-field-body) {
     resize: vertical;
   }
 </style>

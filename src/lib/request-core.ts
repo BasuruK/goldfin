@@ -7,6 +7,7 @@ type RequestErrorKind =
   | 'unreachable'
   | 'rejected'
   | 'unavailable'
+  | 'provider'
   | 'canceled';
 
 function requestSignal(timeoutMs: number, callerSignal: AbortSignal | undefined): AbortSignal {
@@ -30,11 +31,14 @@ export interface FetchApiRequestOptions {
   init: RequestInit;
   timeoutMs: number;
   callerSignal?: AbortSignal;
-  messages: Record<Exclude<RequestErrorKind, 'canceled'>, string>;
+  messages: Record<Exclude<RequestErrorKind, 'canceled' | 'provider'>, string>;
   createError: (kind: RequestErrorKind, message: string) => Error;
   canceledKind?: RequestErrorKind;
   canceledMessage?: string;
   httpTimeoutStatuses?: boolean;
+  /** When set, HTTP 502 uses kind `provider` and may carry the server `message`. */
+  surface502ProviderMessage?: boolean;
+  providerFallback?: string;
   statusMessage?: (status: number) => string;
 }
 
@@ -48,16 +52,31 @@ function transportError(error: unknown, options: FetchApiRequestOptions): Error 
   return options.createError(kind, options.messages[kind]);
 }
 
-function statusErrorKind(status: number, httpTimeoutStatuses = false): 'timeout' | 'unavailable' | 'rejected' {
-  if (httpTimeoutStatuses && (status === 408 || status === 504)) return 'timeout';
+function statusErrorKind(
+  status: number,
+  options: Pick<FetchApiRequestOptions, 'httpTimeoutStatuses' | 'surface502ProviderMessage'>
+): 'timeout' | 'unavailable' | 'rejected' | 'provider' {
+  if (options.httpTimeoutStatuses && (status === 408 || status === 504)) return 'timeout';
+  if (status === 502 && options.surface502ProviderMessage) return 'provider';
   return status >= 500 ? 'unavailable' : 'rejected';
 }
 
-/** An error status. Only a rejection may carry the server's own message. */
+function statusFallback(
+  kind: ReturnType<typeof statusErrorKind>,
+  status: number,
+  options: FetchApiRequestOptions
+): string {
+  if (options.statusMessage) return options.statusMessage(status);
+  if (kind === 'provider') return options.providerFallback ?? options.messages.unavailable;
+  return options.messages[kind];
+}
+
+/** An error status. Rejections and probe 502s may carry the server's own message. */
 function statusError(status: number, record: Record<string, unknown> | null, options: FetchApiRequestOptions): Error {
-  const kind = statusErrorKind(status, options.httpTimeoutStatuses);
-  const fallback = options.statusMessage?.(status) ?? options.messages[kind];
-  const message = kind === 'rejected' && typeof record?.message === 'string' ? record.message : fallback;
+  const kind = statusErrorKind(status, options);
+  const serverMessage = typeof record?.message === 'string' ? record.message : null;
+  const message =
+    (kind === 'rejected' || kind === 'provider') && serverMessage ? serverMessage : statusFallback(kind, status, options);
   return options.createError(kind, message);
 }
 
@@ -119,7 +138,8 @@ export async function requestJson(path: string, rejected: string, init: RequestI
     timeoutMs: API_REQUEST_TIMEOUT_MS,
     messages: { ...API_MESSAGES, rejected },
     // No canceledKind is passed, so fetchApiRequest never reports 'canceled' here.
-    createError: (kind, message) => new ApiError(kind === 'canceled' ? 'malformed' : kind, message)
+    createError: (kind, message) =>
+      new ApiError(kind === 'canceled' ? 'malformed' : kind === 'provider' ? 'unavailable' : kind, message)
   });
   if (!record) throw malformed();
   return record;
@@ -132,6 +152,7 @@ export async function requestNoContent(path: string, rejected: string, init: Req
     init,
     timeoutMs: API_REQUEST_TIMEOUT_MS,
     messages: { ...API_MESSAGES, rejected },
-    createError: (kind, message) => new ApiError(kind === 'canceled' ? 'malformed' : kind, message)
+    createError: (kind, message) =>
+      new ApiError(kind === 'canceled' ? 'malformed' : kind === 'provider' ? 'unavailable' : kind, message)
   });
 }

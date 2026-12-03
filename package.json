@@ -7,7 +7,11 @@
   },
   "packageManager": "pnpm@12.11.2+sha512.25a51652a196785af5f28bda6dfe8dc582ebefa4ac1d180221ce1390231c5fb76637822ea4b6e4633ce74acdcb0a77f725af11bad38177fdeddaee818a955cb9",
   "devEngines": {
-    "runtime": { "name": "node", "version": "^26.0.0", "onFail": "download" }
+    "runtime": {
+      "name": "node",
+      "version": "^26.0.0",
+      "onFail": "download"
+    }
   },
   "scripts": {
     "dev": "vite",
@@ -40,7 +44,9 @@
   "homepage": "https://github.com/BasuruK/goldfin#readme",
   "dependencies": {
     "bits-ui": "2.19.5",
+    "isomorphic-dompurify": "^4.9.0",
     "lineicons": "^1.3.2",
+    "marked": "^18.4.0",
     "svelte": "5.57.1"
   },
   "devDependencies": {

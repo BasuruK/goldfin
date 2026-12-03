@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { detectCycle, sinkNodeIds, validateWorkflowGraph } from '../../src/lib/workflows/graph.ts';
+import { dagGeometry } from '../../src/lib/workflows/graph-geometry.ts';
 import type { WorkflowNodeDraft } from '../../src/lib/workflows/api.ts';
 
 const ocr: WorkflowNodeDraft = {
@@ -60,5 +61,15 @@ describe('sinkNodeIds', () => {
     const sinks = sinkNodeIds([ocr, llm]);
     assert.ok(sinks.llm);
     assert.ok(!sinks.ocr);
+  });
+});
+
+describe('dagGeometry', () => {
+  it('centres rows without negative x', () => {
+    const geo = dagGeometry([ocr, llm]);
+    for (const pos of Object.values(geo.positions)) {
+      assert.ok(pos.x >= 0);
+    }
+    assert.ok(geo.width > 0);
   });
 });

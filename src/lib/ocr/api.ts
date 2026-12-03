@@ -21,6 +21,7 @@ type OcrErrorKind =
   | 'unreachable'
   | 'rejected'
   | 'unavailable'
+  | 'provider'
   | 'malformed'
   | 'canceled';
 
@@ -45,6 +46,7 @@ const MESSAGES: Record<OcrErrorKind, string> = {
   unavailable: 'Goldfin is unavailable right now. Try again.',
   malformed: 'Goldfin returned an unexpected response.',
   rejected: 'Invalid OCR request.',
+  provider: 'Could not extract the Document.',
   canceled: 'OCR was canceled.'
 };
 
@@ -68,6 +70,8 @@ export async function submitOcr(
     messages: MESSAGES,
     createError: (kind, message) => new OcrError(kind, message),
     httpTimeoutStatuses: true,
+    surface502ProviderMessage: true,
+    providerFallback: MESSAGES.provider,
     statusMessage: mapStatus
   });
   if (typeof record?.content !== 'string' || typeof record.pages !== 'number') {
@@ -130,6 +134,7 @@ export function pickConnectorId(current: string, connectors: readonly { id: stri
 
 function mapStatus(status: number): string {
   if (status === 408 || status === 504) return MESSAGES.timeout;
+  if (status === 502) return MESSAGES.provider;
   if (status >= 500) return MESSAGES.unavailable;
   if (status === 413) return 'Request is too large.';
   return MESSAGES.rejected;

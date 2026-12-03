@@ -132,12 +132,12 @@ function attachCredentialFields(
   const label = draft.credentialLabel?.trim() ?? '';
   if (mode === 'create') {
     if (credential === '') return;
-    payload.credential = draft.credential;
+    payload.credential = credential;
     payload.credentialLabel = label;
     return;
   }
   if (credential) {
-    payload.credential = draft.credential;
+    payload.credential = credential;
     if (label) payload.credentialLabel = label;
     return;
   }

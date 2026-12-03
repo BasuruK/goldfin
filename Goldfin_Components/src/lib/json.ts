@@ -1,7 +1,38 @@
 const TOKEN = /("(?:[^"\\]|\\.)*")(\s*:)?|(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)|\b(true|false|null)\b|([{}[\],:])/g;
 
 export function isNullLine(line: string): boolean {
-  return /: null,?$/.test(line);
+  return /(?:^|:\s*)null,?$/i.test(line.trim());
+}
+
+export function nullLineIndexes(lines: string[]): number[] {
+  return lines.map((line, index) => (isNullLine(line) ? index : -1)).filter(index => index >= 0);
+}
+
+export function ancestorIndexes(rows: { opens: boolean; end: number }[], index: number): number[] {
+  const ancestors: number[] = [];
+  for (let at = index - 1; at >= 0; at--) {
+    const row = rows[at];
+    if (!row?.opens) continue;
+    if (row.end >= index) ancestors.unshift(at);
+  }
+  return ancestors;
+}
+
+export function unfoldAncestors(
+  rows: { opens: boolean; end: number }[],
+  folded: Set<number>,
+  index: number
+): Set<number> {
+  const next = new Set(folded);
+  for (const ancestor of ancestorIndexes(rows, index)) {
+    next.delete(ancestor);
+  }
+  return next;
+}
+
+export function clampToken(text: string, max: number): { shown: string; rest: number } {
+  if (text.length <= max) return { shown: text, rest: 0 };
+  return { shown: text.slice(0, max), rest: text.length - max };
 }
 
 const indentOf = (line: string) => line.length - line.trimStart().length;

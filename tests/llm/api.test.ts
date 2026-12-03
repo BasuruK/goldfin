@@ -100,6 +100,18 @@ describe('submitLlm', () => {
     });
   });
 
+  it('maps a 502 from the provider to provider with the server message', async () => {
+    mock.method(globalThis, 'fetch', async () =>
+      jsonResponse(502, { message: 'LLM Connector returned HTTP 401.' })
+    );
+    await assert.rejects(submitLlm('c1', 'gpt-test', null, 'in'), error => {
+      assert.ok(error instanceof LlmError);
+      assert.equal(error.kind, 'provider');
+      assert.equal(error.message, 'LLM Connector returned HTTP 401.');
+      return true;
+    });
+  });
+
   it('gives the request the 5-minute LLM budget plus 35 s of server write headroom', async () => {
     const timeout = mock.method(AbortSignal, 'timeout');
     mock.method(globalThis, 'fetch', async () => jsonResponse(200, validBody));

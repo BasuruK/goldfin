@@ -137,10 +137,10 @@ describe('createConnector', () => {
     assert.deepEqual(sentBody(fetchMock), llmFields);
   });
 
-  it('sends Credential bytes untouched with their trimmed label', async () => {
+  it('trims Credential whitespace with the trimmed label', async () => {
     const fetchMock = mockFetch(async () => jsonResponse(201, { ...saved, credentialLabel: 'Prod key' }));
     await createConnector({ ...draft, credential: ' tok en ', credentialLabel: ' Prod key ' });
-    assert.deepEqual(sentBody(fetchMock), { ...sentFields, credential: ' tok en ', credentialLabel: 'Prod key' });
+    assert.deepEqual(sentBody(fetchMock), { ...sentFields, credential: 'tok en', credentialLabel: 'Prod key' });
   });
 
   it('maps a 400 to the safe server message', async () => {
@@ -251,7 +251,7 @@ describe('updateConnector', () => {
     await updateConnector('c1', { ...draft, credential: ' rotated ', credentialLabel: ' New ' });
     assert.deepEqual(sentBody(fetchMock), {
       ...sentFields,
-      credential: ' rotated ',
+      credential: 'rotated',
       credentialLabel: 'New'
     });
   });

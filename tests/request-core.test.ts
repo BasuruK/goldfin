@@ -49,7 +49,7 @@ describe('requestJson', () => {
   });
 
   it('maps every status from 500 up to unavailable without the server message', async () => {
-    for (const status of [500, 503]) {
+    for (const status of [500, 502, 503]) {
       respond(status, { message: 'raw db detail' });
       await assert.rejects(
         requestJson('/x', 'Rejected.'),
@@ -106,6 +106,27 @@ describe('fetchApiRequest', () => {
       respond(status, {});
       await assert.rejects(fetchApiRequest(options), { kind: status === 408 ? 'rejected' : 'unavailable' });
     }
+  });
+
+  it('maps probe 502 to provider with the server message when opted in', async () => {
+    respond(502, { message: 'LLM Connector returned HTTP 401.' });
+    await assert.rejects(
+      fetchApiRequest({
+        ...options,
+        surface502ProviderMessage: true,
+        providerFallback: 'Could not complete the LLM request.'
+      }),
+      { kind: 'provider', message: 'LLM Connector returned HTTP 401.' }
+    );
+    respond(502, {});
+    await assert.rejects(
+      fetchApiRequest({
+        ...options,
+        surface502ProviderMessage: true,
+        providerFallback: 'Could not complete the LLM request.'
+      }),
+      { kind: 'provider', message: 'Could not complete the LLM request.' }
+    );
   });
 
   it('uses the caller status message over the default, but not over a server rejection message', async () => {

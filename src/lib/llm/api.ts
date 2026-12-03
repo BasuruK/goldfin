@@ -16,10 +16,11 @@ type LlmErrorKind =
   | 'unreachable'
   | 'rejected'
   | 'unavailable'
+  | 'provider'
   | 'malformed'
   | 'canceled';
 
-interface LlmUsage {
+export interface LlmUsage {
   inputTokens: number | null;
   outputTokens: number | null;
   totalTokens: number | null;
@@ -62,6 +63,7 @@ const MESSAGES: Record<LlmErrorKind, string> = {
   unavailable: 'Goldfin is unavailable right now. Try again.',
   malformed: 'Goldfin returned an unexpected response.',
   rejected: 'Invalid LLM request.',
+  provider: 'Could not complete the LLM request.',
   canceled: 'LLM was canceled.'
 };
 
@@ -71,7 +73,7 @@ function parseTokenCount(value: unknown): number | null {
   throw new LlmError('malformed', MESSAGES.malformed);
 }
 
-function parseUsage(value: unknown): LlmUsage | null {
+export function parseUsage(value: unknown): LlmUsage | null {
   if (value === null || value === undefined) return null;
   if (!isJsonRecord(value)) throw new LlmError('malformed', MESSAGES.malformed);
   return {
@@ -129,6 +131,8 @@ export async function submitLlm(
     messages: MESSAGES,
     createError: (kind, message) => new LlmError(kind, message),
     httpTimeoutStatuses: true,
+    surface502ProviderMessage: true,
+    providerFallback: MESSAGES.provider,
     statusMessage: mapStatus
   });
   return parseLlmResult(record);
@@ -175,6 +179,7 @@ export function planLlmRun(
 
 function mapStatus(status: number): string {
   if (status === 408 || status === 504) return MESSAGES.timeout;
+  if (status === 502) return MESSAGES.provider;
   if (status >= 500) return MESSAGES.unavailable;
   if (status === 413) return 'Request is too large.';
   return MESSAGES.rejected;
