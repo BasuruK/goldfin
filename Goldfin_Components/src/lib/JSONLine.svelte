@@ -27,7 +27,7 @@
   const tokens = $derived(tokenizeJsonLine(line));
   const stringClamp = $derived.by(() => {
     if (clampAt === undefined) return null;
-    const strToken = tokens.find(t => t.cls === 'k-str' || (t.cls === 'k-key' && t.text.startsWith('"')));
+    const strToken = tokens.find(t => t.cls === 'k-str');
     if (!strToken || !strToken.text.startsWith('"')) return null;
     const inner = strToken.text.slice(1, -1);
     if (inner.length <= clampAt) return null;
@@ -82,7 +82,11 @@
     display: grid;
     grid-template-columns: 40px 14px 14px minmax(0, 1fr);
     background-color: var(--row-bg, transparent);
-    transition: background-color 180ms ease;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .jsonline {
+      transition: background-color 180ms ease;
+    }
   }
   .jsonline.is-null {
     --row-bg: var(--badbg);
@@ -141,6 +145,9 @@
     border: 0;
     padding: 0 0 0 8px;
     cursor: pointer;
+  }
+  .k-more:active {
+    color: var(--ufg2);
   }
   .k-more:focus-visible {
     outline: 2px solid var(--ufg);

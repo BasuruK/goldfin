@@ -4,7 +4,7 @@ import { layeredLayout } from './graph.ts';
 const layerGap = 56;
 const nodeGap = 12;
 /** Fits kind, name, and optional Probe status chip inside each dag node. */
-const boxH = 88;
+const boxH = 96;
 const padX = 0;
 const padY = 0;
 

@@ -231,27 +231,32 @@ export function probeSummary(
 } {
   let tokensIn = 0;
   let tokensOut = 0;
-  let hasUsage = false;
+  let hasInputUsage = false;
+  let hasOutputUsage = false;
   let totalCost = 0;
   let anyCost = false;
-  const pricedKeys = new Set<string>();
-  for (const key of Object.values(nodePriceKeys)) {
-    const price = pricing[key];
-    if (price && price.input !== null && price.output !== null && price.input >= 0 && price.output >= 0) {
-      pricedKeys.add(key);
-    }
-  }
+  let pricedCount = 0;
   for (const node of nodes) {
     if (node.usage?.inputTokens !== null && node.usage?.inputTokens !== undefined) {
       tokensIn += node.usage.inputTokens;
-      hasUsage = true;
+      hasInputUsage = true;
     }
     if (node.usage?.outputTokens !== null && node.usage?.outputTokens !== undefined) {
       tokensOut += node.usage.outputTokens;
-      hasUsage = true;
+      hasOutputUsage = true;
     }
     const key = nodePriceKeys[node.nodeId];
     if (key && node.usage) {
+      const price = pricing[key];
+      if (
+        price &&
+        price.input !== null &&
+        price.output !== null &&
+        price.input >= 0 &&
+        price.output >= 0
+      ) {
+        pricedCount += 1;
+      }
       const cost = estimateCost(node.usage, pricing[key]);
       if (cost !== null) {
         totalCost += cost;
@@ -263,10 +268,10 @@ export function probeSummary(
   if (nodes.some(n => n.status === 'failed')) chip = 'error';
   else if (nodes.some(n => n.status === 'incomplete')) chip = 'running';
   return {
-    tokensIn: hasUsage ? tokensIn : null,
-    tokensOut: hasUsage ? tokensOut : null,
+    tokensIn: hasInputUsage ? tokensIn : null,
+    tokensOut: hasOutputUsage ? tokensOut : null,
     totalCost: anyCost ? totalCost : null,
-    pricedCount: pricedKeys.size,
+    pricedCount,
     llmCount,
     chip
   };

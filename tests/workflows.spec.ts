@@ -508,6 +508,56 @@ test('dag graph fits all nodes at 1440', async ({ page }) => {
   }
 });
 
+test('dag node status does not overlap name', async ({ page }) => {
+  const { workflows } = await mockWorkflowFixtures(page);
+  await page.route('**/api/v1/workflows/**/probe', async route => {
+    const id = workflowIdFromProbeUrl(route.request().url());
+    const wf = workflows.find(item => item.id === id);
+    const ocr = wf?.nodes.find(node => node.name === 'OCR');
+    const llm = wf?.nodes.find(node => node.name === 'Extract');
+    await route.fulfill({
+      json: {
+        workflowId: id,
+        nodes: [
+          {
+            nodeId: ocr?.id ?? 'ocr',
+            nodeName: 'OCR',
+            kind: 'ocr',
+            status: 'completed',
+            text: 'OCR text',
+            durationMs: 120
+          },
+          {
+            nodeId: llm?.id ?? 'llm',
+            nodeName: 'Extract',
+            kind: 'llm',
+            modelId: 'gpt-4o',
+            status: 'incomplete',
+            text: '',
+            durationMs: 80,
+            stopReason: 'max_output_tokens'
+          }
+        ]
+      }
+    });
+  });
+  await saveLinearWorkflow(page);
+  await attachFixtureDocument(page);
+  await clickRunProbe(page);
+  await expect(page.locator('.dag-node .dag-status').first()).toBeVisible({ timeout: 15_000 });
+  const nodes = page.locator('.dag-node');
+  const count = await nodes.count();
+  for (let i = 0; i < count; i++) {
+    const node = nodes.nth(i);
+    const status = node.locator('.dag-status');
+    if ((await status.count()) === 0) continue;
+    const name = node.locator('.dag-name');
+    const [nBox, sBox] = await Promise.all([name.boundingBox(), status.boundingBox()]);
+    assert.ok(nBox && sBox);
+    expect(nBox.y + nBox.height).toBeLessThanOrEqual(sBox.y + 1);
+  }
+});
+
 test('prompt editor does not overlap Connection section', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await mockWorkflowFixtures(page);

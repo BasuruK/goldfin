@@ -144,10 +144,11 @@
   .dag-node {
     position: absolute;
     display: grid;
-    grid-template-columns: 1fr auto;
-    align-content: center;
-    gap: 2px 8px;
-    padding: 0 10px;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto auto;
+    align-content: start;
+    gap: 2px;
+    padding: 6px 10px;
     border: 1px solid var(--uline);
     border-radius: 8px;
     background: var(--uhead);
@@ -196,9 +197,12 @@
     white-space: nowrap;
   }
   .dag-status {
-    grid-column: 2;
-    grid-row: 1 / span 2;
-    align-self: center;
+    grid-column: 1;
+    grid-row: 3;
+    max-inline-size: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
     font: 500 11px var(--font-mono);
     font-variant-numeric: tabular-nums;
     display: inline-flex;
