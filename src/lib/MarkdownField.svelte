@@ -185,7 +185,6 @@
   .markdown-field-corner-actions :global(.copy-btn),
   .markdown-field-corner-actions :global(.btn) {
     block-size: 30px;
-    min-block-size: 30px;
     align-self: center;
   }
 

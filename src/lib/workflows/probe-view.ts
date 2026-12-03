@@ -65,8 +65,9 @@ export function formatDuration(ms: number): string {
   const s = ms / 1000;
   if (s < 10) return `${s.toFixed(2)} s`;
   if (s < 60) return `${s.toFixed(1)} s`;
-  const m = Math.floor(s / 60);
-  const rem = Math.round(s % 60);
+  const totalSec = Math.round(ms / 1000);
+  const m = Math.floor(totalSec / 60);
+  const rem = totalSec % 60;
   return `${m} m ${String(rem).padStart(2, '0')} s`;
 }
 

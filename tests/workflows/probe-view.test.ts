@@ -34,6 +34,7 @@ describe('formatDuration', () => {
     assert.equal(formatDuration(59999), '60.0 s');
     assert.equal(formatDuration(60000), '1 m 00 s');
     assert.equal(formatDuration(64000), '1 m 04 s');
+    assert.equal(formatDuration(119999), '2 m 00 s');
   });
 });
 

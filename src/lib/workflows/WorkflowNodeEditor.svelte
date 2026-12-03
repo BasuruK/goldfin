@@ -136,15 +136,15 @@
                 <li class="wf-input-row">
                   <span class="wf-input-order">#{index + 1}</span>
                   <span class="wf-input-name">{nodeLabel(fromId)}</span>
-                  <label class="wf-input-check sr-only">
-                    <input
-                      type="checkbox"
-                      checked={true}
-                      disabled={workflowStore.saving || workflowStore.probeBusy}
-                      onchange={() => toggleNodeInput(node.id, fromId, false)}
-                    />
-                    <span>Remove {nodeLabel(fromId)}</span>
-                  </label>
+                  <Button
+                    type="button"
+                    class="icon"
+                    aria-label={`Remove ${nodeLabel(fromId)} from inputs`}
+                    disabled={workflowStore.saving || workflowStore.probeBusy}
+                    onclick={() => toggleNodeInput(node.id, fromId, false)}
+                  >
+                    <Icon name="trash" size={14} />
+                  </Button>
                   {#if reorderVisible}
                     <span class="wf-input-actions">
                       <Button

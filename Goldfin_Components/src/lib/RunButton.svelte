@@ -72,6 +72,7 @@
     }
   }
   export function trigger() {
+    if (busy) return;
     void run();
   }
 </script>

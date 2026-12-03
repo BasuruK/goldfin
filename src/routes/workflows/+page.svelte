@@ -609,7 +609,7 @@
               type="button"
               size="small"
               variant="primary"
-              disabled={runDisabled}
+              disabled={runDisabled || workflowStore.probeBusy}
               aria-keyshortcuts="Meta+Enter Control+Enter"
               onclick={() => runButton?.trigger()}
             >
@@ -1465,7 +1465,9 @@
     .wf-probe-body {
       overflow: visible;
     }
-    .wf-col-probe {
+    .wf-col-probe,
+    .wf-col-probe.drawer-open,
+    .wf-col-probe.drawer-closed {
       position: static;
       translate: none;
       visibility: visible;

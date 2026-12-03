@@ -403,7 +403,7 @@ async function runWorkflowProbeFromStore(): Promise<void> {
   workflowStore.probeError = '';
   const wallStart = performance.now();
   workflowStore.probeStartedAt = wallStart;
-  workflowStore.probeFingerprint = buildProbeFingerprint(draft, promptVersionIdsAtProbe());
+  const fingerprint = buildProbeFingerprint(draft, promptVersionIdsAtProbe());
 
   const workflowId = draft.workflowId;
   const savedNodes = savedNodesForProbe(workflowId);
@@ -413,6 +413,7 @@ async function runWorkflowProbeFromStore(): Promise<void> {
     const result = await runWorkflowProbe(workflowId, file, nodeCount, controller.signal);
     if (operation !== probeOperation) return;
     workflowStore.probeResult = result;
+    workflowStore.probeFingerprint = fingerprint;
     workflowStore.probeSinkIds = sinkNodeIds(draft.nodes);
     workflowStore.probeWallMs = Math.round(performance.now() - wallStart);
     workflowStore.probeFinishedAt = Date.now();
@@ -451,9 +452,11 @@ export async function saveAndRunProbe(): Promise<void> {
         latestVersion: appended.latestVersion
       };
     }
-    const next = { ...workflowStore.promptDrafts };
-    delete next[promptId];
-    workflowStore.promptDrafts = next;
+    if (workflowStore.promptDrafts[promptId] === content) {
+      const next = { ...workflowStore.promptDrafts };
+      delete next[promptId];
+      workflowStore.promptDrafts = next;
+    }
   }
   await runWorkflowProbeFromStore();
 }

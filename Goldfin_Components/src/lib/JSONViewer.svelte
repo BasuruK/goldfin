@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { untrack } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import { safeStringify } from './format.js';
   import {
     countChildItems,
@@ -54,10 +54,14 @@
     const previous = untrack(() => folded);
     const next = unfoldAncestors(currentRows, previous, line);
     if (!sameFold(previous, next)) folded = next;
-    untrack(() => {
-      const row = container.querySelector(`[data-line="${line}"]`);
-      row?.scrollIntoView({ block: 'center', behavior: 'smooth' });
-    });
+    const targetLine = line;
+    void (async () => {
+      await tick();
+      const row = container.querySelector(`[data-line="${targetLine}"]`);
+      if (!row || activeLine !== targetLine) return;
+      const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      row.scrollIntoView({ block: 'center', behavior: reduceMotion ? 'auto' : 'smooth' });
+    })();
   });
   export function collapseAll() {
     const next = new Set<number>();
