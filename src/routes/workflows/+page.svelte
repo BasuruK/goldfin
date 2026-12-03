@@ -1101,8 +1101,7 @@
   .dag-outer {
     margin: 12px 16px;
     flex: 0 0 auto;
-    block-size: min(calc(var(--dag-h) + 32px), 36dvh);
-    min-block-size: min(calc(var(--dag-h) + 32px), 120px);
+    max-block-size: min(36dvh, 360px);
     overflow: auto;
     overscroll-behavior: contain;
     border-radius: 8px;
