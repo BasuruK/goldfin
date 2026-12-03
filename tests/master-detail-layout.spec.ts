@@ -62,11 +62,10 @@ async function assertDesktopMasterDetailGeometry(page: Page) {
 
   await clickToggle();
   await expect(layout).toHaveAttribute('data-panel-collapsed', 'true');
+  await expect(sidebar).toBeHidden();
 
-  const collapsedSidebarBox = await boxOf(sidebar);
   const collapsedMainBox = await boxOf(main);
   expect(collapsedMainBox.width).toBeGreaterThan(expandedMainWidth + expandedSidebarWidth - 8);
-  expect(collapsedSidebarBox.width).toBeLessThan(expandedSidebarWidth * 0.2);
 
   await clickToggle();
   await expect(layout).toHaveAttribute('data-panel-collapsed', 'false');
@@ -102,7 +101,8 @@ test.describe('master-detail column order', () => {
     await assertDesktopMasterDetailGeometry(page);
   });
 
-  test('workflows keeps config on the left and workspace on the right', async ({ page }) => {
+  test('workflows workbench orders Node, Result, then Probe', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.route('**/api/v1/connectors', async route => {
       if (route.request().method() === 'GET') {
@@ -124,7 +124,14 @@ test.describe('master-detail column order', () => {
     });
     await page.goto('/workflows/');
     await page.locator('.workflows-toolbar').getByRole('button', { name: 'New workflow', exact: true }).click();
-    await assertDesktopMasterDetailGeometry(page);
+    const node = page.getByRole('heading', { name: 'Graph', exact: true });
+    const result = page.getByRole('heading', { name: 'Result', exact: true });
+    const probe = page.getByRole('heading', { name: 'Probe', exact: true });
+    const nodeBox = await boxOf(node);
+    const resultBox = await boxOf(result);
+    const probeBox = await boxOf(probe);
+    expect(nodeBox.x).toBeLessThan(resultBox.x);
+    expect(resultBox.x).toBeLessThan(probeBox.x);
   });
 
   test('prompts keeps library on the left and editor on the right', async ({ page }) => {
@@ -155,6 +162,8 @@ test.describe('master-detail mobile stack', () => {
       await page.goto(path);
       if (path === '/workflows/') {
         await page.locator('.workflows-toolbar').getByRole('button', { name: 'New workflow', exact: true }).click();
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
+        return;
       }
       await assertMobileMasterDetailDoesNotOverflow(page);
     });

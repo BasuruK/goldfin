@@ -751,10 +751,28 @@
 }
 
 /* Playground, Workflows, and Prompts use a full-bleed split layout; width is owned by the grid. */
-.view:has(.master-detail-page) {
+.view:has(.master-detail-page),
+.view:has(.workbench-page) {
   max-inline-size: none;
   gap: 0;
   container-type: inline-size;
+}
+
+.content:has(.master-detail-page),
+.content:has(.workbench-page) {
+  padding: 0;
+}
+
+.sr-only {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
 }
 
 /* ── Master-detail config panel ─────────────────────────────────────────── */
@@ -764,8 +782,7 @@
 }
 
 .master-detail-page:has(.master-detail-layout) {
-  margin-inline: -24px;
-  margin-block: -24px;
+  margin: 0;
   min-block-size: calc(100dvh - var(--h-topbar));
 }
 
@@ -776,17 +793,23 @@
   align-items: stretch;
   min-block-size: inherit;
   position: relative;
+  overflow: visible;
+  border-block-start: 1px solid var(--uline);
+  background: var(--uhead);
 }
 
 .master-detail-layout[data-panel-collapsed='true'] {
-  grid-template-columns: 0 minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
 }
 
 @container (max-width: 760px) {
   .master-detail-page:has(.master-detail-layout) {
-    margin-inline: 0;
-    margin-block: 0;
+    margin: 0;
     min-block-size: 0;
+  }
+
+  .content:has(.master-detail-page) {
+    padding: 16px;
   }
 
   .master-detail-layout,
@@ -799,8 +822,10 @@
 .master-detail-main {
   display: grid;
   gap: 24px;
+  align-content: start;
   min-inline-size: 0;
   padding: 24px;
+  padding-inline-start: 28px;
   min-block-size: 0;
 }
 
@@ -834,9 +859,7 @@
 }
 
 .master-detail-layout[data-panel-collapsed='true'] .master-detail-sidebar {
-  padding: 0;
-  border: none;
-  overflow: visible;
+  display: none;
 }
 
 .master-detail-layout[data-panel-collapsed='true'] .master-detail-sidebar-body {
@@ -847,10 +870,10 @@
   padding: 0;
 }
 
-/* Straddles the panel edge like the nav rail toggle; sticky so it stays beside the sidebar viewport. */
+/* Straddles the config/split edge like the nav rail toggle. */
 .master-detail-layout > .master-detail-toggle {
   position: sticky;
-  inset-block-start: calc((100dvh - var(--h-topbar)) / 2 - 15px);
+  inset-block-start: 24px;
   grid-column: 1;
   grid-row: 1;
   justify-self: end;
@@ -871,7 +894,7 @@
   align-items: center;
   cursor: pointer;
   color: var(--ufg2);
-  z-index: 2;
+  z-index: 3;
   pointer-events: auto;
 }
 
@@ -892,10 +915,11 @@
 }
 
 .master-detail-layout[data-panel-collapsed='true'] > .master-detail-toggle {
+  grid-column: 1;
   justify-self: start;
-  translate: -50% 0;
+  translate: 0 0;
   margin-inline-end: 0;
-  margin-inline-start: -12px;
+  margin-inline-start: 4px;
 }
 
 .master-detail-layout > .master-detail-toggle .rail-toggle-icon,
@@ -905,18 +929,30 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .master-detail-layout {
-    transition: grid-template-columns var(--duration-sidebar) var(--ease-out);
+  @container (min-width: 761px) {
+    .master-detail-layout {
+      transition: grid-template-columns var(--duration-sidebar) var(--ease-out);
+    }
   }
 }
 
 @container (min-width: 761px) {
+  .master-detail-layout:not([data-panel-collapsed='true']) {
+    grid-template-columns: 360px minmax(0, 1fr);
+  }
+
+  .master-detail-layout[data-panel-collapsed='true'] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
   .master-detail-sidebar {
     grid-column: 1;
     grid-row: 1;
     position: sticky;
     inset-block-start: 0;
     align-self: start;
+    inline-size: 360px;
+    max-inline-size: 360px;
     block-size: calc(100dvh - var(--h-topbar));
     max-block-size: calc(100dvh - var(--h-topbar));
     overflow-y: auto;
@@ -928,10 +964,32 @@
     grid-column: 2;
     grid-row: 1;
   }
+
+  .master-detail-layout[data-panel-collapsed='true'] .master-detail-main {
+    grid-column: 1;
+  }
+
+  .master-detail-layout[data-panel-collapsed='true'] > .master-detail-toggle {
+    grid-column: 1;
+    grid-row: 1;
+    justify-self: start;
+    align-self: start;
+    translate: -50% 0;
+  }
+
+  .master-detail-layout:not([data-panel-collapsed='true']) > .master-detail-toggle {
+    grid-column: 1;
+    grid-row: 1;
+    justify-self: end;
+    align-self: start;
+    translate: 50% 0;
+    margin-inline-end: -12px;
+  }
 }
 
 @container (max-width: 760px) {
   .master-detail-sidebar {
+    display: grid;
     grid-column: 1;
     grid-row: 1;
     padding: 16px;
@@ -949,6 +1007,7 @@
   }
 
   .master-detail-layout[data-panel-collapsed='true'] .master-detail-sidebar {
+    display: grid;
     padding: 16px;
     border: 1px solid var(--uline);
     border-radius: 8px;

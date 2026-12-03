@@ -1,6 +1,17 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { tokenizeJsonLine, isNullLine, countChildItems, nodeRange, toggleFold, hiddenLines } from '../src/lib/json.ts';
+import {
+  tokenizeJsonLine,
+  isNullLine,
+  countChildItems,
+  nodeRange,
+  toggleFold,
+  hiddenLines,
+  nullLineIndexes,
+  ancestorIndexes,
+  unfoldAncestors,
+  clampToken
+} from '../src/lib/json.ts';
 
 const classesOf = (line: string) =>
   tokenizeJsonLine(line)
@@ -31,8 +42,26 @@ test('tokenizeJsonLine assigns classes, preserves escapes, and round-trips lines
 test('only lines ending in a null value are marked', () => {
   assert.equal(isNullLine('    "due_date": null,'), true);
   assert.equal(isNullLine('  "amount": null'), true);
+  assert.equal(isNullLine('    null,'), true);
   assert.equal(isNullLine('    "vendor": "null",'), false);
   assert.equal(isNullLine('  "amount": 2499.00,'), false);
+});
+
+test('nullLineIndexes and clampToken boundaries', () => {
+  const lines = ['[', '  null,', '  "x": null', ']'];
+  assert.deepEqual(nullLineIndexes(lines), [1, 2]);
+  assert.deepEqual(clampToken('abcd', 4), { shown: 'abcd', rest: 0 });
+  assert.deepEqual(clampToken('abcdef', 4), { shown: 'abcd', rest: 2 });
+});
+
+test('unfoldAncestors opens folded parents', () => {
+  const lines = ['{', '  "a": {', '    "b": null', '  }', '}'];
+  const rows = lines.map((line, index) => ({ ...nodeRange(lines, index), line }));
+  const folded = new Set([0, 1]);
+  const next = unfoldAncestors(rows, folded, 2);
+  assert.equal(next.has(0), false);
+  assert.equal(next.has(1), false);
+  assert.deepEqual(ancestorIndexes(rows, 2), [0, 1]);
 });
 
 test('countChildItems counts direct children and respects nesting, dedents, and blank lines', () => {

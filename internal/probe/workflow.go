@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"mime"
 	"net/http"
@@ -39,16 +38,17 @@ type workflowProbeResponse struct {
 }
 
 type workflowNodeProbe struct {
-	NodeID        string `json:"nodeId"`
-	NodeName      string `json:"nodeName"`
-	Kind          string `json:"kind"`
-	ModelID       string `json:"modelId,omitempty"`
-	PromptVersion *int   `json:"promptVersion,omitempty"`
-	Status        string `json:"status"`
-	StopReason    string `json:"stopReason,omitempty"`
-	Text          string `json:"text,omitempty"`
-	DurationMs    int64  `json:"durationMs"`
-	Error         string `json:"error,omitempty"`
+	NodeID        string            `json:"nodeId"`
+	NodeName      string            `json:"nodeName"`
+	Kind          string            `json:"kind"`
+	ModelID       string            `json:"modelId,omitempty"`
+	PromptVersion *int              `json:"promptVersion,omitempty"`
+	Status        string            `json:"status"`
+	StopReason    string            `json:"stopReason,omitempty"`
+	Text          string            `json:"text,omitempty"`
+	DurationMs    int64             `json:"durationMs"`
+	Error         string            `json:"error,omitempty"`
+	Usage         *llmUsageResponse `json:"usage,omitempty"`
 }
 
 // NewWorkflowHandler runs one uploaded Document through a saved Workflow synchronously.
@@ -295,6 +295,13 @@ func (h *workflowHandler) runLLMNode(ctx context.Context, item workflowNodeProbe
 		return item
 	}
 	item.DurationMs = time.Since(started).Milliseconds()
+	if result.Usage != nil {
+		item.Usage = &llmUsageResponse{
+			InputTokens:  result.Usage.InputTokens,
+			OutputTokens: result.Usage.OutputTokens,
+			TotalTokens:  result.Usage.TotalTokens,
+		}
+	}
 	if result.Stopped != "" {
 		item.Status = "incomplete"
 		item.StopReason = result.Stopped
@@ -391,7 +398,7 @@ func workflowNodeOCRError(err error) string {
 func workflowNodeLLMError(err error) string {
 	var statusErr llm.HTTPStatusError
 	if errors.As(err, &statusErr) {
-		return fmt.Sprintf("LLM Connector returned HTTP %d.", statusErr.Status)
+		return llm.ConnectorHTTPMessage(statusErr)
 	}
 	switch {
 	case errors.Is(err, errDisabledModel):

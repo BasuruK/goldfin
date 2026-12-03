@@ -2,6 +2,7 @@
  * Workflow API client (ADR 0014). Saves are synchronous; Probe runs may take minutes.
  */
 
+import { parseUsage, type LlmUsage } from '../llm/api.ts';
 import { ApiError, fetchApiRequest, isJsonRecord, malformed, requestJson, requestNoContent } from '../request-core.ts';
 
 const WORKFLOWS_PATH = '/api/v1/workflows';
@@ -40,7 +41,7 @@ export interface SavedWorkflow {
   updatedAt: string;
 }
 
-interface WorkflowProbeNode {
+export interface WorkflowProbeNode {
   nodeId: string;
   nodeName: string;
   kind: string;
@@ -51,6 +52,7 @@ interface WorkflowProbeNode {
   text?: string;
   durationMs: number;
   error?: string;
+  usage?: LlmUsage;
 }
 
 export interface WorkflowProbeResult {
@@ -131,6 +133,7 @@ function probeNodeCore(value: Record<string, unknown>): WorkflowProbeNode {
   return { nodeId, nodeName, kind, status: normalized, durationMs };
 }
 
+// eslint-disable-next-line complexity -- mirrors workflow probe node JSON
 function parseProbeNode(value: unknown): WorkflowProbeNode {
   if (!isJsonRecord(value)) throw malformed();
   const item = probeNodeCore(value);
@@ -140,6 +143,15 @@ function parseProbeNode(value: unknown): WorkflowProbeNode {
   if (typeof value.stopReason === 'string' && value.stopReason) item.stopReason = value.stopReason;
   if (typeof value.text === 'string') item.text = value.text;
   if (typeof value.error === 'string' && value.error) item.error = value.error;
+  if (value.usage !== undefined) {
+    if (value.usage === null) return item;
+    try {
+      const usage = parseUsage(value.usage);
+      if (usage) item.usage = usage;
+    } catch {
+      throw malformed();
+    }
+  }
   return item;
 }
 
@@ -244,7 +256,8 @@ export async function runWorkflowProbe(
       unavailable: 'Goldfin is unavailable right now. Try again.',
       rejected: PROBE_REJECTED
     },
-    createError: (kind, message) => new ApiError(kind === 'canceled' ? 'malformed' : kind, message),
+    createError: (kind, message) =>
+      new ApiError(kind === 'canceled' ? 'malformed' : kind === 'provider' ? 'unavailable' : kind, message),
     httpTimeoutStatuses: true,
     statusMessage: status => {
       if (status === 408 || status === 504) return 'The Workflow Probe timed out.';

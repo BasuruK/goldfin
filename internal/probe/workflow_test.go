@@ -105,7 +105,7 @@ func TestWorkflowProbeLinearAzureOCRToLLM(t *testing.T) {
 			}
 			return response(http.StatusOK, succeeded), nil
 		}
-		return response(http.StatusOK, []byte(testLLMSuccessBody)), nil
+		return response(http.StatusOK, []byte(testLLMUsageBody)), nil
 	})
 	h := newHandler(t, transport)
 	ocrID := createAzureConnector(t, h)
@@ -118,26 +118,46 @@ func TestWorkflowProbeLinearAzureOCRToLLM(t *testing.T) {
 		t.Fatalf("probe: %d %s", rec.Code, rec.Body.String())
 	}
 	var got struct {
-		WorkflowID string `json:"workflowId"`
-		Nodes      []struct {
-			NodeID        string `json:"nodeId"`
-			Kind          string `json:"kind"`
-			Status        string `json:"status"`
-			Text          string `json:"text"`
-			PromptVersion *int   `json:"promptVersion"`
-		} `json:"nodes"`
+		WorkflowID string            `json:"workflowId"`
+		Nodes      []json.RawMessage `json:"nodes"`
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil || got.WorkflowID != wfID || len(got.Nodes) != 2 {
 		t.Fatalf("response: %+v err=%v", got, err)
 	}
-	if got.Nodes[0].NodeID != "ocr" || got.Nodes[0].Kind != "ocr" || got.Nodes[0].Status != "completed" || got.Nodes[0].Text != wantOCR {
-		t.Fatalf("OCR node: %+v", got.Nodes[0])
+	var ocrNode map[string]any
+	if json.Unmarshal(got.Nodes[0], &ocrNode) != nil {
+		t.Fatal("ocr node")
 	}
-	if got.Nodes[1].NodeID != "llm" || got.Nodes[1].Kind != "llm" || got.Nodes[1].Status != "completed" {
-		t.Fatalf("LLM node: %+v", got.Nodes[1])
+	if ocrNode["nodeId"] != "ocr" || ocrNode["kind"] != "ocr" || ocrNode["status"] != "completed" || ocrNode["text"] != wantOCR {
+		t.Fatalf("OCR node: %+v", ocrNode)
 	}
-	if got.Nodes[1].PromptVersion == nil || *got.Nodes[1].PromptVersion != wantVersion {
-		t.Fatalf("promptVersion: %+v", got.Nodes[1].PromptVersion)
+	if _, ok := ocrNode["usage"]; ok {
+		t.Fatalf("OCR node must omit usage: %+v", ocrNode)
+	}
+	var llmNode struct {
+		NodeID        string `json:"nodeId"`
+		Kind          string `json:"kind"`
+		Status        string `json:"status"`
+		PromptVersion *int   `json:"promptVersion"`
+		Usage         *struct {
+			InputTokens  *int64 `json:"inputTokens"`
+			OutputTokens *int64 `json:"outputTokens"`
+			TotalTokens  *int64 `json:"totalTokens"`
+		} `json:"usage"`
+	}
+	if json.Unmarshal(got.Nodes[1], &llmNode) != nil {
+		t.Fatal("llm node")
+	}
+	if llmNode.NodeID != "llm" || llmNode.Kind != "llm" || llmNode.Status != "completed" {
+		t.Fatalf("LLM node: %+v", llmNode)
+	}
+	if llmNode.PromptVersion == nil || *llmNode.PromptVersion != wantVersion {
+		t.Fatalf("promptVersion: %+v", llmNode.PromptVersion)
+	}
+	if llmNode.Usage == nil || llmNode.Usage.InputTokens == nil || *llmNode.Usage.InputTokens != 1433 ||
+		llmNode.Usage.OutputTokens == nil || *llmNode.Usage.OutputTokens != 320 ||
+		llmNode.Usage.TotalTokens == nil || *llmNode.Usage.TotalTokens != 1753 {
+		t.Fatalf("usage: %+v", llmNode.Usage)
 	}
 }
 
@@ -289,7 +309,7 @@ func TestWorkflowProbeMultipleRootOCRNodesShareDocument(t *testing.T) {
 
 func TestWorkflowProbeIncompleteLLMContinuesDownstream(t *testing.T) {
 	document := syntheticPDFDocument()
-	incompleteBody := `{"status":"incomplete","incomplete_details":{"reason":"max_output_tokens"},"output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"partial"}]}]}`
+	incompleteBody := `{"status":"incomplete","incomplete_details":{"reason":"max_output_tokens"},"output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"partial"}]}],"usage":{"input_tokens":10,"output_tokens":5,"total_tokens":15}}`
 	llmCalls := 0
 	var downstreamInput string
 	transport := roundTripFunc(func(r *http.Request) (*http.Response, error) {
@@ -336,6 +356,11 @@ func TestWorkflowProbeIncompleteLLMContinuesDownstream(t *testing.T) {
 			Status     string `json:"status"`
 			StopReason string `json:"stopReason"`
 			Text       string `json:"text"`
+			Usage      *struct {
+				InputTokens  *int64 `json:"inputTokens"`
+				OutputTokens *int64 `json:"outputTokens"`
+				TotalTokens  *int64 `json:"totalTokens"`
+			} `json:"usage"`
 		} `json:"nodes"`
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil || len(got.Nodes) != 3 {
@@ -343,6 +368,9 @@ func TestWorkflowProbeIncompleteLLMContinuesDownstream(t *testing.T) {
 	}
 	if got.Nodes[1].Status != "incomplete" || got.Nodes[1].Text != "partial" || got.Nodes[1].StopReason != "max_output_tokens" {
 		t.Fatalf("incomplete node: %+v", got.Nodes[1])
+	}
+	if got.Nodes[1].Usage == nil || got.Nodes[1].Usage.TotalTokens == nil || *got.Nodes[1].Usage.TotalTokens != 15 {
+		t.Fatalf("incomplete usage: %+v", got.Nodes[1].Usage)
 	}
 	if got.Nodes[2].Status != "completed" || llmCalls != 2 {
 		t.Fatalf("downstream: %+v llmCalls=%d", got.Nodes[2], llmCalls)
