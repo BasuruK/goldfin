@@ -20,6 +20,7 @@ const (
 	testLLMModel         = "gpt-test"
 	testLLMDisabledModel = "gpt-disabled"
 	testLLMSuccessBody   = `{"output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"extracted"}]}]}`
+	testLLMUsageBody     = `{"output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"extracted"}]}],"usage":{"input_tokens":1433,"output_tokens":320,"total_tokens":1753}}`
 )
 
 func createOpenAIConnector(t *testing.T, h http.Handler) string {
@@ -189,6 +190,22 @@ func TestLLMProbeRejectsWrongConnectorKind(t *testing.T) {
 		if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "Invalid LLM request.") {
 			t.Fatalf("wrong Connector %s: %d %s", id, rec.Code, rec.Body.String())
 		}
+	}
+}
+
+func TestLLMProbeMapsProvider401ExpiredKey(t *testing.T) {
+	h := newHandler(t, roundTripFunc(func(*http.Request) (*http.Response, error) {
+		return response(http.StatusUnauthorized, []byte(`{"error":{"message":"do not leak","code":"expired_secret_key"}}`)), nil
+	}))
+	connectorID := createOpenAIConnector(t, h)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, llmRequest(t, connectorID, testLLMModel, "in", nil))
+	want := "LLM Connector API key has expired. Update it in Connectors."
+	if rec.Code != http.StatusBadGateway || !strings.Contains(rec.Body.String(), want) {
+		t.Fatalf("401 mapping: %d %s", rec.Code, rec.Body.String())
+	}
+	if strings.Contains(rec.Body.String(), "do not leak") {
+		t.Fatal("provider body leaked into response")
 	}
 }
 

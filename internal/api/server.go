@@ -309,6 +309,9 @@ func decodeConnectorBody(body []byte, edit *connectorEditContext) (connectorRequ
 	}
 	in.BaseURL = strings.TrimSpace(in.BaseURL)
 	in.APIVersion = strings.TrimSpace(in.APIVersion)
+	if in.Credential != "" {
+		in.Credential = strings.TrimSpace(in.Credential)
+	}
 	in.CredentialLabel = strings.TrimSpace(in.CredentialLabel)
 	in.LLMApiMode = strings.TrimSpace(in.LLMApiMode)
 	if in.Name == "" || strings.ContainsFunc(in.Credential, unicode.IsControl) ||

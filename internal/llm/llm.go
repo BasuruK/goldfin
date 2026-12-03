@@ -57,10 +57,26 @@ type Result struct {
 type Executor struct{ client http.Client }
 
 // HTTPStatusError means the provider returned a non-success HTTP status.
-type HTTPStatusError struct{ Status int }
+type HTTPStatusError struct {
+	Status int
+	Code   string // provider error.code when parsed from the response body
+}
 
 func (e HTTPStatusError) Error() string {
 	return fmt.Sprintf("LLM request failed with status %d", e.Status)
+}
+
+// ConnectorHTTPMessage maps a provider HTTP failure to an operator-facing probe message.
+func ConnectorHTTPMessage(err HTTPStatusError) string {
+	if err.Status == http.StatusUnauthorized {
+		switch err.Code {
+		case "expired_secret_key":
+			return "LLM Connector API key has expired. Update it in Connectors."
+		case "invalid_api_key":
+			return "LLM Connector API key is invalid. Update it in Connectors."
+		}
+	}
+	return fmt.Sprintf("LLM Connector returned HTTP %d.", err.Status)
 }
 
 var errFailed = errors.New(errFailedMsg)
@@ -126,7 +142,7 @@ func (e *Executor) Complete(ctx context.Context, cfg Config, input string) (Resu
 		return Result{}, err
 	}
 	if res.StatusCode != http.StatusOK {
-		return Result{}, HTTPStatusError{Status: res.StatusCode}
+		return Result{}, HTTPStatusError{Status: res.StatusCode, Code: providerErrorCode(raw)}
 	}
 	fullOutput, err := prettyJSON(raw)
 	if err != nil {
@@ -136,6 +152,18 @@ func (e *Executor) Complete(ctx context.Context, cfg Config, input string) (Resu
 		return parseResponses(raw, fullOutput)
 	}
 	return parseChat(raw, fullOutput)
+}
+
+func providerErrorCode(raw []byte) string {
+	var envelope struct {
+		Error struct {
+			Code string `json:"code"`
+		} `json:"error"`
+	}
+	if json.Unmarshal(raw, &envelope) != nil {
+		return ""
+	}
+	return strings.TrimSpace(envelope.Error.Code)
 }
 
 func validConfig(cfg Config) bool {

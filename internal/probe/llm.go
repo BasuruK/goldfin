@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"mime"
 	"net/http"
@@ -245,7 +244,7 @@ func rejectLLMBody(w http.ResponseWriter, err error) {
 func llmFailure(err error) (int, string) {
 	var statusErr llm.HTTPStatusError
 	if errors.As(err, &statusErr) {
-		return http.StatusBadGateway, fmt.Sprintf("LLM Connector returned HTTP %d.", statusErr.Status)
+		return http.StatusBadGateway, llm.ConnectorHTTPMessage(statusErr)
 	}
 	switch {
 	case errors.Is(err, context.DeadlineExceeded):

@@ -184,6 +184,44 @@ func TestAWellFormedReplyWithNoExtractableTextReturnsAnEmptyResultNotAnError(t *
 	}
 }
 
+func TestConnectorHTTPMessageMapsKnown401CodesAndFallsBack(t *testing.T) {
+	cases := []struct {
+		code string
+		want string
+	}{
+		{"expired_secret_key", "LLM Connector API key has expired. Update it in Connectors."},
+		{"invalid_api_key", "LLM Connector API key is invalid. Update it in Connectors."},
+		{"", "LLM Connector returned HTTP 401."},
+		{"other", "LLM Connector returned HTTP 401."},
+	}
+	for _, tc := range cases {
+		got := llm.ConnectorHTTPMessage(llm.HTTPStatusError{Status: http.StatusUnauthorized, Code: tc.code})
+		if got != tc.want {
+			t.Fatalf("code %q: got %q want %q", tc.code, got, tc.want)
+		}
+	}
+}
+
+func TestA401WithExpiredSecretKeyCodeDoesNotLeakProviderMessage(t *testing.T) {
+	executor := llm.New(roundTripFunc(func(*http.Request) (*http.Response, error) {
+		return response(http.StatusUnauthorized, []byte(`{"error":{"message":"`+sentinelBody+`","code":"expired_secret_key"}}`)), nil
+	}))
+	_, err := executor.Complete(t.Context(), cfg(llm.APIModeChat), "in")
+	if err == nil {
+		t.Fatal("expected error")
+	}
+	if strings.Contains(err.Error(), sentinelBody) {
+		t.Fatal("provider message leaked")
+	}
+	var statusErr llm.HTTPStatusError
+	if !errors.As(err, &statusErr) || statusErr.Status != http.StatusUnauthorized || statusErr.Code != "expired_secret_key" {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if got := llm.ConnectorHTTPMessage(statusErr); got != "LLM Connector API key has expired. Update it in Connectors." {
+		t.Fatalf("message: %q", got)
+	}
+}
+
 func TestAProviderErrorBodyNeverAppearsInTheReturnedError(t *testing.T) {
 	executor := llm.New(roundTripFunc(func(*http.Request) (*http.Response, error) {
 		return response(http.StatusBadRequest, []byte(`{"error":{"message":"`+sentinelBody+`"}}`)), nil
