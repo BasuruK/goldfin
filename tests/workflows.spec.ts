@@ -247,7 +247,7 @@ async function clickRunProbe(page: Page) {
 }
 
 async function selectDagNode(page: Page, name: string) {
-  await page.locator('button.dag-node').filter({ hasText: name }).first().click();
+  await page.locator('button.graph-node').filter({ hasText: name }).first().click();
 }
 
 function workflowIdFromProbeUrl(url: string): string {
@@ -362,9 +362,9 @@ test('runs a Workflow Probe and renders node outputs', async ({ page }) => {
     buffer: Buffer.from('%PDF-1.4')
   });
   await clickRunProbe(page);
-  await page.locator('.dag-node').filter({ hasText: 'OCR' }).click();
+  await page.locator('.graph-node').filter({ hasText: 'OCR' }).click();
   await expect(page.getByText('Known OCR text')).toBeVisible({ timeout: 15_000 });
-  await page.locator('.dag-node').filter({ hasText: 'Extract' }).click();
+  await page.locator('.graph-node').filter({ hasText: 'Extract' }).click();
   await expect(page.getByText('Parsed LLM text')).toBeVisible();
   await expect(page.getByRole('region', { name: 'Result column' }).getByText('Prompt v1', { exact: true })).toBeVisible();
 });
@@ -488,15 +488,15 @@ test('deletes a saved Workflow after confirmation', async ({ page }) => {
   await expect(page.getByRole('option', { name: 'Legacy', exact: true })).toHaveCount(0);
 });
 
-test('dag graph fits all nodes at 1440', async ({ page }) => {
+test('graph canvas fits all nodes at 1440', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await mockWorkflowFixtures(page);
   await startDraft(page);
   await addOcrNode(page);
   await addLlmNode(page);
-  const nodes = page.locator('.dag-node');
+  const nodes = page.locator('.graph-node');
   await expect(nodes).toHaveCount(2);
-  const outer = await page.locator('.dag-outer').boundingBox();
+  const outer = await page.locator('.graph-outer').boundingBox();
   assert.ok(outer);
   for (let i = 0; i < 2; i++) {
     const box = await nodes.nth(i).boundingBox();
@@ -508,7 +508,7 @@ test('dag graph fits all nodes at 1440', async ({ page }) => {
   }
 });
 
-test('dag node status does not overlap name', async ({ page }) => {
+test('graph node status does not overlap name', async ({ page }) => {
   const { workflows } = await mockWorkflowFixtures(page);
   await page.route('**/api/v1/workflows/**/probe', async route => {
     const id = workflowIdFromProbeUrl(route.request().url());
@@ -544,14 +544,14 @@ test('dag node status does not overlap name', async ({ page }) => {
   await saveLinearWorkflow(page);
   await attachFixtureDocument(page);
   await clickRunProbe(page);
-  await expect(page.locator('.dag-node .dag-status').first()).toBeVisible({ timeout: 15_000 });
-  const nodes = page.locator('.dag-node');
+  await expect(page.locator('.graph-node .graph-node-status').first()).toBeVisible({ timeout: 15_000 });
+  const nodes = page.locator('.graph-node');
   const count = await nodes.count();
   for (let i = 0; i < count; i++) {
     const node = nodes.nth(i);
-    const status = node.locator('.dag-status');
+    const status = node.locator('.graph-node-status');
     if ((await status.count()) === 0) continue;
-    const name = node.locator('.dag-name');
+    const name = node.locator('.graph-node-name');
     const [nBox, sBox] = await Promise.all([name.boundingBox(), status.boundingBox()]);
     assert.ok(nBox && sBox);
     expect(nBox.y + nBox.height).toBeLessThanOrEqual(sBox.y + 1);
@@ -721,7 +721,7 @@ test('edits keep probe results with stale marker', async ({ page }) => {
   await saveLinearWorkflow(page);
   await attachFixtureDocument(page);
   await clickRunProbe(page);
-  await page.locator('.dag-node').filter({ hasText: 'OCR' }).click();
+  await page.locator('.graph-node').filter({ hasText: 'OCR' }).click();
   await expect(page.getByText('Known OCR text')).toBeVisible();
   await page.getByRole('textbox', { name: 'Workflow name' }).fill('Invoices edited');
   await expect(page.getByText('Workflow changed since this Probe')).toBeVisible();

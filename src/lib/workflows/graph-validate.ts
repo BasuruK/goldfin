@@ -1,5 +1,5 @@
 import { connectorShowsModels, nodeKindForProvider, type WorkflowNodeDraft } from './api.ts';
-import { detectCycle } from './graph-cycle.ts';
+import { detectCycle } from '../graph-model.ts';
 
 export type GraphValidation =
   | { kind: 'valid' }
