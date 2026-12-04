@@ -39,6 +39,9 @@ export type GraphNodeCardData = {
   onselect: (nodeId: string) => void;
 };
 
+/** Longest Node Graph name the server accepts, in Unicode code points. */
+export const GRAPH_NAME_MAX_RUNES = 80;
+
 /** Role a Connector plays in a graph, derived from its provider type. */
 export type GraphNodeKind = 'document' | 'llm';
 
@@ -180,15 +183,14 @@ function layeredPositions(nodes: readonly GraphNode[]): Record<string, GraphPosi
 }
 
 /**
- * Where every node sits: the stored positions when the whole graph has them,
- * otherwise the layered layout, so a partly positioned graph never overlaps.
+ * Where every node sits: its stored position when it has one, otherwise the
+ * place the layered layout gives it.
  */
 export function resolvePositions(nodes: readonly GraphNode[]): Record<string, GraphPosition> {
-  const positions: Record<string, GraphPosition> = {};
+  const positions = layeredPositions(nodes);
   for (const node of nodes) {
     const { position } = node;
-    if (!position) return layeredPositions(nodes);
-    positions[node.id] = { x: position.x, y: position.y };
+    if (position) positions[node.id] = { x: position.x, y: position.y };
   }
   return positions;
 }

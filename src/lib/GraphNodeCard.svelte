@@ -5,7 +5,7 @@
   let { data }: NodeProps<Node<GraphNodeCardData, 'graph'>> = $props();
 </script>
 
-<Handle type="target" position={Position.Top} isConnectable={false} />
+<Handle type="target" position={Position.Top} />
 <button
   type="button"
   class="graph-node"
@@ -28,7 +28,7 @@
     </span>
   {/if}
 </button>
-<Handle type="source" position={Position.Bottom} isConnectable={false} />
+<Handle type="source" position={Position.Bottom} />
 
 <style>
   .graph-node {

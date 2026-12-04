@@ -127,6 +127,7 @@
   const graphValidation = $derived.by(() => {
     const draft = workflowStore.draft;
     if (!draft) return null;
+    if (draft.nodes.length === 0) return 'Add a node before running a Probe.';
     const v = validateWorkflowGraph(draft.name, draft.nodes, providerType);
     return v.kind === 'invalid' ? v.message : null;
   });

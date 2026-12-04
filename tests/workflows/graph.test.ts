@@ -43,6 +43,11 @@ describe('validateWorkflowGraph', () => {
     assert.ok(result.kind === 'invalid' && /cycle/i.test(result.message));
   });
 
+  it('accepts a graph with no nodes, because the server saves one', () => {
+    const result = validateWorkflowGraph('W', [], provider);
+    assert.equal(result.kind, 'valid');
+  });
+
   it('counts workflow name length in Unicode code points', () => {
     const long = '日'.repeat(81);
     const result = validateWorkflowGraph(long, [ocr, llm], provider);

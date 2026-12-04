@@ -87,9 +87,11 @@ describe('resolvePositions', () => {
     assert.deepEqual(resolvePositions(positioned).ocr, { x: 0, y: 0 });
   });
 
-  it('lays the whole graph out when only some nodes have positions', () => {
+  it('keeps a stored position and lays out the nodes without one', () => {
     const mixed: GraphNode[] = [{ ...ocr, position: { x: 900, y: 900 } }, llm];
-    assert.deepEqual(resolvePositions(mixed).ocr, resolvePositions([ocr, llm]).ocr);
+    const positions = resolvePositions(mixed);
+    assert.deepEqual(positions.ocr, { x: 900, y: 900 });
+    assert.deepEqual(positions.llm, resolvePositions([ocr, llm]).llm);
   });
 
   it('never places a node at a negative coordinate', () => {
