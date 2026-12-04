@@ -14,6 +14,10 @@ type wfNode struct {
 	ModelID      string   `json:"modelId,omitempty"`
 	PromptID     string   `json:"promptId,omitempty"`
 	InputNodeIDs []string `json:"inputNodeIds"`
+	Position     *struct {
+		X float64 `json:"x"`
+		Y float64 `json:"y"`
+	} `json:"position"`
 }
 
 type workflowItem struct {
@@ -235,11 +239,102 @@ func TestAPIWorkflowNotFound(t *testing.T) {
 	}
 }
 
-func TestAPIPutRejectsEmptyNodesNotFound(t *testing.T) {
+func TestAPIPutRejectsInvalidBodyBeforeNotFound(t *testing.T) {
 	handler, _, _ := newAPI(t)
-	rec := request(t, handler, http.MethodPut, "/api/v1/workflows/missing", `{"name":"W","nodes":[]}`)
+	rec := request(t, handler, http.MethodPut, "/api/v1/workflows/missing", `{"name":"  ","nodes":[]}`)
 	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "Invalid Workflow.") {
 		t.Fatalf("put invalid before 404: %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestAPIPutEmptyGraphOnMissingWorkflowIsNotFound(t *testing.T) {
+	handler, _, _ := newAPI(t)
+	rec := request(t, handler, http.MethodPut, "/api/v1/workflows/missing", `{"name":"W","nodes":[]}`)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("put empty graph on missing id: %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestAPICreatesEmptyWorkflow(t *testing.T) {
+	handler, _, _ := newAPI(t)
+	created := request(t, handler, http.MethodPost, "/api/v1/workflows", `{"name":"Empty","nodes":[]}`)
+	if created.Code != http.StatusCreated {
+		t.Fatalf("create empty: %d %s", created.Code, created.Body.String())
+	}
+	if !strings.Contains(created.Body.String(), `"nodes":[]`) {
+		t.Fatalf("empty nodes must be an array: %s", created.Body.String())
+	}
+}
+
+func TestAPIRoundTripsNodePositions(t *testing.T) {
+	handler, _, _ := newAPI(t)
+	ocrID, llmID, promptID := seedOCRAndLLM(t, handler)
+	body := `{"name":"Positioned","nodes":[
+		{"id":"n1","name":"OCR","connectorId":"` + ocrID + `","position":{"x":40,"y":120}},
+		{"id":"n2","name":"Extract","connectorId":"` + llmID + `","modelId":"gpt-4o","promptId":"` + promptID + `","inputNodeIds":["n1"],"position":{"x":320.5,"y":-8}}
+	]}`
+	created := request(t, handler, http.MethodPost, "/api/v1/workflows", body)
+	if created.Code != http.StatusCreated {
+		t.Fatalf("create: %d %s", created.Code, created.Body.String())
+	}
+	var saved workflowItem
+	if err := json.Unmarshal(created.Body.Bytes(), &saved); err != nil {
+		t.Fatal(err)
+	}
+	if saved.Nodes[0].Position == nil || saved.Nodes[0].Position.X != 40 || saved.Nodes[0].Position.Y != 120 {
+		t.Fatalf("first position: %+v", saved.Nodes[0].Position)
+	}
+	if saved.Nodes[1].Position == nil || saved.Nodes[1].Position.X != 320.5 || saved.Nodes[1].Position.Y != -8 {
+		t.Fatalf("second position: %+v", saved.Nodes[1].Position)
+	}
+	loaded := request(t, handler, http.MethodGet, "/api/v1/workflows/"+saved.ID, "")
+	var got workflowItem
+	if err := json.Unmarshal(loaded.Body.Bytes(), &got); err != nil || loaded.Code != http.StatusOK {
+		t.Fatalf("get: %d %s", loaded.Code, loaded.Body.String())
+	}
+	if got.Nodes[1].Position == nil || got.Nodes[1].Position.X != 320.5 || got.Nodes[1].Position.Y != -8 {
+		t.Fatalf("loaded position: %+v", got.Nodes[1].Position)
+	}
+	updated := request(t, handler, http.MethodPut, "/api/v1/workflows/"+saved.ID, body)
+	var afterPut workflowItem
+	if err := json.Unmarshal(updated.Body.Bytes(), &afterPut); err != nil || updated.Code != http.StatusOK {
+		t.Fatalf("put: %d %s", updated.Code, updated.Body.String())
+	}
+	if afterPut.Nodes[0].Position == nil || afterPut.Nodes[0].Position.X != 40 {
+		t.Fatalf("position after put: %+v", afterPut.Nodes[0].Position)
+	}
+}
+
+func TestAPIOmitsAbsentPositions(t *testing.T) {
+	handler, _, _ := newAPI(t)
+	ocrID, llmID, promptID := seedOCRAndLLM(t, handler)
+	created := request(t, handler, http.MethodPost, "/api/v1/workflows", validWorkflowBody(ocrID, llmID, promptID))
+	if created.Code != http.StatusCreated {
+		t.Fatalf("create: %d %s", created.Code, created.Body.String())
+	}
+	if strings.Contains(created.Body.String(), "position") {
+		t.Fatalf("absent position must not be written: %s", created.Body.String())
+	}
+}
+
+func TestAPIRejectsBadPositions(t *testing.T) {
+	handler, _, _ := newAPI(t)
+	ocrID, _, _ := seedOCRAndLLM(t, handler)
+	for _, tc := range []struct{ name, position string }{
+		{"only_x", `{"x":1}`},
+		{"only_y", `{"y":1}`},
+		{"unknown_key", `{"x":1,"y":2,"z":3}`},
+		{"not_numbers", `{"x":"1","y":2}`},
+		{"not_an_object", `[]`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			body := `{"name":"W","nodes":[{"id":"n1","name":"OCR","connectorId":"` + ocrID + `","position":` + tc.position + `}]}`
+			rec := request(t, handler, http.MethodPost, "/api/v1/workflows", body)
+			var got map[string]string
+			if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil || rec.Code != http.StatusBadRequest || got["message"] != "Invalid Workflow." {
+				t.Fatalf("got %d %s", rec.Code, rec.Body.String())
+			}
+		})
 	}
 }
 

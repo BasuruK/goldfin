@@ -381,3 +381,112 @@ func TestExecutionOrderRejectsCycle(t *testing.T) {
 		t.Fatalf("cycle: %v", err)
 	}
 }
+
+func TestValidateKeepsNodePositions(t *testing.T) {
+	cat := baseCatalog()
+	g := validLinearGraph()
+	g.Nodes[0].Position = &workflow.Position{X: 40, Y: 120}
+	g.Nodes[1].Position = &workflow.Position{X: 320, Y: 120}
+	normalized, _, err := workflow.Validate(g, cat)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if normalized.Nodes[0].Position == nil || *normalized.Nodes[0].Position != (workflow.Position{X: 40, Y: 120}) {
+		t.Fatalf("first node position: %+v", normalized.Nodes[0].Position)
+	}
+	if normalized.Nodes[1].Position == nil || *normalized.Nodes[1].Position != (workflow.Position{X: 320, Y: 120}) {
+		t.Fatalf("second node position: %+v", normalized.Nodes[1].Position)
+	}
+}
+
+func TestValidateKeepsAbsentPositionsAbsent(t *testing.T) {
+	normalized, _, err := workflow.Validate(validLinearGraph(), baseCatalog())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if normalized.Nodes[0].Position != nil || normalized.Nodes[1].Position != nil {
+		t.Fatalf("positions must stay absent: %+v", normalized.Nodes)
+	}
+	b, err := json.Marshal(normalized.Nodes[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(b), "position") {
+		t.Fatalf("absent position must not be written: %s", b)
+	}
+}
+
+func TestExecutionOrderKeepsNodePositions(t *testing.T) {
+	g := validLinearGraph()
+	g.Nodes[0].Position = &workflow.Position{X: 10, Y: 20}
+	if _, err := workflow.ExecutionOrder(g); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestValidateAllowsEmptyGraph(t *testing.T) {
+	normalized, order, err := workflow.Validate(workflow.Graph{Name: "Empty", Nodes: []workflow.Node{}}, baseCatalog())
+	if err != nil {
+		t.Fatalf("empty graph: %v", err)
+	}
+	if len(order) != 0 || len(normalized.Nodes) != 0 || normalized.Name != "Empty" {
+		t.Fatalf("empty graph: %+v order=%v", normalized, order)
+	}
+}
+
+func TestValidateStillRejectsEmptyName(t *testing.T) {
+	if _, _, err := workflow.Validate(workflow.Graph{Name: "  ", Nodes: []workflow.Node{}}, baseCatalog()); !errors.Is(err, workflow.ErrInvalid) {
+		t.Fatalf("empty name: %v", err)
+	}
+}
+
+func TestExecutionOrderRejectsEmptyGraph(t *testing.T) {
+	if _, err := workflow.ExecutionOrder(workflow.Graph{Name: "Empty", Nodes: []workflow.Node{}}); !errors.Is(err, workflow.ErrInvalid) {
+		t.Fatalf("empty graph execution order: %v", err)
+	}
+}
+
+func TestNodePositionJSON(t *testing.T) {
+	cases := []struct {
+		name string
+		body string
+		ok   bool
+		want workflow.Position
+	}{
+		{"both", `{"position":{"x":12.5,"y":-3}}`, true, workflow.Position{X: 12.5, Y: -3}},
+		{"origin", `{"position":{"x":0,"y":0}}`, true, workflow.Position{}},
+		{"only_x", `{"position":{"x":1}}`, false, workflow.Position{}},
+		{"only_y", `{"position":{"y":1}}`, false, workflow.Position{}},
+		{"unknown_key", `{"position":{"x":1,"y":2,"z":3}}`, false, workflow.Position{}},
+		{"not_numbers", `{"position":{"x":"1","y":2}}`, false, workflow.Position{}},
+		{"not_an_object", `{"position":[]}`, false, workflow.Position{}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var node workflow.Node
+			err := json.Unmarshal([]byte(tc.body), &node)
+			if !tc.ok {
+				if err == nil {
+					t.Fatalf("want error, got %+v", node.Position)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if node.Position == nil || *node.Position != tc.want {
+				t.Fatalf("position: %+v", node.Position)
+			}
+		})
+	}
+}
+
+func TestNodePositionNullIsAbsent(t *testing.T) {
+	var node workflow.Node
+	if err := json.Unmarshal([]byte(`{"position":null}`), &node); err != nil {
+		t.Fatal(err)
+	}
+	if node.Position != nil {
+		t.Fatalf("null position must be absent: %+v", node.Position)
+	}
+}
