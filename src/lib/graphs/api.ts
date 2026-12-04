@@ -3,6 +3,7 @@
  * reuses the Workflow client and adds only what the Node Graphs screens decide.
  */
 
+import { GRAPH_NAME_MAX_RUNES } from '../graph-model.ts';
 import {
   createWorkflow,
   deleteWorkflow,
@@ -13,16 +14,15 @@ import {
 
 export { createWorkflow, deleteWorkflow, getWorkflow, listWorkflows, type SavedWorkflow };
 
-/** Mirrors the Workflow name rule in internal/workflow/workflow.go. */
-const MAX_NAME_RUNES = 80;
-
-const UPDATED_AT_FORMAT = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeStyle: 'short' });
+const UPDATED_AT_FORMAT = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 
 /** Why a Node Graph name cannot be saved, or null when it can. */
 export function graphNameError(name: string): string | null {
   const trimmed = name.trim();
   if (!trimmed) return 'Enter a name for the Node Graph.';
-  if ([...trimmed].length > MAX_NAME_RUNES) return 'Node Graph name must be 80 characters or fewer.';
+  if ([...trimmed].length > GRAPH_NAME_MAX_RUNES) {
+    return `Node Graph name must be ${GRAPH_NAME_MAX_RUNES} characters or fewer.`;
+  }
   return null;
 }
 

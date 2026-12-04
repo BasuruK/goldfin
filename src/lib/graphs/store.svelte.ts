@@ -1,4 +1,4 @@
-import { ApiError } from '../request-core.ts';
+import { messageFor } from '../request-core.ts';
 import {
   createWorkflow,
   deleteWorkflow,
@@ -38,7 +38,7 @@ export async function loadGraphList(): Promise<void> {
     graphStore.listState = 'loaded';
   } catch (error) {
     graphStore.listState = 'failed';
-    graphStore.listError = error instanceof ApiError ? error.message : 'Could not load Node Graphs. Try again.';
+    graphStore.listError = messageFor(error, 'Could not load Node Graphs. Try again.');
   }
 }
 
@@ -57,7 +57,7 @@ export async function createGraph(): Promise<string | null> {
     graphStore.nameDraft = '';
     return saved.id;
   } catch (error) {
-    graphStore.createError = error instanceof ApiError ? error.message : 'Could not save the Node Graph. Try again.';
+    graphStore.createError = messageFor(error, 'Could not save the Node Graph. Try again.');
     return null;
   } finally {
     graphStore.creating = false;
@@ -72,8 +72,7 @@ export async function deleteGraph(id: string): Promise<void> {
     await deleteWorkflow(id);
     graphStore.graphs = graphStore.graphs.filter(graph => graph.id !== id);
   } catch (error) {
-    graphStore.deleteError =
-      error instanceof ApiError ? error.message : 'Could not delete the Node Graph. Try again.';
+    graphStore.deleteError = messageFor(error, 'Could not delete the Node Graph. Try again.');
   } finally {
     graphStore.deletingId = null;
   }

@@ -198,6 +198,11 @@ export async function listWorkflows(): Promise<SavedWorkflow[]> {
   return workflows.map(parseWorkflow);
 }
 
+export async function getWorkflow(id: string): Promise<SavedWorkflow> {
+  const record = await requestJson(`${WORKFLOWS_PATH}/${encodeURIComponent(id)}`, REJECTED);
+  return parseWorkflow(record);
+}
+
 export async function createWorkflow(name: string, nodes: readonly WorkflowNodeDraft[]): Promise<SavedWorkflow> {
   const record = await requestJson(WORKFLOWS_PATH, REJECTED, {
     method: 'POST',

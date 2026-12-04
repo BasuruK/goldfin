@@ -89,6 +89,7 @@ test('lists saved Node Graphs with their node count', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Node Graphs', level: 1 })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Invoices', exact: true })).toBeVisible();
   await expect(page.getByText('2 nodes')).toBeVisible();
+  await expect(page.getByText(/2026/)).toBeVisible();
 });
 
 test('shows an empty state when no Node Graph exists', async ({ page }) => {

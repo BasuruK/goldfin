@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { page } from '$app/state';
-  import { ApiError } from '#lib/request-core.ts';
+  import { messageFor } from '#lib/request-core.ts';
   import { getWorkflow, type SavedWorkflow } from '#lib/graphs/api.ts';
   import { Section } from '$goldfin/lib/index.js';
 
@@ -20,10 +20,7 @@
         state = { kind: 'loaded', graph };
       })
       .catch((error: unknown) => {
-        state = {
-          kind: 'failed',
-          message: error instanceof ApiError ? error.message : 'Could not load the Node Graph. Try again.'
-        };
+        state = { kind: 'failed', message: messageFor(error, 'Could not load the Node Graph. Try again.') };
       });
   });
 </script>
