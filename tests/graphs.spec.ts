@@ -215,6 +215,22 @@ test('editor draws edges between wired nodes', async ({ page }) => {
   assert.ok(box && box.width > 0 && box.height > 0, `expected non-zero edge SVG box, got ${JSON.stringify(box)}`);
 });
 
+test('editor refuses wiring into an OCR node and says why', async ({ page }) => {
+  const { puts } = await mockGraphApi(page, seedGraphs());
+  await page.goto('/graphs/editor/?id=g1');
+  await expect.poll(() => page.locator('.svelte-flow__edge-path').count()).toBe(1);
+  const from = await page.locator('.svelte-flow__handle.source[data-nodeid="n2"]').boundingBox();
+  const to = await page.locator('.svelte-flow__handle.target[data-nodeid="n1"]').boundingBox();
+  assert.ok(from && to, 'expected both handles to be measurable');
+  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 12 });
+  await page.mouse.up();
+  await expect(page.getByText('OCR nodes cannot take upstream inputs.')).toBeVisible();
+  await expect.poll(() => page.locator('.svelte-flow__edge-path').count()).toBe(1);
+  assert.equal(puts.length, 0);
+});
+
 test('deletes a Node Graph after confirmation', async ({ page }) => {
   const { deletes } = await mockGraphApi(page, seedGraphs());
   await page.goto('/graphs/');

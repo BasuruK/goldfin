@@ -9,13 +9,12 @@
   } from '@xyflow/svelte';
   import '@xyflow/svelte/dist/base.css';
   import GraphNodeCard from './GraphNodeCard.svelte';
-  import { nodeAcceptsInputs } from './graph-connection.ts';
   import {
     GRAPH_NODE_HEIGHT,
     GRAPH_NODE_WIDTH,
     badgeForProvider,
     graphEdges,
-    resolvePositions,
+    seedMissingPositions,
     type GraphNode,
     type GraphNodeCardData,
     type GraphNodeOutcome,
@@ -76,9 +75,9 @@
   }
 
   const flowNodes = $derived.by<CanvasNode[]>(() => {
-    const positions = resolvePositions(nodes);
-    return nodes.flatMap(node => {
-      const position = positions[node.id];
+    const placed = seedMissingPositions(nodes);
+    return placed.flatMap(node => {
+      const position = node.position;
       if (!position) return [];
       return [
         {
@@ -94,7 +93,6 @@
             name: node.name.trim() || 'Unnamed',
             badge: badgeFor(node.connectorId),
             sink: Boolean(sinkIds[node.id]),
-            acceptsInputs: nodeAcceptsInputs(node, providerType),
             selected: selectedId === node.id,
             outcome: outcomes[node.id] ?? null,
             label: nodeLabel(node),

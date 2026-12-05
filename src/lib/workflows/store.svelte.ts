@@ -128,10 +128,15 @@ function defaultSelectedNode(nodes: WorkflowNodeDraft[]): string | null {
   return llm?.id ?? nodes[0]?.id ?? null;
 }
 
+function workflowUpdatedAtMs(workflow: SavedWorkflow): number {
+  const ms = Date.parse(workflow.updatedAt);
+  return Number.isNaN(ms) ? 0 : ms;
+}
+
 function newestWorkflowId(workflows: readonly SavedWorkflow[]): string | null {
   if (workflows.length === 0) return null;
   return workflows.reduce((newest, workflow) =>
-    workflow.updatedAt > newest.updatedAt ? workflow : newest
+    workflowUpdatedAtMs(workflow) > workflowUpdatedAtMs(newest) ? workflow : newest
   ).id;
 }
 

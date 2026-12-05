@@ -116,6 +116,22 @@ describe('seedMissingPositions', () => {
     assert.deepEqual(seeded[0]?.position, { x: 5, y: 5 });
     assert.ok(seeded[1]?.position);
   });
+
+  it('never seeds a node onto a position another node already holds', () => {
+    // The stored position of `a` is the layered slot the layout would give `b`.
+    const stored: GraphNode = { ...ocr, id: 'a', name: 'A', position: { x: 224, y: 0 } };
+    const added: GraphNode = { ...ocr, id: 'b', name: 'B' };
+    const seeded = seedMissingPositions([stored, added]);
+    assert.deepEqual(seeded[0]?.position, { x: 224, y: 0 });
+    assert.notDeepEqual(seeded[1]?.position, { x: 224, y: 0 });
+  });
+
+  it('gives every seeded node a distinct position', () => {
+    const atOrigin: GraphNode = { ...ocr, id: 'z', name: 'Z', position: { x: 0, y: 0 } };
+    const seeded = seedMissingPositions([atOrigin, { ...ocr, id: 'a', name: 'A' }, llm]);
+    const keys = seeded.map(node => `${node.position?.x},${node.position?.y}`);
+    assert.equal(new Set(keys).size, seeded.length);
+  });
 });
 
 describe('connectionRefusal', () => {
@@ -151,14 +167,28 @@ describe('graphEdges', () => {
     const second: GraphNode = { ...ocr, id: 'ocr2', name: 'OCR 2' };
     const fanIn: GraphNode = { ...llm, inputNodeIds: ['ocr2', 'ocr'] };
     assert.deepEqual(graphEdges([ocr, second, fanIn]), [
-      { id: 'ocr2--llm', source: 'ocr2', target: 'llm' },
-      { id: 'ocr--llm', source: 'ocr', target: 'llm' }
+      { id: JSON.stringify(['ocr2', 'llm']), source: 'ocr2', target: 'llm' },
+      { id: JSON.stringify(['ocr', 'llm']), source: 'ocr', target: 'llm' }
     ]);
   });
 
   it('drops an input that names no node', () => {
     const orphan: GraphNode = { ...llm, inputNodeIds: ['ocr', 'missing'] };
-    assert.deepEqual(graphEdges([ocr, orphan]), [{ id: 'ocr--llm', source: 'ocr', target: 'llm' }]);
+    assert.deepEqual(graphEdges([ocr, orphan]), [
+      { id: JSON.stringify(['ocr', 'llm']), source: 'ocr', target: 'llm' }
+    ]);
+  });
+
+  it('gives distinct ids to edges whose endpoint names could join into one id', () => {
+    const nodes: GraphNode[] = [
+      { ...ocr, id: 'a', name: 'A' },
+      { ...ocr, id: 'a--b', name: 'A B' },
+      { ...ocr, id: 'b--c', name: 'B C', inputNodeIds: ['a'] },
+      { ...ocr, id: 'c', name: 'C', inputNodeIds: ['a--b'] }
+    ];
+    const edges = graphEdges(nodes);
+    assert.equal(edges.length, 2);
+    assert.equal(new Set(edges.map(edge => edge.id)).size, 2);
   });
 
   it('returns no edges for an empty graph', () => {

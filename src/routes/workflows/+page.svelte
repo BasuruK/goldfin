@@ -75,8 +75,14 @@
   });
 
   $effect(() => {
+    const graphId = page.url.searchParams.get('graph');
+    if (workflowStore.listState !== 'loaded') return;
+    if (graphId && workflowStore.workflows.some(workflow => workflow.id === graphId)) {
+      if (workflowStore.selection !== graphId) selectWorkflow(graphId);
+      return;
+    }
     const id = workflowStore.selection;
-    if (workflowStore.listState !== 'loaded' || !id) return;
+    if (!id) return;
     if (page.url.searchParams.get('graph') === id) return;
     void goto(`/workflows/?graph=${encodeURIComponent(id)}`, { replaceState: true });
   });

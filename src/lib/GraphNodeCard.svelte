@@ -5,7 +5,8 @@
   let { data }: NodeProps<Node<GraphNodeCardData, 'graph'>> = $props();
 </script>
 
-<Handle type="target" position={Position.Top} isConnectable={data.acceptsInputs} />
+<!-- The target handle stays connectable so the canvas can refuse a connection and say why. -->
+<Handle type="target" position={Position.Top} />
 <button
   type="button"
   class="graph-node"

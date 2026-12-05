@@ -38,6 +38,7 @@
     }
     if (id === graphEditorStore.workflowId && graphEditorStore.loadState === 'loaded') return;
     if (id === graphEditorStore.workflowId && graphEditorStore.loadState === 'loading') return;
+    if (id === graphEditorStore.workflowId && graphEditorStore.loadState === 'failed') return;
     void loadGraphEditor(id);
   });
 

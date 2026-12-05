@@ -62,6 +62,7 @@ export const graphEditorStore = $state<GraphEditorState>({
 });
 
 let loadOperation = 0;
+let saveOperation = 0;
 let saveTimer: ReturnType<typeof setTimeout> | undefined;
 let saveQueued = false;
 let saveInFlight = false;
@@ -114,21 +115,38 @@ export function graphEditorSaveHeader(): string {
   return headerSaveMessage();
 }
 
-function cancelAutosave(): void {
+function cancelAutosaveTimer(): void {
   clearTimeout(saveTimer);
   saveTimer = undefined;
+}
+
+function cancelAutosave(): void {
+  cancelAutosaveTimer();
   saveQueued = false;
+}
+
+async function flushPendingAutosave(): Promise<void> {
+  cancelAutosaveTimer();
+  for (let attempt = 0; attempt < 25; attempt++) {
+    await flushAutosave();
+    if (!saveInFlight) return;
+    await new Promise<void>(resolve => {
+      setTimeout(resolve, 20);
+    });
+  }
 }
 
 export function disposeGraphEditor(): void {
   loadOperation += 1;
+  void flushPendingAutosave();
   cancelAutosave();
+  graphEditorStore.loadState = 'idle';
   graphEditorStore.addConnectorId = '';
 }
 
 export async function loadGraphEditor(workflowId: string): Promise<void> {
+  await flushPendingAutosave();
   const operation = ++loadOperation;
-  cancelAutosave();
   graphEditorStore.loadState = 'loading';
   graphEditorStore.loadError = '';
   graphEditorStore.workflowId = workflowId;
@@ -283,15 +301,19 @@ function autosaveIsUnchanged(draft: WorkflowDraft): boolean {
   return draftFingerprint(draft) === graphEditorStore.savedFingerprint;
 }
 
-function applySavedWorkflow(saved: SavedWorkflow): void {
+function applySavedWorkflow(saved: SavedWorkflow, submittedFingerprint: string): void {
   if (graphEditorStore.workflowId !== saved.id || graphEditorStore.draft?.workflowId !== saved.id) return;
   const savedDraft: WorkflowDraft = {
     workflowId: saved.id,
     name: saved.name,
     nodes: seedMissingPositions(draftFromSaved(saved))
   };
-  graphEditorStore.draft = savedDraft;
-  graphEditorStore.savedFingerprint = draftFingerprint(savedDraft);
+  const savedFingerprint = draftFingerprint(savedDraft);
+  graphEditorStore.savedFingerprint = savedFingerprint;
+  const live = graphEditorStore.draft;
+  if (draftFingerprint(live) === submittedFingerprint) {
+    graphEditorStore.draft = savedDraft;
+  }
 }
 
 function endAutosaveFlight(): void {
@@ -303,12 +325,18 @@ function endAutosaveFlight(): void {
 }
 
 async function writeAutosave(workflowId: string, snapshot: WorkflowDraft): Promise<void> {
+  const operation = ++saveOperation;
+  const submittedFingerprint = draftFingerprint(snapshot);
   try {
     const current = graphEditorStore.draft;
     if (!current || current.workflowId !== snapshot.workflowId) return;
     const saved = await updateWorkflow(workflowId, current.name, current.nodes);
-    applySavedWorkflow(saved);
+    if (operation !== saveOperation) return;
+    if (graphEditorStore.workflowId !== workflowId) return;
+    applySavedWorkflow(saved, submittedFingerprint);
   } catch (error) {
+    if (operation !== saveOperation) return;
+    if (graphEditorStore.workflowId !== workflowId) return;
     graphEditorStore.saveError =
       error instanceof ApiError ? error.message : 'Could not save the Node Graph. Try again.';
   }

@@ -47,9 +47,3 @@ export function removeNodeFromGraph(nodes: readonly GraphNode[], nodeId: string)
       inputNodeIds: node.inputNodeIds.filter(id => id !== nodeId)
     }));
 }
-
-export function nodeAcceptsInputs(node: GraphNode, providerType: (connectorId: string) => string | undefined): boolean {
-  const provider = providerType(node.connectorId);
-  if (!provider) return false;
-  return nodeKindForProvider(provider) === 'llm';
-}

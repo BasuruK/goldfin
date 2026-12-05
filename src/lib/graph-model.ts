@@ -33,7 +33,6 @@ export type GraphNodeCardData = {
   name: string;
   badge: string;
   sink: boolean;
-  acceptsInputs: boolean;
   selected: boolean;
   outcome: GraphNodeOutcome | null;
   label: string;
@@ -86,6 +85,10 @@ function normalizeInputs(inputs: readonly string[]): string[] {
 
 function indexNodes(nodes: readonly GraphNode[]): Record<string, GraphNode> {
   return Object.fromEntries(nodes.map(node => [node.id, node]));
+}
+
+function positionKey(position: GraphPosition): string {
+  return `${position.x},${position.y}`;
 }
 
 function wireInputs(
@@ -196,20 +199,33 @@ export function resolvePositions(nodes: readonly GraphNode[]): Record<string, Gr
   return positions;
 }
 
-/** One edge per input, in each node's input order. */
 /** Fills in layered layout coordinates wherever position is missing. */
 export function seedMissingPositions(nodes: readonly GraphNode[]): GraphNode[] {
   const positions = resolvePositions(nodes);
-  return nodes.map(node => (node.position ? node : { ...node, position: positions[node.id] }));
+  const taken = new Set<string>();
+  for (const node of nodes) {
+    if (node.position) taken.add(positionKey(node.position));
+  }
+  return nodes.map(node => {
+    if (node.position) return node;
+    let position = positions[node.id] ?? { x: 0, y: 0 };
+    while (taken.has(positionKey(position))) {
+      position = { x: position.x, y: position.y + GRAPH_NODE_HEIGHT + LAYER_GAP };
+    }
+    taken.add(positionKey(position));
+    return { ...node, position };
+  });
 }
 
+/** One edge per input, in each node's input order. */
 export function graphEdges(nodes: readonly GraphNode[]): GraphEdge[] {
   const byId = indexNodes(nodes);
   const edges: GraphEdge[] = [];
   for (const node of nodes) {
     for (const fromId of normalizeInputs(node.inputNodeIds)) {
       if (!byId[fromId]) continue;
-      edges.push({ id: `${fromId}--${node.id}`, source: fromId, target: node.id });
+      // The id encodes the endpoint pair, so two edges can never join into one id.
+      edges.push({ id: JSON.stringify([fromId, node.id]), source: fromId, target: node.id });
     }
   }
   return edges;
