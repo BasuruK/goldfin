@@ -325,6 +325,9 @@ func TestAPIRejectsBadPositions(t *testing.T) {
 		{"only_y", `{"y":1}`},
 		{"unknown_key", `{"x":1,"y":2,"z":3}`},
 		{"not_numbers", `{"x":"1","y":2}`},
+		{"null_x", `{"x":null,"y":2}`},
+		{"null_y", `{"x":1,"y":null}`},
+		{"null_both", `{"x":null,"y":null}`},
 		{"not_an_object", `[]`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

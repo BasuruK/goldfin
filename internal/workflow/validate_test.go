@@ -459,6 +459,9 @@ func TestNodePositionJSON(t *testing.T) {
 		{"only_y", `{"position":{"y":1}}`, false, workflow.Position{}},
 		{"unknown_key", `{"position":{"x":1,"y":2,"z":3}}`, false, workflow.Position{}},
 		{"not_numbers", `{"position":{"x":"1","y":2}}`, false, workflow.Position{}},
+		{"null_x", `{"position":{"x":null,"y":2}}`, false, workflow.Position{}},
+		{"null_y", `{"position":{"x":1,"y":null}}`, false, workflow.Position{}},
+		{"null_both", `{"position":{"x":null,"y":null}}`, false, workflow.Position{}},
 		{"not_an_object", `{"position":[]}`, false, workflow.Position{}},
 	}
 	for _, tc := range cases {

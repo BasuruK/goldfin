@@ -21,7 +21,8 @@ type Position struct {
 	Y float64 `json:"y"`
 }
 
-// UnmarshalJSON requires both coordinates and refuses any other key.
+// UnmarshalJSON requires both coordinates as numbers and refuses any other key.
+// A null coordinate is refused: encoding/json leaves a float64 untouched for null.
 func (p *Position) UnmarshalJSON(data []byte) error {
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal(data, &fields); err != nil {
@@ -32,10 +33,19 @@ func (p *Position) UnmarshalJSON(data []byte) error {
 	if !hasX || !hasY || len(fields) != 2 {
 		return ErrInvalid
 	}
-	if err := json.Unmarshal(x, &p.X); err != nil {
+	if err := decodeCoordinate(x, &p.X); err != nil {
 		return ErrInvalid
 	}
-	return json.Unmarshal(y, &p.Y)
+	return decodeCoordinate(y, &p.Y)
+}
+
+func decodeCoordinate(raw json.RawMessage, into *float64) error {
+	var value *float64
+	if err := json.Unmarshal(raw, &value); err != nil || value == nil {
+		return ErrInvalid
+	}
+	*into = *value
+	return nil
 }
 
 // Node is one Connector (and Prompt for an LLM node) in a Workflow graph.
