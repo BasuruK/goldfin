@@ -1,14 +1,25 @@
 <script lang="ts">
-  import { MarkerType, SvelteFlow, type Edge, type Node } from '@xyflow/svelte';
+  import {
+    MarkerType,
+    Position,
+    SvelteFlow,
+    type Connection,
+    type Edge,
+    type Node
+  } from '@xyflow/svelte';
   import '@xyflow/svelte/dist/base.css';
   import GraphNodeCard from './GraphNodeCard.svelte';
+  import { nodeAcceptsInputs } from './graph-connection.ts';
   import {
+    GRAPH_NODE_HEIGHT,
+    GRAPH_NODE_WIDTH,
     badgeForProvider,
     graphEdges,
     resolvePositions,
     type GraphNode,
     type GraphNodeCardData,
-    type GraphNodeOutcome
+    type GraphNodeOutcome,
+    type GraphPosition
   } from './graph-model.ts';
 
   let {
@@ -19,7 +30,13 @@
     sinkIds = {},
     onselect,
     editable = false,
-    label = 'Workflow graph'
+    label = 'Workflow graph',
+    connectRefusal,
+    onposition,
+    onconnect,
+    ondisconnect,
+    onremovenodes,
+    connectionHint = $bindable('')
   }: {
     nodes: GraphNode[];
     providerType: (connectorId: string) => string | undefined;
@@ -29,9 +46,19 @@
     onselect?: (id: string) => void;
     editable?: boolean;
     label?: string;
+    connectRefusal?: (sourceId: string, targetId: string) => string | null;
+    onposition?: (nodeId: string, position: GraphPosition) => void;
+    onconnect?: (sourceId: string, targetId: string) => void;
+    ondisconnect?: (sourceId: string, targetId: string) => void;
+    onremovenodes?: (nodeIds: string[]) => void;
+    connectionHint?: string;
   } = $props();
 
   const nodeTypes = { graph: GraphNodeCard };
+
+  const defaultEdgeOptions = {
+    markerEnd: { type: MarkerType.ArrowClosed, width: 20, height: 20 }
+  };
 
   type CanvasNode = Node<GraphNodeCardData, 'graph'>;
 
@@ -58,11 +85,16 @@
           id: node.id,
           type: 'graph' as const,
           position,
+          width: GRAPH_NODE_WIDTH,
+          height: GRAPH_NODE_HEIGHT,
+          sourcePosition: Position.Bottom,
+          targetPosition: Position.Top,
           data: {
             nodeId: node.id,
             name: node.name.trim() || 'Unnamed',
             badge: badgeFor(node.connectorId),
             sink: Boolean(sinkIds[node.id]),
+            acceptsInputs: nodeAcceptsInputs(node, providerType),
             selected: selectedId === node.id,
             outcome: outcomes[node.id] ?? null,
             label: nodeLabel(node),
@@ -73,36 +105,91 @@
     });
   });
 
-  const flowEdges = $derived<Edge[]>(
-    graphEdges(nodes).map(edge => ({
-      ...edge,
-      markerEnd: { type: MarkerType.ArrowClosed },
-      style: 'stroke: var(--ufg3); stroke-width: 1.25;'
-    }))
+  const flowEdges = $derived<Edge[]>(graphEdges(nodes));
+
+  const fitViewKey = $derived(
+    nodes.map(node => node.id).join(',') + graphEdges(nodes).map(edge => edge.id).join(',')
   );
+
+  type FlowConnection = Connection | Edge;
+
+  const isValidConnection = (connection: FlowConnection): boolean => {
+    if (!editable || !connectRefusal) return true;
+    const source = connection.source;
+    const target = connection.target;
+    const reason = connectRefusal(source, target);
+    connectionHint = reason ?? '';
+    return !reason;
+  };
+
+  function handleConnect(connection: Connection): void {
+    const source = connection.source;
+    const target = connection.target;
+    if (!source || !target) return;
+    connectionHint = '';
+    onconnect?.(source, target);
+  }
+
+  type PositionChange = {
+    type: string;
+    id: string;
+    dragging?: boolean;
+    position?: GraphPosition;
+  };
+
+  const handleNodesChange = (changes: Iterable<PositionChange>): void => {
+    if (!editable || !onposition) return;
+    for (const change of changes) {
+      if (change.type !== 'position' || change.dragging || !change.position) continue;
+      onposition(change.id, change.position);
+    }
+  };
+
+  function handleDelete({
+    nodes: removedNodes,
+    edges: removedEdges
+  }: {
+    nodes: Node[];
+    edges: Edge[];
+  }): void {
+    for (const edge of removedEdges) {
+      if (edge.source && edge.target) ondisconnect?.(edge.source, edge.target);
+    }
+    const ids = removedNodes.map(node => node.id).filter(id => id !== '');
+    if (ids.length > 0) onremovenodes?.(ids);
+  }
+
 </script>
 
 {#if nodes.length === 0}
-  <p class="graph-empty">Add a node to start the Workflow.</p>
+  <p class="graph-empty">{editable ? 'Add a node to start the Node Graph.' : 'This graph has no nodes yet.'}</p>
 {:else}
   <div class="graph-canvas" class:editable role="group" aria-label={label}>
-    <!-- A read-only canvas re-fits whenever the node set changes, so every node stays in view. -->
-    {#key editable ? 'editable' : nodes.map(node => node.id).join(',')}
+    {#if editable && connectionHint}
+      <p class="graph-connect-hint" role="status">{connectionHint}</p>
+    {/if}
+    {#key fitViewKey}
       <SvelteFlow
         nodes={flowNodes}
         edges={flowEdges}
         {nodeTypes}
+        {defaultEdgeOptions}
         fitView
         fitViewOptions={{ padding: 0.2 }}
         nodesDraggable={editable}
         nodesConnectable={editable}
         elementsSelectable={editable}
+        edgesFocusable={editable}
         deleteKey={editable ? 'Backspace' : null}
         zoomOnScroll={editable}
         zoomOnPinch={editable}
         zoomOnDoubleClick={editable}
         panOnDrag={editable}
         preventScrolling={editable}
+        {isValidConnection}
+        onconnect={handleConnect}
+        onnodeschange={handleNodesChange as never}
+        ondelete={editable ? handleDelete : undefined}
       />
     {/key}
   </div>
@@ -117,9 +204,38 @@
     font-size: 13px;
   }
   .graph-canvas {
+    position: relative;
     inline-size: 100%;
     block-size: 100%;
     min-block-size: 240px;
+  }
+  .graph-canvas :global(.svelte-flow) {
+    --xy-edge-stroke: var(--ufg3);
+    --xy-edge-stroke-width: 1.5;
+    --xy-edge-stroke-selected: var(--ufg2);
+    --xy-connectionline-stroke: var(--ufg3);
+  }
+  /* tokens.css sets `svg { max-width: 100%; height: auto }`, which collapses
+     Svelte Flow's SVGs inside the 0px .svelte-flow__edges box to width 0 so
+     browsers skip painting edges and markers entirely. */
+  .graph-canvas :global(.svelte-flow__edges svg),
+  .graph-canvas :global(svg.svelte-flow__connectionline) {
+    max-width: none;
+    height: revert;
+  }
+  .graph-connect-hint {
+    position: absolute;
+    z-index: 2;
+    inset-inline: 12px;
+    inset-block-start: 8px;
+    margin: 0;
+    padding: 6px 10px;
+    border-radius: 6px;
+    background: var(--uhead);
+    border: 1px solid var(--uline);
+    font: 500 12px var(--font-ui);
+    color: var(--warn);
+    pointer-events: none;
   }
   /* A read-only canvas keeps its handles measurable for edges but invisible. */
   .graph-canvas:not(.editable) :global(.svelte-flow__handle) {

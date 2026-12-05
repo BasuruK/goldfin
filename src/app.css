@@ -750,7 +750,7 @@
   max-inline-size: 1120px;
 }
 
-/* Playground, Workflows, and Prompts use a full-bleed split layout; width is owned by the grid. */
+/* Playground, Workflows, Node Graph editor, and Prompts use a full-bleed split layout; width is owned by the grid. */
 .view:has(.master-detail-page),
 .view:has(.workbench-page) {
   max-inline-size: none;

@@ -33,6 +33,7 @@ export type GraphNodeCardData = {
   name: string;
   badge: string;
   sink: boolean;
+  acceptsInputs: boolean;
   selected: boolean;
   outcome: GraphNodeOutcome | null;
   label: string;
@@ -73,8 +74,8 @@ export interface GraphEdge {
 }
 
 /** Canvas box the layered layout assumes for a node. */
-const GRAPH_NODE_WIDTH = 200;
-const GRAPH_NODE_HEIGHT = 96;
+export const GRAPH_NODE_WIDTH = 200;
+export const GRAPH_NODE_HEIGHT = 96;
 
 const LAYER_GAP = 56;
 const NODE_GAP = 24;
@@ -196,13 +197,19 @@ export function resolvePositions(nodes: readonly GraphNode[]): Record<string, Gr
 }
 
 /** One edge per input, in each node's input order. */
+/** Fills in layered layout coordinates wherever position is missing. */
+export function seedMissingPositions(nodes: readonly GraphNode[]): GraphNode[] {
+  const positions = resolvePositions(nodes);
+  return nodes.map(node => (node.position ? node : { ...node, position: positions[node.id] }));
+}
+
 export function graphEdges(nodes: readonly GraphNode[]): GraphEdge[] {
   const byId = indexNodes(nodes);
   const edges: GraphEdge[] = [];
   for (const node of nodes) {
     for (const fromId of normalizeInputs(node.inputNodeIds)) {
       if (!byId[fromId]) continue;
-      edges.push({ id: `${fromId}->${node.id}`, source: fromId, target: node.id });
+      edges.push({ id: `${fromId}--${node.id}`, source: fromId, target: node.id });
     }
   }
   return edges;

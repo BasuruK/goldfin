@@ -1,16 +1,16 @@
 <script lang="ts">
+  import { goto } from '$app/navigation';
+  import { page } from '$app/state';
   import { onDestroy, onMount } from 'svelte';
   import {
     Button,
     Chip,
-    ConfirmDialog,
     CopyButton,
     FieldGroup,
     FileDrop,
     Icon,
     Input,
     JSONViewer,
-    LoadingButton,
     LoadingStatus,
     Pill,
     ReadRow,
@@ -23,7 +23,6 @@
   import MarkdownField from '#lib/MarkdownField.svelte';
   import { DOCUMENT_ACCEPT, validateDocument } from '#lib/ocr/documents.js';
   import GraphCanvas from '#lib/GraphCanvas.svelte';
-  import WorkflowNodeEditor from '#lib/workflows/WorkflowNodeEditor.svelte';
   import ProbeWaterfall from '#lib/workflows/ProbeWaterfall.svelte';
   import {
   badgeForProvider,
@@ -34,23 +33,15 @@
   import { layeredLayout } from '#lib/workflows/graph.ts';
   import { validateWorkflowGraph } from '#lib/workflows/graph.ts';
   import {
-    addWorkflowNode,
-    deleteSelectedWorkflow,
-    dirtyPromptIds,
     disposeWorkflowsPage,
-    isAnyPromptDirty,
     isPromptDirty,
-    isWorkflowDraftDirty,
     loadWorkflowPage,
     nodeLabel,
     probeStale,
     saveAndRunProbe,
-    saveWorkflowDraft,
     selectNode,
     selectWorkflow,
     setModelPrice,
-    setWorkflowName,
-    startNewWorkflow,
     stopWorkflowProbe,
     workflowStore,
     workflowSelectItems
@@ -80,8 +71,21 @@
   let elapsedTimer: ReturnType<typeof setInterval> | undefined;
 
   onMount(() => {
-    void loadWorkflowPage();
+    void loadWorkflowPage(page.url.searchParams.get('graph'));
   });
+
+  $effect(() => {
+    const id = workflowStore.selection;
+    if (workflowStore.listState !== 'loaded' || !id) return;
+    if (page.url.searchParams.get('graph') === id) return;
+    void goto(`/workflows/?graph=${encodeURIComponent(id)}`, { replaceState: true });
+  });
+
+  function chooseWorkflow(id: string): void {
+    selectWorkflow(id);
+    const url = id ? `/workflows/?graph=${encodeURIComponent(id)}` : '/workflows/';
+    void goto(url, { replaceState: true });
+  }
 
   let probeInitialSynced = false;
   $effect(() => {
@@ -134,8 +138,8 @@
 
   const runPlan = $derived(
     saveAndRunPlan({
-      workflowDirty: isWorkflowDraftDirty(),
-      promptDirtyIds: dirtyPromptIds(),
+      workflowDirty: false,
+      promptDirtyIds: [],
       documentMissing: !workflowStore.probeDocument,
       documentInvalid: documentValidation,
       graphInvalid: graphValidation,
@@ -143,17 +147,7 @@
     })
   );
 
-  const runDisabled = $derived(workflowStore.saving || runPlan.blocked !== null);
-
-  const saveEnabled = $derived.by(() => {
-    const draft = workflowStore.draft;
-    if (!draft || workflowStore.saving || workflowStore.probeBusy) return false;
-    return !draft.workflowId || isWorkflowDraftDirty() || isAnyPromptDirty();
-  });
-
-  const showUnsaved = $derived(
-    isWorkflowDraftDirty() || isAnyPromptDirty() || Boolean(workflowStore.draft && !workflowStore.draft.workflowId)
-  );
+  const runDisabled = $derived(runPlan.blocked !== null);
 
   const elapsedMs = $derived.by(() => {
     void tickNow;
@@ -432,9 +426,6 @@
     setModelPrice(key, 'output', '');
   }
 
-  async function handleSave(): Promise<void> {
-    await saveWorkflowDraft();
-  }
 </script>
 
 <svelte:head>
@@ -452,56 +443,18 @@
         <div class="wf-saved">
           <Select
             type="single"
-            label="Saved workflow"
+            label="Node Graph"
             items={selectItems}
-            placeholder="Choose a Workflow"
-            bind:value={() => workflowStore.selection ?? '', (value: string) => selectWorkflow(value)}
-            disabled={workflowStore.saving || workflowStore.probeBusy || workflowStore.deleteBusy}
+            placeholder="Choose a Node Graph"
+            bind:value={() => workflowStore.selection ?? '', chooseWorkflow}
+            disabled={workflowStore.probeBusy}
           />
         </div>
       {/if}
-      <Button
-        type="button"
-        variant="neutral"
-        disabled={workflowStore.saving || workflowStore.probeBusy || workflowStore.deleteBusy}
-        onclick={() => startNewWorkflow()}
-      >
-        <Icon name="branch" size={16} />
-        New workflow
-      </Button>
     {/if}
     <span class="wf-bar-spacer"></span>
     {#if workflowStore.listState === 'loaded' && workflowStore.draft}
       <Chip role="status" aria-live="polite" tone={statusChip.tone}>{statusChip.text}</Chip>
-      {#if showUnsaved}
-        <Pill class="wf-unsaved">Unsaved changes</Pill>
-      {/if}
-      {#if workflowStore.saveNotice}
-        <span class="wf-save-notice" role="status">{workflowStore.saveNotice}</span>
-      {/if}
-      {#if workflowStore.saveError}
-        <span class="wf-save-notice error" role="alert">{workflowStore.saveError}</span>
-      {/if}
-      <LoadingButton
-        variant="primary"
-        busy={workflowStore.saving}
-        idle="Save"
-        working="Saving…"
-        disabled={!saveEnabled}
-        onclick={() => void handleSave()}
-      />
-      {#if workflowStore.selection}
-        <ConfirmDialog
-          iconTrigger
-          tone="bad"
-          icon="trash"
-          trigger="Delete workflow"
-          title="Delete this Workflow?"
-          description="This removes the saved Workflow. Connectors and Prompts stay."
-          action="Delete"
-          onConfirm={() => deleteSelectedWorkflow()}
-        />
-      {/if}
     {/if}
   </header>
 
@@ -516,7 +469,7 @@
     </div>
   {:else if !workflowStore.draft}
     <div class="wf-loading">
-      <p class="note">Choose a saved Workflow from the bar or start a new one.</p>
+      <p class="note">Create a Node Graph in <a href="/graphs/">Node Graphs</a>, then pick it here to run a Probe.</p>
     </div>
   {:else}
     <div
@@ -527,28 +480,14 @@
     >
       <section class="wf-col wf-col-node" aria-label="Node column">
         <header class="wf-col-head">
-          <h2 class="wf-col-title">Graph</h2>
+          <h2 class="wf-col-title">{workflowStore.draft.name}</h2>
           <span class="wf-meta">{workflowStore.draft.nodes.length} nodes</span>
           <span class="wf-col-spacer"></span>
-          <Button
-            type="button"
-            size="small"
-            disabled={workflowStore.saving || workflowStore.probeBusy}
-            onclick={() => addWorkflowNode()}
-          >
-            Add node
-          </Button>
+          <a class="wf-edit-graph" href="/graphs/editor/?id={encodeURIComponent(workflowStore.draft.workflowId ?? '')}">
+            Edit in Node Graphs
+          </a>
         </header>
         <div class="wf-col-body wf-node-body">
-          <div class="wf-name-row">
-            <Input
-              label="Workflow name"
-              maxlength={80}
-              required
-              bind:value={() => workflowStore.draft?.name ?? '', setWorkflowName}
-              disabled={workflowStore.saving || workflowStore.probeBusy}
-            />
-          </div>
           <div class="graph-outer">
             <GraphCanvas
               nodes={workflowStore.draft.nodes}
@@ -557,14 +496,11 @@
               outcomes={dagOutcomes}
               sinkIds={workflowStore.probeSinkIds}
               onselect={selectNode}
+              label="Workflow graph preview"
             />
           </div>
-          {#if selectedNode}
-            <div class="wf-editor-wrap">
-              <WorkflowNodeEditor node={selectedNode} />
-            </div>
-          {:else if workflowStore.draft.nodes.length > 0}
-            <p class="note">Select a node in the graph.</p>
+          {#if workflowStore.draft.nodes.length > 0 && !selectedNode}
+            <p class="note">Select a node to see what it extracted.</p>
           {/if}
         </div>
       </section>
@@ -1067,15 +1003,14 @@
     padding-block-end: 16px;
     min-block-size: 0;
   }
-  .wf-name-row {
-    padding: 12px 16px 0;
+  .wf-edit-graph {
+    font: 500 12px var(--font-ui);
+    color: var(--ufg2);
+    text-decoration: none;
   }
-  .wf-editor-wrap {
-    padding: 0 16px 16px;
-    flex: 1 1 auto;
-    min-block-size: 0;
-    display: flex;
-    flex-direction: column;
+  .wf-edit-graph:hover {
+    color: var(--ufg);
+    text-decoration: underline;
   }
   .graph-outer {
     margin: 12px 16px;

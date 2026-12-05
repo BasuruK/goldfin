@@ -18,6 +18,10 @@ interface Graph {
 
 const CREATED = '2026-01-01T00:00:00Z';
 
+function graphNameInput(page: Page) {
+  return page.getByRole('textbox', { name: /Node Graph name/ });
+}
+
 function seedGraphs(): Graph[] {
   return [
     {
@@ -33,12 +37,33 @@ function seedGraphs(): Graph[] {
   ];
 }
 
-async function fulfillItemRoute(route: Route, graphs: Graph[], id: string, deletes: string[]): Promise<void> {
-  if (route.request().method() === 'DELETE') {
+async function fulfillItemRoute(
+  route: Route,
+  graphs: Graph[],
+  id: string,
+  deletes: string[],
+  puts: { id: string; body: Record<string, unknown> }[]
+): Promise<void> {
+  const method = route.request().method();
+  if (method === 'DELETE') {
     deletes.push(id);
     const index = graphs.findIndex(item => item.id === id);
     if (index >= 0) graphs.splice(index, 1);
     await route.fulfill({ status: 204, body: '' });
+    return;
+  }
+  if (method === 'PUT') {
+    const graph = graphs.find(item => item.id === id);
+    const body = route.request().postDataJSON() as Record<string, unknown>;
+    puts.push({ id, body });
+    if (!graph) {
+      await route.fulfill({ status: 404, json: { message: 'Workflow not found.' } });
+      return;
+    }
+    graph.name = typeof body.name === 'string' ? body.name : graph.name;
+    graph.nodes = Array.isArray(body.nodes) ? (body.nodes as GraphNode[]) : graph.nodes;
+    graph.updatedAt = '2026-06-02T00:00:00Z';
+    await route.fulfill({ json: graph });
     return;
   }
   const graph = graphs.find(item => item.id === id);
@@ -71,16 +96,57 @@ async function fulfillCollectionRoute(
   await route.fulfill({ status: 201, json: created });
 }
 
-async function mockGraphApi(page: Page, graphs: Graph[]): Promise<{ posts: Record<string, unknown>[]; deletes: string[] }> {
+const connectors = [
+  {
+    id: 'ocr',
+    name: 'Azure OCR',
+    providerType: 'azure_document_intelligence',
+    baseUrl: 'https://ocr.example.cognitiveservices.azure.com',
+    credentialLabel: 'key'
+  },
+  {
+    id: 'llm',
+    name: 'OpenAI',
+    providerType: 'openai',
+    baseUrl: 'https://api.openai.com/v1',
+    llmApiMode: 'responses',
+    models: [{ id: 'gpt-4o', enabled: true }],
+    credentialLabel: 'key'
+  }
+];
+
+const prompts = [
+  {
+    id: 'p1',
+    name: 'Extract',
+    createdAt: CREATED,
+    latestVersion: { id: 'v1', version: 1, content: 'body', createdAt: CREATED }
+  }
+];
+
+async function mockGraphApi(page: Page, graphs: Graph[]): Promise<{
+  posts: Record<string, unknown>[];
+  deletes: string[];
+  puts: { id: string; body: Record<string, unknown> }[];
+}> {
   const posts: Record<string, unknown>[] = [];
   const deletes: string[] = [];
+  const puts: { id: string; body: Record<string, unknown> }[] = [];
+  await page.route('**/api/v1/connectors', async route => {
+    if (route.request().method() === 'GET') return route.fulfill({ json: { connectors } });
+    return route.fulfill({ status: 405, json: { message: 'Method not allowed.' } });
+  });
+  await page.route('**/api/v1/prompts', async route => {
+    if (route.request().method() === 'GET') return route.fulfill({ json: { prompts } });
+    return route.fulfill({ status: 405, json: { message: 'Method not allowed.' } });
+  });
   await page.route('**/api/v1/workflows**', async (route: Route) => {
     const path = new URL(route.request().url()).pathname;
     const id = path.split('/').filter(Boolean)[3] ?? '';
-    if (id) await fulfillItemRoute(route, graphs, id, deletes);
+    if (id) await fulfillItemRoute(route, graphs, id, deletes, puts);
     else await fulfillCollectionRoute(route, graphs, posts);
   });
-  return { posts, deletes };
+  return { posts, deletes, puts };
 }
 
 test('lists saved Node Graphs with their node count', async ({ page }) => {
@@ -106,8 +172,26 @@ test('creates a Node Graph and opens its editor route', async ({ page }) => {
   await page.getByRole('button', { name: 'Create', exact: true }).click();
   await expect(page).toHaveURL(/\/graphs\/editor\/\?id=g2$/);
   assert.deepEqual(posts, [{ name: 'Receipts', nodes: [] }]);
-  await expect(page.getByRole('heading', { name: 'Receipts', level: 1 })).toBeVisible();
-  await expect(page.getByText('0 nodes saved.')).toBeVisible();
+  await expect(graphNameInput(page)).toHaveValue('Receipts');
+  await expect(page.getByRole('button', { name: 'Add node', exact: true })).toBeVisible();
+});
+
+test('editor autosaves after a valid rename', async ({ page }) => {
+  const graphs: Graph[] = [{ id: 'g1', name: 'Invoices', nodes: [], createdAt: CREATED, updatedAt: CREATED }];
+  const { puts } = await mockGraphApi(page, graphs);
+  await page.goto('/graphs/editor/?id=g1');
+  await graphNameInput(page).fill('Invoices revised');
+  await expect.poll(() => puts.length, { timeout: 5_000 }).toBeGreaterThan(0);
+  assert.equal(puts.at(-1)?.body.name, 'Invoices revised');
+});
+
+test('shows not-saved reason for an invalid graph name', async ({ page }) => {
+  const graphs = seedGraphs();
+  await mockGraphApi(page, graphs);
+  await page.goto('/graphs/editor/?id=g1');
+  await graphNameInput(page).fill('   ');
+  await page.getByRole('button', { name: 'Add node', exact: true }).click();
+  await expect(page.getByText(/Not saved:/i)).toBeVisible({ timeout: 5_000 });
 });
 
 test('refuses an empty Node Graph name without calling the API', async ({ page }) => {
@@ -119,6 +203,16 @@ test('refuses an empty Node Graph name without calling the API', async ({ page }
   await expect(page.getByRole('alert')).toHaveText('Enter a name for the Node Graph.');
   assert.equal(posts.length, 0);
   await expect(page).toHaveURL(/\/graphs\/$/);
+});
+
+test('editor draws edges between wired nodes', async ({ page }) => {
+  await mockGraphApi(page, seedGraphs());
+  await page.goto('/graphs/editor/?id=g1');
+  await expect(page.getByRole('button', { name: 'Add node', exact: true })).toBeVisible();
+  await expect.poll(() => page.locator('.svelte-flow__edge-path').count()).toBe(1);
+  // Regression guard: global `svg { max-width: 100% }` must not collapse edge SVGs to width 0.
+  const box = await page.locator('svg.svelte-flow__edge-wrapper').first().boundingBox();
+  assert.ok(box && box.width > 0 && box.height > 0, `expected non-zero edge SVG box, got ${JSON.stringify(box)}`);
 });
 
 test('deletes a Node Graph after confirmation', async ({ page }) => {
