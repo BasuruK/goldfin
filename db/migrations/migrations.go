@@ -20,3 +20,10 @@ func NewProvider(db *sql.DB) (*goose.Provider, error) {
 	}
 	return goose.NewProvider(goose.DialectPostgres, db, FS, goose.WithSessionLocker(locker))
 }
+
+// NewSchemaProvider migrates one schema without the cross-process session lock. A test owns a
+// disposable schema of its own, so the lock protects nothing there: it is database-wide, and
+// parallel test packages would fail to acquire it instead of migrating their own schema.
+func NewSchemaProvider(db *sql.DB) (*goose.Provider, error) {
+	return goose.NewProvider(goose.DialectPostgres, db, FS)
+}
