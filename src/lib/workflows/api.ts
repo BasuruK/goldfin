@@ -2,6 +2,7 @@
  * Workflow API client (ADR 0014). Saves are synchronous; Probe runs may take minutes.
  */
 
+import type { GraphNode, GraphPosition } from '../graph-model.ts';
 import { parseUsage, type LlmUsage } from '../llm/api.ts';
 import { ApiError, fetchApiRequest, isJsonRecord, malformed, requestJson, requestNoContent } from '../request-core.ts';
 
@@ -13,16 +14,8 @@ const PROBE_REJECTED = 'Invalid Workflow Probe request.';
 const PROBE_PER_NODE_MS = 5 * 60 * 1000 + 3 * 60 * 1000 + 1_000;
 const PROBE_BASE_MS = 35_000;
 
-export type NodeKind = 'document' | 'llm';
-
-export interface WorkflowNodeDraft {
-  id: string;
-  name: string;
-  connectorId: string;
-  modelId: string;
-  promptId: string;
-  inputNodeIds: string[];
-}
+/** A node being edited: the shared graph node, so every surface agrees on its shape. */
+export type WorkflowNodeDraft = GraphNode;
 
 interface SavedWorkflowNode {
   id: string;
@@ -31,6 +24,7 @@ interface SavedWorkflowNode {
   modelId?: string;
   promptId?: string;
   inputNodeIds: string[];
+  position?: GraphPosition;
 }
 
 export interface SavedWorkflow {
@@ -60,26 +54,7 @@ export interface WorkflowProbeResult {
   nodes: WorkflowProbeNode[];
 }
 
-export function badgeForProvider(providerType: string | undefined): string {
-  if (!providerType) return 'Unset';
-  if (providerType === 'web_request') return 'REST';
-  const kind = nodeKindForProvider(providerType);
-  if (kind === 'llm') return 'LLM';
-  if (kind === 'document') return 'OCR';
-  return 'Unset';
-}
-
-export function nodeKindForProvider(providerType: string): NodeKind | null {
-  if (providerType === 'openai' || providerType === 'openai_compatible') return 'llm';
-  if (
-    providerType === 'azure_document_intelligence'
-    || providerType === 'azure_foundry'
-    || providerType === 'web_request'
-  ) {
-    return 'document';
-  }
-  return null;
-}
+export { badgeForProvider, nodeKindForProvider } from '../graph-model.ts';
 
 export function connectorShowsModels(providerType: string): boolean {
   return providerType === 'openai' || providerType === 'openai_compatible' || providerType === 'azure_foundry';
@@ -95,15 +70,25 @@ function optionalId(value: unknown): string | undefined {
   return typeof value === 'string' && value ? value : undefined;
 }
 
+function parsePosition(value: unknown): GraphPosition | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (!isJsonRecord(value)) throw malformed();
+  const { x, y } = value;
+  if (typeof x !== 'number' || typeof y !== 'number' || !Number.isFinite(x) || !Number.isFinite(y)) throw malformed();
+  return { x, y };
+}
+
 function parseNode(value: unknown): SavedWorkflowNode {
   if (!isJsonRecord(value)) throw malformed();
-  const { id, name, connectorId, modelId, promptId, inputNodeIds } = value;
+  const { id, name, connectorId, modelId, promptId, inputNodeIds, position } = value;
   if (typeof id !== 'string' || typeof name !== 'string' || typeof connectorId !== 'string') throw malformed();
   const node: SavedWorkflowNode = { id, name, connectorId, inputNodeIds: parseInputIds(inputNodeIds) };
   const model = optionalId(modelId);
   const prompt = optionalId(promptId);
+  const placed = parsePosition(position);
   if (model) node.modelId = model;
   if (prompt) node.promptId = prompt;
+  if (placed) node.position = placed;
   return node;
 }
 
@@ -164,7 +149,8 @@ function workflowBody(name: string, nodes: readonly WorkflowNodeDraft[]): string
       connectorId: node.connectorId,
       ...(node.modelId.trim() ? { modelId: node.modelId.trim() } : {}),
       ...(node.promptId.trim() ? { promptId: node.promptId.trim() } : {}),
-      inputNodeIds: node.inputNodeIds
+      inputNodeIds: node.inputNodeIds,
+      ...(node.position ? { position: node.position } : {})
     }))
   };
   return JSON.stringify(payload);
@@ -182,7 +168,8 @@ export function draftFromSaved(workflow: SavedWorkflow): WorkflowNodeDraft[] {
     connectorId: node.connectorId,
     modelId: node.modelId ?? '',
     promptId: node.promptId ?? '',
-    inputNodeIds: [...node.inputNodeIds]
+    inputNodeIds: [...node.inputNodeIds],
+    ...(node.position ? { position: { x: node.position.x, y: node.position.y } } : {})
   }));
 }
 

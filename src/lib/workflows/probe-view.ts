@@ -1,3 +1,4 @@
+import type { GraphNodeTone } from '../graph-model.ts';
 import type { LlmUsage } from '../llm/api.ts';
 import type { WorkflowProbeNode } from './api.ts';
 import { draftFingerprint, type WorkflowDraft } from './draft.ts';
@@ -102,7 +103,7 @@ export function stopReasonLabel(code: string): string {
   return code;
 }
 
-export type NodeOutcomeTone = 'ok' | 'warn' | 'bad' | 'muted';
+export type NodeOutcomeTone = GraphNodeTone;
 
 export function nodeOutcome(
   node: WorkflowProbeNode | undefined,

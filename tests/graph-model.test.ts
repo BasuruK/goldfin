@@ -1,0 +1,123 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import {
+  detectCycle,
+  graphEdges,
+  layeredLayout,
+  resolvePositions,
+  type GraphNode
+} from '../src/lib/graph-model.ts';
+
+const ocr: GraphNode = {
+  id: 'ocr',
+  name: 'OCR',
+  connectorId: 'c-ocr',
+  modelId: '',
+  promptId: '',
+  inputNodeIds: []
+};
+
+const llm: GraphNode = {
+  id: 'llm',
+  name: 'Extract',
+  connectorId: 'c-llm',
+  modelId: 'gpt-4o',
+  promptId: 'p1',
+  inputNodeIds: ['ocr']
+};
+
+describe('detectCycle', () => {
+  it('accepts a linear graph', () => {
+    assert.equal(detectCycle([ocr, llm]), null);
+  });
+
+  it('rejects a cycle between LLM nodes', () => {
+    const a: GraphNode = { ...llm, id: 'a', name: 'A', inputNodeIds: ['b'] };
+    const b: GraphNode = { ...llm, id: 'b', name: 'B', inputNodeIds: ['a'] };
+    assert.match(detectCycle([ocr, a, b]) ?? '', /cycle/i);
+  });
+
+  it('rejects an input that names no node', () => {
+    const orphan: GraphNode = { ...llm, id: 'x', name: 'X', inputNodeIds: ['missing'] };
+    assert.equal(detectCycle([ocr, orphan]), 'Invalid Workflow.');
+  });
+
+  it('rejects a self edge', () => {
+    const self: GraphNode = { ...llm, id: 'x', name: 'X', inputNodeIds: ['x'] };
+    assert.equal(detectCycle([self]), 'Invalid Workflow.');
+  });
+});
+
+describe('layeredLayout', () => {
+  it('puts each node one layer below its inputs', () => {
+    assert.deepEqual(layeredLayout([ocr, llm]), [['ocr'], ['llm']]);
+  });
+
+  it('sorts a layer by node id', () => {
+    const second: GraphNode = { ...ocr, id: 'aaa', name: 'Other OCR' };
+    assert.deepEqual(layeredLayout([ocr, second]), [['aaa', 'ocr']]);
+  });
+
+  it('returns no layers for an empty graph', () => {
+    assert.deepEqual(layeredLayout([]), []);
+  });
+});
+
+describe('resolvePositions', () => {
+  it('lays out a graph that has no stored positions', () => {
+    const positions = resolvePositions([ocr, llm]);
+    assert.ok(positions.ocr);
+    assert.ok(positions.llm);
+    assert.ok(positions.ocr.y < positions.llm.y);
+  });
+
+  it('keeps stored positions', () => {
+    const positioned: GraphNode[] = [
+      { ...ocr, position: { x: 40, y: 120 } },
+      { ...llm, position: { x: 320, y: 120 } }
+    ];
+    assert.deepEqual(resolvePositions(positioned), {
+      ocr: { x: 40, y: 120 },
+      llm: { x: 320, y: 120 }
+    });
+  });
+
+  it('keeps a stored origin position', () => {
+    const positioned: GraphNode[] = [{ ...ocr, position: { x: 0, y: 0 } }, llm];
+    assert.deepEqual(resolvePositions(positioned).ocr, { x: 0, y: 0 });
+  });
+
+  it('keeps a stored position and lays out the nodes without one', () => {
+    const mixed: GraphNode[] = [{ ...ocr, position: { x: 900, y: 900 } }, llm];
+    const positions = resolvePositions(mixed);
+    assert.deepEqual(positions.ocr, { x: 900, y: 900 });
+    assert.deepEqual(positions.llm, resolvePositions([ocr, llm]).llm);
+  });
+
+  it('never places a node at a negative coordinate', () => {
+    const wide: GraphNode[] = [ocr, { ...ocr, id: 'ocr2', name: 'OCR 2' }, llm];
+    for (const position of Object.values(resolvePositions(wide))) {
+      assert.ok(position.x >= 0 && position.y >= 0);
+    }
+  });
+});
+
+describe('graphEdges', () => {
+  it('derives one edge per input, in input order', () => {
+    const second: GraphNode = { ...ocr, id: 'ocr2', name: 'OCR 2' };
+    const fanIn: GraphNode = { ...llm, inputNodeIds: ['ocr2', 'ocr'] };
+    assert.deepEqual(graphEdges([ocr, second, fanIn]), [
+      { id: 'ocr2->llm', source: 'ocr2', target: 'llm' },
+      { id: 'ocr->llm', source: 'ocr', target: 'llm' }
+    ]);
+  });
+
+  it('drops an input that names no node', () => {
+    const orphan: GraphNode = { ...llm, inputNodeIds: ['ocr', 'missing'] };
+    assert.deepEqual(graphEdges([ocr, orphan]), [{ id: 'ocr->llm', source: 'ocr', target: 'llm' }]);
+  });
+
+  it('returns no edges for an empty graph', () => {
+    assert.deepEqual(graphEdges([]), []);
+  });
+});

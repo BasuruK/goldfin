@@ -1,5 +1,5 @@
 import { connectorShowsModels, nodeKindForProvider, type WorkflowNodeDraft } from './api.ts';
-import { detectCycle } from './graph-cycle.ts';
+import { detectCycle, GRAPH_NAME_MAX_RUNES } from '../graph-model.ts';
 
 export type GraphValidation =
   | { kind: 'valid' }
@@ -12,7 +12,9 @@ function normalizeInputs(inputs: readonly string[]): string[] {
 function validateWorkflowName(name: string): GraphValidation | null {
   const trimmed = name.trim();
   if (!trimmed) return { kind: 'invalid', message: 'Enter a Workflow name before saving.' };
-  if ([...trimmed].length > 80) return { kind: 'invalid', message: 'Workflow name must be 80 characters or fewer.' };
+  if ([...trimmed].length > GRAPH_NAME_MAX_RUNES) {
+    return { kind: 'invalid', message: `Workflow name must be ${GRAPH_NAME_MAX_RUNES} characters or fewer.` };
+  }
   return null;
 }
 
@@ -70,7 +72,6 @@ export function validateWorkflowGraph(
 ): GraphValidation {
   const nameError = validateWorkflowName(name);
   if (nameError) return nameError;
-  if (nodes.length === 0) return { kind: 'invalid', message: 'Add at least one node before saving.' };
   const nodeIds = Object.fromEntries(nodes.map(node => [node.id, true as const]));
   const names: Record<string, true> = {};
   for (const node of nodes) {

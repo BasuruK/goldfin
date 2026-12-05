@@ -5,6 +5,7 @@ import {
   badgeForProvider,
   createWorkflow,
   deleteWorkflow,
+  draftFromSaved,
   listWorkflows,
   nodeKindForProvider,
   runWorkflowProbe,
@@ -89,6 +90,34 @@ describe('createWorkflow', () => {
     const saved = await createWorkflow(' Invoices ', [NODE]);
     assert.equal(saved.id, 'w1');
     assert.equal(fetchMock.mock.calls.length, 1);
+  });
+});
+
+describe('draftFromSaved', () => {
+  const saved = {
+    id: 'w1',
+    name: 'Invoices',
+    createdAt: '2026-01-01T00:00:00Z',
+    updatedAt: '2026-01-01T00:00:00Z',
+    nodes: [
+      { id: 'n1', name: 'OCR', connectorId: 'c1', inputNodeIds: [], position: { x: 40, y: 120 } },
+      { id: 'n2', name: 'Extract', connectorId: 'c2', modelId: 'gpt-4o', promptId: 'p1', inputNodeIds: ['n1'] }
+    ]
+  };
+
+  it('converts saved nodes into drafts, keeping a stored position and adding no position key', () => {
+    assert.deepEqual(draftFromSaved(saved), [
+      {
+        id: 'n1',
+        name: 'OCR',
+        connectorId: 'c1',
+        modelId: '',
+        promptId: '',
+        inputNodeIds: [],
+        position: { x: 40, y: 120 }
+      },
+      { id: 'n2', name: 'Extract', connectorId: 'c2', modelId: 'gpt-4o', promptId: 'p1', inputNodeIds: ['n1'] }
+    ]);
   });
 });
 
