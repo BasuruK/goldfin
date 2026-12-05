@@ -1,10 +1,17 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
+  connectNodes,
+  connectionRefusal,
+  disconnectEdge,
+  removeNodeFromGraph
+} from '../src/lib/graph-connection.ts';
+import {
   detectCycle,
   graphEdges,
   layeredLayout,
   resolvePositions,
+  seedMissingPositions,
   type GraphNode
 } from '../src/lib/graph-model.ts';
 
@@ -102,19 +109,86 @@ describe('resolvePositions', () => {
   });
 });
 
+describe('seedMissingPositions', () => {
+  it('adds layout coordinates only where position is absent', () => {
+    const positioned: GraphNode[] = [{ ...ocr, position: { x: 5, y: 5 } }, llm];
+    const seeded = seedMissingPositions(positioned);
+    assert.deepEqual(seeded[0]?.position, { x: 5, y: 5 });
+    assert.ok(seeded[1]?.position);
+  });
+
+  it('never seeds a node onto a position another node already holds', () => {
+    // The stored position of `a` is the layered slot the layout would give `b`.
+    const stored: GraphNode = { ...ocr, id: 'a', name: 'A', position: { x: 224, y: 0 } };
+    const added: GraphNode = { ...ocr, id: 'b', name: 'B' };
+    const seeded = seedMissingPositions([stored, added]);
+    assert.deepEqual(seeded[0]?.position, { x: 224, y: 0 });
+    assert.notDeepEqual(seeded[1]?.position, { x: 224, y: 0 });
+  });
+
+  it('gives every seeded node a distinct position', () => {
+    const atOrigin: GraphNode = { ...ocr, id: 'z', name: 'Z', position: { x: 0, y: 0 } };
+    const seeded = seedMissingPositions([atOrigin, { ...ocr, id: 'a', name: 'A' }, llm]);
+    const keys = seeded.map(node => `${node.position?.x},${node.position?.y}`);
+    assert.equal(new Set(keys).size, seeded.length);
+  });
+});
+
+describe('connectionRefusal', () => {
+  const provider = (id: string) =>
+    id === 'c-ocr' ? 'azure_document_intelligence' : id === 'c-llm' ? 'openai' : undefined;
+
+  it('refuses wiring into an OCR node', () => {
+    assert.match(connectionRefusal([ocr, llm], 'llm', 'ocr', provider) ?? '', /OCR nodes cannot/i);
+  });
+
+  it('refuses duplicate edges and self edges', () => {
+    assert.match(connectionRefusal([ocr, llm], 'llm', 'llm', provider) ?? '', /cannot connect to itself/i);
+    assert.equal(connectionRefusal([ocr, llm], 'ocr', 'llm', provider), 'This connection already exists.');
+    const freshLlm: GraphNode = { ...llm, inputNodeIds: [] };
+    assert.equal(connectionRefusal([ocr, freshLlm], 'ocr', 'llm', provider), null);
+  });
+
+  it('appends inputs in connection order and cascade-removes deleted nodes', () => {
+    const second: GraphNode = { ...ocr, id: 'ocr2', name: 'OCR 2' };
+    const fan: GraphNode = { ...llm, inputNodeIds: [] };
+    let nodes = connectNodes([ocr, second, fan], 'ocr2', 'llm');
+    nodes = connectNodes(nodes, 'ocr', 'llm');
+    assert.deepEqual(nodes.find(node => node.id === 'llm')?.inputNodeIds, ['ocr2', 'ocr']);
+    nodes = removeNodeFromGraph(nodes, 'ocr2');
+    assert.deepEqual(nodes.find(node => node.id === 'llm')?.inputNodeIds, ['ocr']);
+    nodes = disconnectEdge(nodes, 'ocr', 'llm');
+    assert.deepEqual(nodes.find(node => node.id === 'llm')?.inputNodeIds, []);
+  });
+});
+
 describe('graphEdges', () => {
   it('derives one edge per input, in input order', () => {
     const second: GraphNode = { ...ocr, id: 'ocr2', name: 'OCR 2' };
     const fanIn: GraphNode = { ...llm, inputNodeIds: ['ocr2', 'ocr'] };
     assert.deepEqual(graphEdges([ocr, second, fanIn]), [
-      { id: 'ocr2->llm', source: 'ocr2', target: 'llm' },
-      { id: 'ocr->llm', source: 'ocr', target: 'llm' }
+      { id: JSON.stringify(['ocr2', 'llm']), source: 'ocr2', target: 'llm' },
+      { id: JSON.stringify(['ocr', 'llm']), source: 'ocr', target: 'llm' }
     ]);
   });
 
   it('drops an input that names no node', () => {
     const orphan: GraphNode = { ...llm, inputNodeIds: ['ocr', 'missing'] };
-    assert.deepEqual(graphEdges([ocr, orphan]), [{ id: 'ocr->llm', source: 'ocr', target: 'llm' }]);
+    assert.deepEqual(graphEdges([ocr, orphan]), [
+      { id: JSON.stringify(['ocr', 'llm']), source: 'ocr', target: 'llm' }
+    ]);
+  });
+
+  it('gives distinct ids to edges whose endpoint names could join into one id', () => {
+    const nodes: GraphNode[] = [
+      { ...ocr, id: 'a', name: 'A' },
+      { ...ocr, id: 'a--b', name: 'A B' },
+      { ...ocr, id: 'b--c', name: 'B C', inputNodeIds: ['a'] },
+      { ...ocr, id: 'c', name: 'C', inputNodeIds: ['a--b'] }
+    ];
+    const edges = graphEdges(nodes);
+    assert.equal(edges.length, 2);
+    assert.equal(new Set(edges.map(edge => edge.id)).size, 2);
   });
 
   it('returns no edges for an empty graph', () => {

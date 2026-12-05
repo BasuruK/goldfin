@@ -1,5 +1,8 @@
-import { connectorShowsModels, nodeKindForProvider, type WorkflowNodeDraft } from './api.ts';
-import { detectCycle, GRAPH_NAME_MAX_RUNES } from '../graph-model.ts';
+import { detectCycle, GRAPH_NAME_MAX_RUNES, nodeKindForProvider, type GraphNode } from '../graph-model.ts';
+
+function connectorShowsModels(providerType: string): boolean {
+  return providerType === 'openai' || providerType === 'openai_compatible' || providerType === 'azure_foundry';
+}
 
 export type GraphValidation =
   | { kind: 'valid' }
@@ -20,7 +23,7 @@ function validateWorkflowName(name: string): GraphValidation | null {
 
 function validateDocumentNode(
   nodeName: string,
-  node: WorkflowNodeDraft,
+  node: GraphNode,
   provider: string
 ): GraphValidation | null {
   if (node.promptId.trim()) return { kind: 'invalid', message: 'Invalid Workflow.' };
@@ -36,7 +39,7 @@ function validateDocumentNode(
   return null;
 }
 
-function validateLlmNode(nodeName: string, node: WorkflowNodeDraft, nodeIds: Record<string, true>): GraphValidation | null {
+function validateLlmNode(nodeName: string, node: GraphNode, nodeIds: Record<string, true>): GraphValidation | null {
   if (!node.promptId.trim()) return { kind: 'invalid', message: `Choose a Prompt for ${nodeName}.` };
   if (!node.modelId.trim()) return { kind: 'invalid', message: `Choose a model for ${nodeName}.` };
   const inputs = normalizeInputs(node.inputNodeIds);
@@ -47,7 +50,7 @@ function validateLlmNode(nodeName: string, node: WorkflowNodeDraft, nodeIds: Rec
 }
 
 function validateSingleNode(
-  node: WorkflowNodeDraft,
+  node: GraphNode,
   nodeIds: Record<string, true>,
   names: Record<string, true>,
   connectorProvider: (connectorId: string) => string | undefined
@@ -67,7 +70,7 @@ function validateSingleNode(
 
 export function validateWorkflowGraph(
   name: string,
-  nodes: readonly WorkflowNodeDraft[],
+  nodes: readonly GraphNode[],
   connectorProvider: (connectorId: string) => string | undefined
 ): GraphValidation {
   const nameError = validateWorkflowName(name);
@@ -83,7 +86,7 @@ export function validateWorkflowGraph(
   return { kind: 'valid' };
 }
 
-export function sinkNodeIds(nodes: readonly WorkflowNodeDraft[]): Record<string, true> {
+export function sinkNodeIds(nodes: readonly GraphNode[]): Record<string, true> {
   const referenced: Record<string, true> = {};
   for (const node of nodes) {
     for (const id of normalizeInputs(node.inputNodeIds)) referenced[id] = true;
