@@ -19,7 +19,7 @@ const azureFoundryConnectorsVersion = 20261123120000
 
 func migrateTo(t *testing.T, db *sql.DB, version int64) {
 	t.Helper()
-	migrator, err := migrations.NewProvider(db)
+	migrator, err := migrations.NewSchemaProvider(db)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -52,7 +52,7 @@ func TestAzureDocumentIntelligenceConnectorSchemaRoundTripAndRollback(t *testing
 
 	migrateTo(t, db, azureDocumentIntelligenceConnectorsVersion)
 
-	migrator, err := migrations.NewProvider(db)
+	migrator, err := migrations.NewSchemaProvider(db)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -186,7 +186,7 @@ func TestLLMConnectorSchemaRoundTripAndRollback(t *testing.T) {
 	migrateTo(t, db, plainConnectorsVersion)
 	webID, webCipher, webLabel, webSetAt := seedWebRequestConnector(t, db)
 
-	migrator, err := migrations.NewProvider(db)
+	migrator, err := migrations.NewSchemaProvider(db)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -276,7 +276,7 @@ func TestAzureFoundryConnectorSchemaRoundTripAndRollback(t *testing.T) {
 
 	migrateTo(t, db, azureFoundryConnectorsVersion)
 
-	migrator, err := migrations.NewProvider(db)
+	migrator, err := migrations.NewSchemaProvider(db)
 	if err != nil {
 		t.Fatal(err)
 	}
