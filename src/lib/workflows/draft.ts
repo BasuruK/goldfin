@@ -1,9 +1,9 @@
-import type { WorkflowNodeDraft } from './api.ts';
+import type { GraphNode } from '../graph-model.ts';
 
 export interface WorkflowDraft {
   workflowId: string | null;
   name: string;
-  nodes: WorkflowNodeDraft[];
+  nodes: GraphNode[];
 }
 
 export function draftFingerprint(draft: WorkflowDraft): string {
@@ -15,7 +15,8 @@ export function draftFingerprint(draft: WorkflowDraft): string {
       connectorId: node.connectorId,
       modelId: node.modelId.trim(),
       promptId: node.promptId.trim(),
-      inputNodeIds: [...node.inputNodeIds]
+      inputNodeIds: [...node.inputNodeIds],
+      ...(node.position ? { position: { x: node.position.x, y: node.position.y } } : {})
     }))
   });
 }

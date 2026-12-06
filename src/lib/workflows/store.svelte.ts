@@ -1,12 +1,8 @@
 import { listConnectors, type SavedConnector } from '../connectors/api.ts';
-import { enabledModelIds, pickModelId } from '../llm/api.ts';
 import { appendPromptVersion, listPrompts, type SavedPrompt } from '../prompts/api.ts';
 import { ApiError } from '../request-core.ts';
 import {
-  connectorShowsModels,
-  createBlankNode,
   createWorkflow,
-  deleteWorkflow,
   draftFromSaved,
   listWorkflows,
   nodeKindForProvider,
@@ -16,7 +12,7 @@ import {
   type WorkflowNodeDraft,
   type WorkflowProbeResult
 } from './api.ts';
-import { draftFingerprint, isAutoDefaultNodeName, type WorkflowDraft } from './draft.ts';
+import { draftFingerprint, type WorkflowDraft } from './draft.ts';
 import { sinkNodeIds, validateWorkflowGraph } from './graph.ts';
 import {
   loadPricing,
@@ -97,25 +93,6 @@ function providerForConnector(connectorId: string): string | undefined {
   return connectorById(connectorId)?.providerType;
 }
 
-function existingNodeNames(exceptId?: string): string[] {
-  return (workflowStore.draft?.nodes ?? [])
-    .filter(node => node.id !== exceptId)
-    .map(node => node.name.trim())
-    .filter(name => name !== '');
-}
-
-function syncNodeForConnector(node: WorkflowNodeDraft): WorkflowNodeDraft {
-  const connector = connectorById(node.connectorId);
-  if (!connector) return { ...node, modelId: '', promptId: '', inputNodeIds: [] };
-  const kind = nodeKindForProvider(connector.providerType);
-  const showsModels = connectorShowsModels(connector.providerType);
-  const models = enabledModelIds(connector);
-  const modelId = showsModels ? pickModelId(node.modelId, models) : '';
-  if (kind === 'document') return { ...node, modelId, promptId: '', inputNodeIds: [] };
-  if (kind === 'llm') return { ...node, modelId };
-  return { ...node, modelId: '', promptId: '', inputNodeIds: [] };
-}
-
 function cancelProbe(): void {
   probeOperation += 1;
   probeAbort?.abort();
@@ -135,7 +112,7 @@ function savedDraftForId(id: string): WorkflowDraft | null {
   return { workflowId: saved.id, name: saved.name, nodes: draftFromSaved(saved) };
 }
 
-export function isWorkflowDraftDirty(): boolean {
+function isWorkflowDraftDirty(): boolean {
   const draft = workflowStore.draft;
   if (!draft?.workflowId) return false;
   const savedDraft = savedDraftForId(draft.workflowId);
@@ -151,20 +128,35 @@ function defaultSelectedNode(nodes: WorkflowNodeDraft[]): string | null {
   return llm?.id ?? nodes[0]?.id ?? null;
 }
 
-function reconcileSelectionAfterLoad(workflows: SavedWorkflow[]): void {
-  if (!workflowStore.selection) return;
-  const saved = workflows.find(workflow => workflow.id === workflowStore.selection);
-  if (!saved) {
+function workflowUpdatedAtMs(workflow: SavedWorkflow): number {
+  const ms = Date.parse(workflow.updatedAt);
+  return Number.isNaN(ms) ? 0 : ms;
+}
+
+function newestWorkflowId(workflows: readonly SavedWorkflow[]): string | null {
+  if (workflows.length === 0) return null;
+  return workflows.reduce((newest, workflow) =>
+    workflowUpdatedAtMs(workflow) > workflowUpdatedAtMs(newest) ? workflow : newest
+  ).id;
+}
+
+function reconcileSelectionAfterLoad(workflows: SavedWorkflow[], graphIdFromUrl: string | null): void {
+  const known = graphIdFromUrl && workflows.some(workflow => workflow.id === graphIdFromUrl) ? graphIdFromUrl : null;
+  const id = known ?? newestWorkflowId(workflows);
+  if (!id) {
     workflowStore.selection = null;
     workflowStore.draft = null;
     workflowStore.selectedNodeId = null;
     return;
   }
+  const saved = workflows.find(workflow => workflow.id === id);
+  if (!saved) return;
+  workflowStore.selection = id;
   workflowStore.draft = { workflowId: saved.id, name: saved.name, nodes: draftFromSaved(saved) };
   workflowStore.selectedNodeId = defaultSelectedNode(workflowStore.draft.nodes);
 }
 
-export async function loadWorkflowPage(): Promise<void> {
+export async function loadWorkflowPage(graphIdFromUrl: string | null = null): Promise<void> {
   const operation = ++listOperation;
   cancelProbe();
   workflowStore.listState = 'loading';
@@ -185,7 +177,7 @@ export async function loadWorkflowPage(): Promise<void> {
     workflowStore.connectorsState = 'loaded';
     workflowStore.promptsState = 'loaded';
     workflowStore.pricing = loadPricing();
-    reconcileSelectionAfterLoad(workflows);
+    reconcileSelectionAfterLoad(workflows, graphIdFromUrl);
   } catch (error) {
     if (operation !== listOperation) return;
     workflowStore.listState = 'failed';
@@ -203,17 +195,6 @@ export function disposeWorkflowsPage(): void {
   clearProbeState();
 }
 
-export function startNewWorkflow(): void {
-  cancelProbe();
-  workflowStore.selection = null;
-  workflowStore.draft = { workflowId: null, name: 'New workflow', nodes: [] };
-  workflowStore.selectedNodeId = null;
-  workflowStore.promptDrafts = {};
-  workflowStore.saveError = '';
-  workflowStore.saveNotice = '';
-  clearProbeState();
-}
-
 export function selectWorkflow(id: string): void {
   const saved = workflowStore.workflows.find(workflow => workflow.id === id);
   if (!saved) return;
@@ -227,93 +208,7 @@ export function selectWorkflow(id: string): void {
   workflowStore.selectedNodeId = defaultSelectedNode(workflowStore.draft.nodes);
 }
 
-function replaceDraft(draft: WorkflowDraft): void {
-  workflowStore.draft = draft;
-  workflowStore.saveError = '';
-  workflowStore.saveNotice = '';
-}
-
-export function setWorkflowName(name: string): void {
-  const draft = workflowStore.draft;
-  if (!draft) return;
-  replaceDraft({ ...draft, name });
-}
-
-export function addWorkflowNode(): void {
-  const draft = workflowStore.draft;
-  if (!draft) return;
-  const node = createBlankNode(existingNodeNames(), 'Node');
-  replaceDraft({ ...draft, nodes: [...draft.nodes, node] });
-  workflowStore.selectedNodeId = node.id;
-}
-
-export function removeWorkflowNode(nodeId: string): void {
-  const draft = workflowStore.draft;
-  if (!draft) return;
-  const nodes = draft.nodes
-    .filter(node => node.id !== nodeId)
-    .map(node => ({
-      ...node,
-      inputNodeIds: node.inputNodeIds.filter(id => id !== nodeId)
-    }));
-  replaceDraft({ ...draft, nodes });
-  workflowStore.selectedNodeId = defaultSelectedNode(nodes);
-}
-
-export function patchWorkflowNode(nodeId: string, patch: Partial<WorkflowNodeDraft>): void {
-  const draft = workflowStore.draft;
-  if (!draft) return;
-  const nodes = draft.nodes.map(node => {
-    if (node.id !== nodeId) return node;
-    let next = { ...node, ...patch };
-    if ('connectorId' in patch && patch.connectorId !== undefined) {
-      const connector = connectorById(patch.connectorId);
-      const defaultName = connector?.name ?? 'Node';
-      if (node.name.trim() === '' || isAutoDefaultNodeName(node.name)) {
-        next.name = createBlankNode(existingNodeNames(nodeId), defaultName).name;
-      }
-      next = syncNodeForConnector(next);
-    }
-    if ('name' in patch) next = { ...next, name: patch.name ?? next.name };
-    return next;
-  });
-  replaceDraft({ ...draft, nodes });
-}
-
-export function toggleNodeInput(nodeId: string, fromId: string, checked: boolean): void {
-  const draft = workflowStore.draft;
-  if (!draft) return;
-  const nodes = draft.nodes.map(node => {
-    if (node.id !== nodeId) return node;
-    const inputs = checked
-      ? node.inputNodeIds.includes(fromId)
-        ? node.inputNodeIds
-        : [...node.inputNodeIds, fromId]
-      : node.inputNodeIds.filter(id => id !== fromId);
-    return { ...node, inputNodeIds: inputs };
-  });
-  replaceDraft({ ...draft, nodes });
-}
-
-export function moveNodeInput(nodeId: string, fromId: string, direction: 'up' | 'down'): void {
-  const draft = workflowStore.draft;
-  if (!draft) return;
-  const nodes = draft.nodes.map(node => {
-    if (node.id !== nodeId) return node;
-    const index = node.inputNodeIds.indexOf(fromId);
-    if (index < 0) return node;
-    const target = direction === 'up' ? index - 1 : index + 1;
-    if (target < 0 || target >= node.inputNodeIds.length) return node;
-    const inputs = [...node.inputNodeIds];
-    const removed = inputs.splice(index, 1)[0];
-    if (removed === undefined) return node;
-    inputs.splice(target, 0, removed);
-    return { ...node, inputNodeIds: inputs };
-  });
-  replaceDraft({ ...draft, nodes });
-}
-
-export async function saveWorkflowDraft(): Promise<void> {
+async function saveWorkflowDraft(): Promise<void> {
   const draft = workflowStore.draft;
   if (!draft || workflowStore.saving) return;
   const validation = validateWorkflowGraph(draft.name, draft.nodes, providerForConnector);
@@ -340,28 +235,6 @@ export async function saveWorkflowDraft(): Promise<void> {
       error instanceof ApiError ? error.message : 'Could not save the Workflow. Try again.';
   } finally {
     workflowStore.saving = false;
-  }
-}
-
-export async function deleteSelectedWorkflow(): Promise<void> {
-  const id = workflowStore.selection;
-  if (!id || workflowStore.deleteBusy) return;
-  workflowStore.deleteBusy = true;
-  workflowStore.saveError = '';
-  workflowStore.probeError = '';
-  cancelProbe();
-  try {
-    await deleteWorkflow(id);
-    workflowStore.workflows = workflowStore.workflows.filter(workflow => workflow.id !== id);
-    workflowStore.selection = null;
-    workflowStore.draft = null;
-    workflowStore.saveNotice = '';
-    clearProbeState();
-  } catch (error) {
-    workflowStore.saveError =
-      error instanceof ApiError ? error.message : 'Could not delete the Workflow. Try again.';
-  } finally {
-    workflowStore.deleteBusy = false;
   }
 }
 
@@ -465,41 +338,12 @@ export function selectNode(nodeId: string): void {
   workflowStore.selectedNodeId = nodeId;
 }
 
-export function promptDraftText(promptId: string): string {
-  if (!promptId) return '';
-  const draft = workflowStore.promptDrafts[promptId];
-  if (draft !== undefined) return draft;
-  const prompt = workflowStore.prompts.find(p => p.id === promptId);
-  return prompt?.latestVersion?.content ?? '';
-}
-
 export function isPromptDirty(promptId: string): boolean {
   if (!promptId) return false;
   const draft = workflowStore.promptDrafts[promptId];
   if (draft === undefined) return false;
   const prompt = workflowStore.prompts.find(p => p.id === promptId);
   return draft !== (prompt?.latestVersion?.content ?? '');
-}
-
-export function isAnyPromptDirty(): boolean {
-  return Object.keys(workflowStore.promptDrafts).some(id => isPromptDirty(id));
-}
-
-export function setPromptDraft(promptId: string, text: string): void {
-  const prompt = workflowStore.prompts.find(p => p.id === promptId);
-  if (prompt?.latestVersion && text === prompt.latestVersion.content) {
-    const next = { ...workflowStore.promptDrafts };
-    delete next[promptId];
-    workflowStore.promptDrafts = next;
-    return;
-  }
-  workflowStore.promptDrafts = { ...workflowStore.promptDrafts, [promptId]: text };
-}
-
-export function resetPromptDraft(promptId: string): void {
-  const next = { ...workflowStore.promptDrafts };
-  delete next[promptId];
-  workflowStore.promptDrafts = next;
 }
 
 export function setModelPrice(key: string, field: 'input' | 'output', raw: string): void {
@@ -519,20 +363,8 @@ export function probeStale(): boolean {
   return buildProbeFingerprint(draft, promptVersionIdsAtProbe()) !== workflowStore.probeFingerprint;
 }
 
-export function dirtyPromptIds(): string[] {
-  return Object.keys(workflowStore.promptDrafts).filter(id => isPromptDirty(id));
-}
-
 export function workflowSelectItems(): { value: string; label: string }[] {
   return workflowStore.workflows.map(workflow => ({ value: workflow.id, label: workflow.name }));
-}
-
-export function connectorSelectItems(): { value: string; label: string }[] {
-  return workflowStore.connectors.map(connector => ({ value: connector.id, label: connector.name }));
-}
-
-export function promptSelectItems(): { value: string; label: string }[] {
-  return workflowStore.prompts.map(prompt => ({ value: prompt.id, label: prompt.name }));
 }
 
 export function nodeLabel(nodeId: string): string {

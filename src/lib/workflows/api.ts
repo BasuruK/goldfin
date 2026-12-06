@@ -55,6 +55,8 @@ export interface WorkflowProbeResult {
 }
 
 export { badgeForProvider, nodeKindForProvider } from '../graph-model.ts';
+export { draftFingerprint, isAutoDefaultNodeName, type WorkflowDraft } from './draft.ts';
+export { sinkNodeIds, validateWorkflowGraph } from './graph.ts';
 
 export function connectorShowsModels(providerType: string): boolean {
   return providerType === 'openai' || providerType === 'openai_compatible' || providerType === 'azure_foundry';
