@@ -66,6 +66,20 @@ let saveOperation = 0;
 let saveTimer: ReturnType<typeof setTimeout> | undefined;
 let saveQueued = false;
 let saveInFlightPromise: Promise<void> | null = null;
+let draftMutationLockDepth = 0;
+
+function draftMutationsBlocked(): boolean {
+  return draftMutationLockDepth > 0 || graphEditorStore.loadState !== 'loaded';
+}
+
+async function runWithDraftMutationLock(work: () => Promise<void>): Promise<void> {
+  draftMutationLockDepth += 1;
+  try {
+    await work();
+  } finally {
+    draftMutationLockDepth -= 1;
+  }
+}
 
 function connectorById(id: string): SavedConnector | undefined {
   return graphEditorStore.connectors.find(connector => connector.id === id);
@@ -94,9 +108,11 @@ function syncNodeForConnector(node: WorkflowNodeDraft): WorkflowNodeDraft {
   return { ...node, modelId: '', promptId: '', inputNodeIds: [] };
 }
 
-function replaceDraft(draft: WorkflowDraft): void {
+function replaceDraft(draft: WorkflowDraft): boolean {
+  if (draftMutationsBlocked()) return false;
   graphEditorStore.draft = draft;
   scheduleAutosave();
+  return true;
 }
 
 function scheduleAutosave(): void {
@@ -130,17 +146,20 @@ function snapshotDraft(draft: WorkflowDraft): WorkflowDraft {
 }
 
 async function flushPendingAutosave(): Promise<void> {
-  cancelAutosaveTimer();
-  while (saveInFlightPromise) {
-    await saveInFlightPromise;
-  }
-  const draft = graphEditorStore.draft;
-  if (!draft?.workflowId) return;
-  const blockMessage = autosaveBlockMessage(draft);
-  if (blockMessage) return;
-  if (autosaveIsUnchanged(draft)) return;
-  const snapshot = snapshotDraft(draft);
-  await startAutosavePut(snapshot, false);
+  await runWithDraftMutationLock(async () => {
+    cancelAutosaveTimer();
+    saveQueued = false;
+    while (saveInFlightPromise) {
+      await saveInFlightPromise;
+    }
+    const draft = graphEditorStore.draft;
+    if (!draft?.workflowId) return;
+    const blockMessage = autosaveBlockMessage(draft);
+    if (blockMessage) return;
+    if (autosaveIsUnchanged(draft)) return;
+    const snapshot = snapshotDraft(draft);
+    await startAutosavePut(snapshot, false);
+  });
 }
 
 export function disposeGraphEditor(): void {
@@ -156,11 +175,14 @@ export function disposeGraphEditor(): void {
 
 export async function loadGraphEditor(workflowId: string): Promise<void> {
   const operation = ++loadOperation;
-  await flushPendingAutosave();
+  await runWithDraftMutationLock(async () => {
+    await flushPendingAutosave();
+    if (operation !== loadOperation) return;
+    graphEditorStore.loadState = 'loading';
+    graphEditorStore.loadError = '';
+    graphEditorStore.workflowId = workflowId;
+  });
   if (operation !== loadOperation) return;
-  graphEditorStore.loadState = 'loading';
-  graphEditorStore.loadError = '';
-  graphEditorStore.workflowId = workflowId;
   try {
     const [graph, connectors, prompts, graphs] = await Promise.all([
       getWorkflow(workflowId),
@@ -231,7 +253,7 @@ export function removeGraphNodes(nodeIds: readonly string[]): void {
   if (!draft) return;
   let nodes = draft.nodes;
   for (const id of nodeIds) nodes = removeNodeFromGraph(nodes, id);
-  replaceDraft({ ...draft, nodes });
+  if (!replaceDraft({ ...draft, nodes })) return;
   graphEditorStore.selectedNodeId = defaultSelectedNode(nodes);
 }
 
@@ -254,7 +276,7 @@ export function addGraphNodeFromConnector(connectorId: string): void {
   const placed = seedMissingPositions([...draft.nodes, node]);
   const added = placed.find(entry => entry.id === node.id);
   if (!added) return;
-  replaceDraft({ ...draft, nodes: [...draft.nodes, added] });
+  if (!replaceDraft({ ...draft, nodes: [...draft.nodes, added] })) return;
   graphEditorStore.selectedNodeId = added.id;
 }
 
