@@ -65,7 +65,7 @@ let loadOperation = 0;
 let saveOperation = 0;
 let saveTimer: ReturnType<typeof setTimeout> | undefined;
 let saveQueued = false;
-let saveInFlight = false;
+let saveInFlightPromise: Promise<void> | null = null;
 
 function connectorById(id: string): SavedConnector | undefined {
   return graphEditorStore.connectors.find(connector => connector.id === id);
@@ -125,28 +125,39 @@ function cancelAutosave(): void {
   saveQueued = false;
 }
 
+function snapshotDraft(draft: WorkflowDraft): WorkflowDraft {
+  return { workflowId: draft.workflowId, name: draft.name, nodes: draft.nodes };
+}
+
 async function flushPendingAutosave(): Promise<void> {
   cancelAutosaveTimer();
-  for (let attempt = 0; attempt < 25; attempt++) {
-    await flushAutosave();
-    if (!saveInFlight) return;
-    await new Promise<void>(resolve => {
-      setTimeout(resolve, 20);
-    });
+  while (saveInFlightPromise) {
+    await saveInFlightPromise;
   }
+  const draft = graphEditorStore.draft;
+  if (!draft?.workflowId) return;
+  const blockMessage = autosaveBlockMessage(draft);
+  if (blockMessage) return;
+  if (autosaveIsUnchanged(draft)) return;
+  const snapshot = snapshotDraft(draft);
+  await startAutosavePut(snapshot, false);
 }
 
 export function disposeGraphEditor(): void {
-  loadOperation += 1;
-  void flushPendingAutosave();
-  cancelAutosave();
+  const operation = ++loadOperation;
   graphEditorStore.loadState = 'idle';
+  graphEditorStore.workflowId = null;
+  graphEditorStore.saving = false;
   graphEditorStore.addConnectorId = '';
+  void flushPendingAutosave().finally(() => {
+    if (operation === loadOperation) cancelAutosave();
+  });
 }
 
 export async function loadGraphEditor(workflowId: string): Promise<void> {
-  await flushPendingAutosave();
   const operation = ++loadOperation;
+  await flushPendingAutosave();
+  if (operation !== loadOperation) return;
   graphEditorStore.loadState = 'loading';
   graphEditorStore.loadError = '';
   graphEditorStore.workflowId = workflowId;
@@ -241,7 +252,7 @@ export function addGraphNodeFromConnector(connectorId: string): void {
   const base = createBlankNode(existingNodeNames(), connector.name || 'Node');
   const node = syncNodeForConnector({ ...base, connectorId });
   const placed = seedMissingPositions([...draft.nodes, node]);
-  const added = placed[placed.length - 1];
+  const added = placed.find(entry => entry.id === node.id);
   if (!added) return;
   replaceDraft({ ...draft, nodes: [...draft.nodes, added] });
   graphEditorStore.selectedNodeId = added.id;
@@ -301,70 +312,81 @@ function autosaveIsUnchanged(draft: WorkflowDraft): boolean {
   return draftFingerprint(draft) === graphEditorStore.savedFingerprint;
 }
 
-function applySavedWorkflow(saved: SavedWorkflow, submittedFingerprint: string): void {
-  if (graphEditorStore.workflowId !== saved.id || graphEditorStore.draft?.workflowId !== saved.id) return;
+function acknowledgeAutosaveSuccess(
+  saved: SavedWorkflow,
+  submittedFingerprint: string,
+  loadAtSave: number
+): void {
+  const live = graphEditorStore.draft;
+  if (live?.workflowId !== saved.id) return;
   const savedDraft: WorkflowDraft = {
     workflowId: saved.id,
     name: saved.name,
     nodes: seedMissingPositions(draftFromSaved(saved))
   };
-  const savedFingerprint = draftFingerprint(savedDraft);
-  graphEditorStore.savedFingerprint = savedFingerprint;
-  const live = graphEditorStore.draft;
-  if (draftFingerprint(live) === submittedFingerprint) {
-    graphEditorStore.draft = savedDraft;
+  graphEditorStore.savedFingerprint = draftFingerprint(savedDraft);
+  const publishDraft =
+    loadAtSave === loadOperation
+    && graphEditorStore.workflowId === saved.id
+    && draftFingerprint(live) === submittedFingerprint;
+  if (publishDraft) graphEditorStore.draft = savedDraft;
+}
+
+function startAutosavePut(snapshot: WorkflowDraft, chainOnQueue: boolean): Promise<void> {
+  const activeUi = graphEditorStore.workflowId === snapshot.workflowId;
+  if (activeUi) {
+    graphEditorStore.saving = true;
+    graphEditorStore.saveError = '';
   }
+  const flight = writeAutosave(snapshot).finally(() => {
+    graphEditorStore.saving = false;
+    if (saveInFlightPromise === flight) saveInFlightPromise = null;
+    if (!chainOnQueue || !saveQueued) return;
+    saveQueued = false;
+    void flushAutosave();
+  });
+  saveInFlightPromise = flight;
+  return flight;
 }
 
-function endAutosaveFlight(): void {
-  graphEditorStore.saving = false;
-  saveInFlight = false;
-  if (!saveQueued) return;
-  saveQueued = false;
-  void flushAutosave();
-}
-
-async function writeAutosave(workflowId: string, snapshot: WorkflowDraft): Promise<void> {
+async function writeAutosave(snapshot: WorkflowDraft): Promise<void> {
+  const targetId = snapshot.workflowId;
+  if (!targetId) return;
   const operation = ++saveOperation;
   const submittedFingerprint = draftFingerprint(snapshot);
+  const loadAtSave = loadOperation;
   try {
-    const current = graphEditorStore.draft;
-    if (!current || current.workflowId !== snapshot.workflowId) return;
-    const saved = await updateWorkflow(workflowId, current.name, current.nodes);
+    const saved = await updateWorkflow(targetId, snapshot.name, snapshot.nodes);
     if (operation !== saveOperation) return;
-    if (graphEditorStore.workflowId !== workflowId) return;
-    applySavedWorkflow(saved, submittedFingerprint);
+    acknowledgeAutosaveSuccess(saved, submittedFingerprint, loadAtSave);
   } catch (error) {
     if (operation !== saveOperation) return;
-    if (graphEditorStore.workflowId !== workflowId) return;
+    if (loadAtSave !== loadOperation) return;
+    if (graphEditorStore.workflowId !== targetId) return;
     graphEditorStore.saveError =
       error instanceof ApiError ? error.message : 'Could not save the Node Graph. Try again.';
   }
 }
 
 async function flushAutosave(): Promise<void> {
-  if (saveInFlight) {
+  if (saveInFlightPromise) {
     saveQueued = true;
     return;
   }
   const draft = graphEditorStore.draft;
-  const workflowId = graphEditorStore.workflowId;
-  if (!draft || !workflowId) return;
+  if (!draft?.workflowId) return;
 
   const blockMessage = autosaveBlockMessage(draft);
   if (blockMessage) {
-    graphEditorStore.saveError = blockMessage;
+    if (graphEditorStore.workflowId === draft.workflowId) graphEditorStore.saveError = blockMessage;
     return;
   }
 
   if (autosaveIsUnchanged(draft)) {
-    graphEditorStore.saveError = '';
+    if (graphEditorStore.workflowId === draft.workflowId) graphEditorStore.saveError = '';
     return;
   }
 
-  saveInFlight = true;
-  graphEditorStore.saving = true;
-  graphEditorStore.saveError = '';
-  await writeAutosave(workflowId, draft);
-  endAutosaveFlight();
+  const snapshot = snapshotDraft(draft);
+  await startAutosavePut(snapshot, true);
 }

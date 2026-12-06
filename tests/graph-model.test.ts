@@ -132,6 +132,14 @@ describe('seedMissingPositions', () => {
     const keys = seeded.map(node => `${node.position?.x},${node.position?.y}`);
     assert.equal(new Set(keys).size, seeded.length);
   });
+
+  it('places a new node off (0, 0) when its id sorts before an occupant there', () => {
+    const atOrigin: GraphNode = { ...ocr, id: 'm', name: 'M', position: { x: 0, y: 0 } };
+    const added: GraphNode = { ...ocr, id: 'a', name: 'A' };
+    const seeded = seedMissingPositions([added, atOrigin]);
+    assert.deepEqual(seeded.find(node => node.id === 'm')?.position, { x: 0, y: 0 });
+    assert.notDeepEqual(seeded.find(node => node.id === 'a')?.position, { x: 0, y: 0 });
+  });
 });
 
 describe('connectionRefusal', () => {
