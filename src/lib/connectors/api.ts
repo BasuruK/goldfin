@@ -3,11 +3,13 @@
  * only in that request and is never persisted here.
  */
 
+import type { ConnectorWithKind, FoundryConnectorKind } from '../connector-kind.ts';
 import { isJsonRecord, malformed, requestJson, requestNoContent } from '../request-core.ts';
 import {
+  AZURE_FOUNDRY_PROVIDER_TYPE,
   AZURE_OCR_PROVIDER_TYPE,
   DEFAULT_AZURE_OCR_API_VERSION,
-  isLlmProvider,
+  hasSelectableLlmApiMode,
   isModelOwningProvider,
   isSavableProvider
 } from './providers.ts';
@@ -17,8 +19,6 @@ import type { ConnectorRecord } from './storage.ts';
 export {
   AZURE_FOUNDRY_PROVIDER_TYPE,
   AZURE_OCR_PROVIDER_TYPE,
-  isLlmProvider,
-  isOcrConnectorProvider,
   providerByType
 } from './providers.ts';
 
@@ -30,10 +30,9 @@ interface SavedConnectorModel {
   enabled: boolean;
 }
 
-export interface SavedConnector {
+export interface SavedConnector extends ConnectorWithKind {
   id: string;
   name: string;
-  providerType: string;
   baseUrl: string;
   apiVersion?: string;
   llmApiMode?: string;
@@ -43,6 +42,7 @@ export interface SavedConnector {
 }
 
 export interface SaveDraft {
+  kind?: FoundryConnectorKind;
   name: string;
   providerType: string;
   baseUrl: string;
@@ -97,6 +97,11 @@ function parseSavedConnector(body: Record<string, unknown>): SavedConnector {
     baseUrl: requiredString(body, 'baseUrl')
   };
   if (connector.id === '') throw malformed();
+  const kind = body.kind;
+  if (kind !== undefined) {
+    if (kind !== 'ocr' && kind !== 'llm') throw malformed();
+    connector.kind = kind;
+  }
   for (const key of OPTIONAL_STRING_FIELDS) {
     const value = optionalStringField(body, key);
     if (value !== undefined) connector[key] = value;
@@ -115,9 +120,10 @@ function attachConnectorOptions(payload: Record<string, unknown>, draft: SaveDra
   if (draft.providerType === AZURE_OCR_PROVIDER_TYPE && draft.apiVersion?.trim()) {
     payload.apiVersion = draft.apiVersion.trim();
   }
-  if (isLlmProvider(draft.providerType) && draft.llmApiMode) {
+  if (hasSelectableLlmApiMode(draft.providerType) && draft.llmApiMode) {
     payload.llmApiMode = draft.llmApiMode;
   }
+  if (draft.kind) payload.kind = draft.kind;
   if (isModelOwningProvider(draft.providerType) && draft.models?.length) {
     payload.models = draft.models.map(model => ({ id: model.id, enabled: model.enabled }));
   }
@@ -264,11 +270,12 @@ export interface PlanOptions {
 }
 
 function saveRequest(draft: ConnectorRecord): SaveDraft {
-  const llm = isLlmProvider(draft.providerType);
+  const llm = hasSelectableLlmApiMode(draft.providerType);
   const modelOwning = isModelOwningProvider(draft.providerType);
   return {
     name: draft.name,
     providerType: draft.providerType,
+    ...(draft.providerType === AZURE_FOUNDRY_PROVIDER_TYPE ? { kind: draft.kind } : {}),
     baseUrl: draft.baseUrl,
     apiVersion:
       draft.providerType === AZURE_OCR_PROVIDER_TYPE
@@ -286,6 +293,7 @@ function updateRequest(draft: ConnectorRecord): UpdateDraft {
   const request: UpdateDraft = {
     name: base.name,
     providerType: base.providerType,
+    ...(base.kind ? { kind: base.kind } : {}),
     baseUrl: base.baseUrl,
     apiVersion: base.apiVersion,
     llmApiMode: base.llmApiMode,

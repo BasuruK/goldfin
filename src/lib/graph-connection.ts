@@ -1,20 +1,19 @@
+import type { ConnectorWithKind } from './connector-kind.ts';
 import type { GraphNode } from './graph-model.ts';
-import { detectCycle, nodeKindForProvider } from './graph-model.ts';
+import { detectCycle, nodeKindForConnector } from './graph-model.ts';
 
 /** Why a connection cannot be made, or null when it is allowed. */
 export function connectionRefusal(
   nodes: readonly GraphNode[],
   sourceId: string,
   targetId: string,
-  providerType: (connectorId: string) => string | undefined
+  connectorById: (connectorId: string) => ConnectorWithKind | undefined
 ): string | null {
   if (sourceId === targetId) return 'A node cannot connect to itself.';
   const byId = Object.fromEntries(nodes.map(node => [node.id, node]));
   const target = byId[targetId];
   if (!target || !byId[sourceId]) return 'Invalid Workflow.';
-  const provider = providerType(target.connectorId);
-  if (!provider) return 'Invalid Workflow.';
-  const targetRole = nodeKindForProvider(provider);
+  const targetRole = nodeKindForConnector(connectorById(target.connectorId));
   if (targetRole === 'document') return 'OCR nodes cannot take upstream inputs.';
   if (!targetRole) return 'Invalid Workflow.';
   if (target.inputNodeIds.includes(sourceId)) return 'This connection already exists.';

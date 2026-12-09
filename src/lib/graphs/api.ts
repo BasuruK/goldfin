@@ -9,10 +9,11 @@ import {
   deleteWorkflow,
   getWorkflow,
   listWorkflows,
+  renameWorkflow,
   type SavedWorkflow
 } from '../workflows/api.ts';
 
-export { createWorkflow, deleteWorkflow, getWorkflow, listWorkflows, type SavedWorkflow };
+export { createWorkflow, deleteWorkflow, getWorkflow, listWorkflows, renameWorkflow, type SavedWorkflow };
 
 const UPDATED_AT_FORMAT = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 

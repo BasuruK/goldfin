@@ -2,16 +2,14 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   AZURE_OCR_PROVIDER_TYPE,
-  isLlmProvider,
   isModelOwningProvider,
   isSavableProvider,
   providerByType
 } from '../../src/lib/connectors/providers.ts';
 
-test('Azure Foundry is savable and model-owning but not an LLM provider', () => {
+test('Azure Foundry is savable and model-owning', () => {
   assert.equal(isSavableProvider('azure_foundry'), true);
   assert.equal(isModelOwningProvider('azure_foundry'), true);
-  assert.equal(isLlmProvider('azure_foundry'), false);
 });
 
 test('Document Intelligence is savable without owning models', () => {

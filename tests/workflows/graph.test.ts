@@ -23,7 +23,7 @@ const llm: WorkflowNodeDraft = {
 
 describe('validateWorkflowGraph', () => {
   const provider = (id: string) =>
-    id === 'c-ocr' ? 'azure_document_intelligence' : id === 'c-llm' ? 'openai' : undefined;
+    id === 'c-ocr' ? { providerType: 'azure_document_intelligence' } : id === 'c-llm' ? { providerType: 'azure_foundry', kind: 'llm' as const } : undefined;
 
   it('rejects duplicate node names', () => {
     const second = { ...llm, id: 'llm2', name: 'Extract' };

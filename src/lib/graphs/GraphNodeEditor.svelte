@@ -1,7 +1,7 @@
 <script lang="ts">
   import { Button, Icon, Input, Pill, Select } from '$goldfin/lib/index.js';
   import { enabledModelIds } from '../llm/api.ts';
-  import { badgeForProvider, connectorShowsModels, nodeKindForProvider, type WorkflowNodeDraft } from '../workflows/api.ts';
+  import { badgeForConnector, connectorShowsModels, nodeKindForConnector, type WorkflowNodeDraft } from '../workflows/api.ts';
   import {
     connectorSelectItems,
     graphEditorStore,
@@ -13,8 +13,8 @@
   let { node }: { node: WorkflowNodeDraft } = $props();
 
   const connector = $derived(graphEditorStore.connectors.find(entry => entry.id === node.connectorId));
-  const kind = $derived(connector ? nodeKindForProvider(connector.providerType) : null);
-  const badge = $derived(badgeForProvider(connector?.providerType));
+  const kind = $derived(nodeKindForConnector(connector));
+  const badge = $derived(badgeForConnector(connector));
   const showModels = $derived(connector ? connectorShowsModels(connector.providerType) : false);
   const showPrompt = $derived(kind === 'llm');
 

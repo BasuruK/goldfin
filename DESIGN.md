@@ -380,8 +380,6 @@ The main repository specifies SvelteKit with static output. Its future applicati
 4. Update affected compositions and rebuild the consumer/showcase as required.
 5. Product integration owns browser, keyboard, theme and responsive verification before release.
 
-After transfer, treat the main repository's source as the active copy. The Open Design copy is a handoff snapshot; do not maintain both as silently synchronized sources.
-
 ## Verification status and remaining work
 
 Existing generation compiled component candidates and checked selected pure logic before writing source. The showcase generation completed previously. Browser interactions, focus restoration, responsive rendering and visual parity were not independently verified.

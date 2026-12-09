@@ -143,9 +143,9 @@ func (h *workflowHandler) serveWorkflowProbe(w http.ResponseWriter, r *http.Requ
 		}
 		item.Kind = kind
 		switch kind {
-		case "ocr":
+		case workflow.KindOCR:
 			item = h.runOCRNode(r.Context(), document, documentMIME, item, started, connectorID, modelID)
-		case "llm":
+		case workflow.KindLLM:
 			input := joinNodeInputs(node, outputs, names)
 			item = h.runLLMNode(r.Context(), item, started, connectorID, modelID, input, strings.TrimSpace(node.PromptID))
 		default:
@@ -198,19 +198,10 @@ func (h *workflowHandler) loadWorkflow(ctx context.Context, id string) (storedWo
 }
 
 func (h *workflowHandler) nodeKind(ctx context.Context, connectorID string) (string, error) {
-	var providerType string
-	err := h.pool.QueryRow(ctx, `SELECT provider_type FROM connectors WHERE id = $1`, connectorID).Scan(&providerType)
-	if err != nil {
-		return "", err
-	}
-	switch providerType {
-	case "azure_document_intelligence", "azure_foundry":
-		return "ocr", nil
-	case "openai", "openai_compatible":
-		return "llm", nil
-	default:
-		return "", nil
-	}
+	var connector workflow.ConnectorInfo
+	err := h.pool.QueryRow(ctx, `SELECT provider_type, COALESCE(llm_api_mode, '') FROM connectors WHERE id = $1`, connectorID).
+		Scan(&connector.ProviderType, &connector.LLMApiMode)
+	return connector.Kind(), err
 }
 
 func joinNodeInputs(node workflow.Node, outputs map[string]string, names map[string]string) string {

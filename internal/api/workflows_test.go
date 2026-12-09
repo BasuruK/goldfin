@@ -3,6 +3,7 @@ package api_test
 import (
 	"encoding/json"
 	"net/http"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -84,6 +85,36 @@ func TestAPICreatesWorkflow(t *testing.T) {
 	}
 	if got.Nodes[0].InputNodeIDs == nil {
 		t.Fatal("inputNodeIds must not be null in API response")
+	}
+}
+
+func TestAPIRenamesWorkflowWithoutReplacingNodes(t *testing.T) {
+	handler, _, _ := newAPI(t)
+	ocrID, llmID, promptID := seedOCRAndLLM(t, handler)
+	body := strings.Replace(validWorkflowBody(ocrID, llmID, promptID), `"inputNodeIds":[]`, `"inputNodeIds":[],"position":{"x":25,"y":90}`, 1)
+	created := request(t, handler, http.MethodPost, "/api/v1/workflows", body)
+	var before workflowItem
+	if created.Code != http.StatusCreated || json.Unmarshal(created.Body.Bytes(), &before) != nil {
+		t.Fatalf("create: %d %s", created.Code, created.Body.String())
+	}
+	path := "/api/v1/workflows/" + before.ID
+	renamed := request(t, handler, http.MethodPatch, path, `{"name":"  Paid invoices  "}`)
+	var after workflowItem
+	if renamed.Code != http.StatusOK || json.Unmarshal(renamed.Body.Bytes(), &after) != nil {
+		t.Fatalf("rename: %d %s", renamed.Code, renamed.Body.String())
+	}
+	if after.ID != before.ID || after.Name != "Paid invoices" || !reflect.DeepEqual(after.Nodes, before.Nodes) {
+		t.Fatalf("rename changed more than the name: before=%+v after=%+v", before, after)
+	}
+
+	invalid := request(t, handler, http.MethodPatch, path, `{"name":"Discard","nodes":[]}`)
+	if invalid.Code != http.StatusBadRequest {
+		t.Fatalf("rename with nodes: %d %s", invalid.Code, invalid.Body.String())
+	}
+	saved := request(t, handler, http.MethodGet, path, "")
+	var reloaded workflowItem
+	if saved.Code != http.StatusOK || json.Unmarshal(saved.Body.Bytes(), &reloaded) != nil || !reflect.DeepEqual(after, reloaded) {
+		t.Fatalf("reload: %d %s", saved.Code, saved.Body.String())
 	}
 }
 

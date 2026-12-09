@@ -2,12 +2,12 @@ import assert from 'node:assert/strict';
 import { afterEach, describe, it, mock } from 'node:test';
 import { ApiError } from '../../src/lib/request-core.ts';
 import {
-  badgeForProvider,
+  badgeForConnector,
   createWorkflow,
   deleteWorkflow,
   draftFromSaved,
   listWorkflows,
-  nodeKindForProvider,
+  nodeKindForConnector,
   runWorkflowProbe,
   type WorkflowNodeDraft
 } from '../../src/lib/workflows/api.ts';
@@ -37,20 +37,20 @@ function replyWith(status: number, body: unknown) {
 
 afterEach(() => mock.restoreAll());
 
-describe('badgeForProvider', () => {
+describe('badgeForConnector', () => {
   it('maps connector provider types to badges', () => {
-    assert.equal(badgeForProvider('openai'), 'LLM');
-    assert.equal(badgeForProvider('azure_document_intelligence'), 'OCR');
-    assert.equal(badgeForProvider('web_request'), 'REST');
-    assert.equal(badgeForProvider(undefined), 'Unset');
+    assert.equal(badgeForConnector({ providerType: 'openai' }), 'LLM');
+    assert.equal(badgeForConnector({ providerType: 'azure_document_intelligence' }), 'OCR');
+    assert.equal(badgeForConnector({ providerType: 'web_request' }), 'REST');
+    assert.equal(badgeForConnector(undefined), 'Unset');
   });
 });
 
-describe('nodeKindForProvider', () => {
+describe('nodeKindForConnector', () => {
   it('maps OCR and LLM provider kinds', () => {
-    assert.equal(nodeKindForProvider('azure_document_intelligence'), 'document');
-    assert.equal(nodeKindForProvider('openai'), 'llm');
-    assert.equal(nodeKindForProvider('unknown'), null);
+    assert.equal(nodeKindForConnector({ providerType: 'azure_document_intelligence' }), 'document');
+    assert.equal(nodeKindForConnector({ providerType: 'openai' }), 'llm');
+    assert.equal(nodeKindForConnector({ providerType: 'unknown' }), null);
   });
 });
 

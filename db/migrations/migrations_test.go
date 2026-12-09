@@ -356,3 +356,40 @@ func TestAzureFoundryConnectorSchemaRoundTripAndRollback(t *testing.T) {
 		t.Fatal("expected azure_foundry insert to fail after rollback until migration is reapplied")
 	}
 }
+
+func TestFoundryLLMMigrationRefusesRollbackWhileLLMConnectorsExist(t *testing.T) {
+	_, db := testdb.New(t)
+	ctx := t.Context()
+	migrateTo(t, db, 20261126120000)
+	if _, err := db.ExecContext(ctx, `
+		INSERT INTO connectors (name, provider_type, base_url, credential_label, credential_ciphertext, credential_set_at)
+		VALUES ('Foundry OCR', 'azure_foundry', 'https://foundry.example.test', 'Fixture', $1, now())`, []byte{1}); err != nil {
+		t.Fatal(err)
+	}
+
+	migrator, err := migrations.NewSchemaProvider(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := migrator.Up(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, `
+		INSERT INTO connectors (name, provider_type, base_url, llm_api_mode, credential_label, credential_ciphertext, credential_set_at)
+		VALUES ('Foundry LLM', 'azure_foundry', 'https://foundry.example.test/openai/v1', 'chat_completions', 'Fixture', $1, now())`, []byte{2}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := migrator.Down(ctx); err == nil {
+		t.Fatal("rollback accepted with a Foundry LLM Connector")
+	}
+	if _, err := db.ExecContext(ctx, `DELETE FROM connectors WHERE name = 'Foundry LLM'`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := migrator.Down(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var mode sql.NullString
+	if err := db.QueryRowContext(ctx, `SELECT llm_api_mode FROM connectors WHERE name = 'Foundry OCR'`).Scan(&mode); err != nil || mode.Valid {
+		t.Fatalf("existing Foundry OCR: mode %v, error %v", mode, err)
+	}
+}

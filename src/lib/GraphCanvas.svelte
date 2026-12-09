@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { ConnectorWithKind } from './connector-kind.ts';
   import {
     MarkerType,
     Position,
@@ -12,7 +13,7 @@
   import {
     GRAPH_NODE_HEIGHT,
     GRAPH_NODE_WIDTH,
-    badgeForProvider,
+    badgeForConnector,
     graphEdges,
     seedMissingPositions,
     type GraphNode,
@@ -23,7 +24,7 @@
 
   let {
     nodes,
-    providerType,
+    connectorById,
     selectedId = null,
     outcomes = {},
     sinkIds = {},
@@ -38,7 +39,7 @@
     connectionHint = $bindable('')
   }: {
     nodes: GraphNode[];
-    providerType: (connectorId: string) => string | undefined;
+    connectorById: (connectorId: string) => ConnectorWithKind | undefined;
     selectedId?: string | null;
     outcomes?: Record<string, GraphNodeOutcome>;
     sinkIds?: Record<string, true>;
@@ -62,9 +63,9 @@
   type CanvasNode = Node<GraphNodeCardData, 'graph'>;
 
   function badgeFor(connectorId: string): string {
-    const provider = providerType(connectorId);
-    if (!provider) return 'No Connector';
-    return badgeForProvider(provider);
+    const connector = connectorById(connectorId);
+    if (!connector) return 'No Connector';
+    return badgeForConnector(connector);
   }
 
   function nodeLabel(node: GraphNode): string {

@@ -31,6 +31,6 @@ Read the matching doc before editing that area:
 - **Domain** (`GLOSSARY.md`, `docs/agents/domain.md`): naming, adding, or changing a domain concept or schema.
 - **Workflow execution** (ADR 0014, 0003, 0009, the prototype above): Workflow graphs, Probes, LLM calls, Prompt versions, fused gateways.
 - **Connectors** (ADR 0005 and 0013 banners, ADR 0011): Credentials, Connector saves, model catalogs. ADR 0013 lists each deferred mechanism with the trigger that brings it back.
-- **UI** (`DESIGN.md`, `PRODUCT.md`): Svelte components, CSS, `Goldfin_Components/`, `src/routes/`. Build from `DESIGN.md` and the OpenDesign handoff; ask for the design artefact when it is absent. For live layout iteration run `make run` (or `portless run`) and `/impeccable live`, then remove the `src/routes/+layout.svelte` markers with `impeccable live-inject --remove`.
+- **UI** (`DESIGN.md`, `PRODUCT.md`): Svelte components, CSS, `Goldfin_Components/`, `src/routes/`. Follow `DESIGN.md` and reuse existing components and layouts. For live layout iteration run `make run` (or `portless run`) and `/impeccable live`, then remove the `src/routes/+layout.svelte` markers with `impeccable live-inject --remove`.
 - **Issues** (`docs/agents/issue-tracker.md`, `docs/agents/triage-labels.md`): GitHub issues and PRs via `gh`.
 - **Scoring & Runs** (ADR 0002, 0004, 0006, 0007, 0008): v2 and later. v1 builds none of it.

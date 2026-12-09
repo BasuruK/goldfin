@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/BasuruK/goldfin/internal/workflow"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -31,6 +32,7 @@ type storedConnector struct {
 type connectorEditContext struct {
 	hasStoredCredential bool
 	existingProvider    string
+	existingKind        string
 	existingLabel       string
 }
 
@@ -60,6 +62,7 @@ func connectorResponseFromUpdate(id string, in connectorRequest, labelText strin
 		ID:              id,
 		Name:            in.Name,
 		ProviderType:    in.ProviderType,
+		Kind:            in.Kind,
 		BaseURL:         in.BaseURL,
 		APIVersion:      in.APIVersion,
 		LLMApiMode:      in.LLMApiMode,
@@ -136,6 +139,7 @@ func (s *server) updateConnector(w http.ResponseWriter, r *http.Request) {
 	edit := &connectorEditContext{
 		hasStoredCredential: len(existing.CredentialCiphertext) > 0,
 		existingProvider:    existing.ProviderType,
+		existingKind:        (workflow.ConnectorInfo{ProviderType: existing.ProviderType, LLMApiMode: existing.LLMApiMode}).Kind(),
 		existingLabel:       existing.CredentialLabel,
 	}
 	in, err := decodeConnectorBody(body, edit)
@@ -143,7 +147,19 @@ func (s *server) updateConnector(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"message": "Invalid Connector."})
 		return
 	}
-	in.ProviderType = existing.ProviderType
+	if in.ProviderType == "azure_foundry" && in.Kind != edit.existingKind {
+		names, err := connectorWorkflowNames(ctx, tx, id)
+		if err != nil {
+			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"message": "Could not update the Connector."})
+			return
+		}
+		if len(names) > 0 {
+			writeJSON(w, http.StatusConflict, map[string]string{
+				"message": fmt.Sprintf("Cannot change Connector kind because it is used by Workflow: %s", strings.Join(names, ", ")),
+			})
+			return
+		}
+	}
 
 	ciphertext := existing.CredentialCiphertext
 	setAt := existing.CredentialSetAt
@@ -231,29 +247,8 @@ func (s *server) deleteConnector(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"message": "Could not delete the Connector."})
 		return
 	}
-	rows, err := tx.Query(ctx, `
-		SELECT name FROM workflows
-		WHERE jsonb_typeof(nodes_json) = 'array'
-		AND EXISTS (
-			SELECT 1 FROM jsonb_array_elements(nodes_json) AS n(node)
-			WHERE n.node->>'connectorId' = $1
-		)
-		ORDER BY name`, id)
+	names, err := connectorWorkflowNames(ctx, tx, id)
 	if err != nil {
-		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"message": "Could not delete the Connector."})
-		return
-	}
-	defer rows.Close()
-	var names []string
-	for rows.Next() {
-		var name string
-		if err := rows.Scan(&name); err != nil {
-			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"message": "Could not delete the Connector."})
-			return
-		}
-		names = append(names, name)
-	}
-	if err := rows.Err(); err != nil {
 		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"message": "Could not delete the Connector."})
 		return
 	}
@@ -277,6 +272,33 @@ func (s *server) deleteConnector(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func connectorWorkflowNames(ctx context.Context, tx pgx.Tx, id string) ([]string, error) {
+	rows, err := tx.Query(ctx, `
+		SELECT name FROM workflows
+		WHERE jsonb_typeof(nodes_json) = 'array'
+		AND EXISTS (
+			SELECT 1 FROM jsonb_array_elements(nodes_json) AS n(node)
+			WHERE n.node->>'connectorId' = $1
+		)
+		ORDER BY name`, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var names []string
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return nil, err
+		}
+		names = append(names, name)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return names, nil
 }
 
 const connectorBodyLimit = 64 << 10

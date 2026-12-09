@@ -52,16 +52,18 @@ async function fulfillItemRoute(
     await route.fulfill({ status: 204, body: '' });
     return;
   }
-  if (method === 'PUT') {
+  if (method === 'PUT' || method === 'PATCH') {
     const graph = graphs.find(item => item.id === id);
     const body = route.request().postDataJSON() as Record<string, unknown>;
-    puts.push({ id, body });
     if (!graph) {
       await route.fulfill({ status: 404, json: { message: 'Workflow not found.' } });
       return;
     }
     graph.name = typeof body.name === 'string' ? body.name : graph.name;
-    graph.nodes = Array.isArray(body.nodes) ? (body.nodes as GraphNode[]) : graph.nodes;
+    if (method === 'PUT') {
+      puts.push({ id, body });
+      if (Array.isArray(body.nodes)) graph.nodes = body.nodes as GraphNode[];
+    }
     graph.updatedAt = '2026-06-02T00:00:00Z';
     await route.fulfill({ json: graph });
     return;
@@ -149,13 +151,43 @@ async function mockGraphApi(page: Page, graphs: Graph[]): Promise<{
   return { posts, deletes, puts };
 }
 
-test('lists saved Node Graphs with their node count', async ({ page }) => {
+test('shows saved Node Graphs with their node names and count', async ({ page }) => {
   await mockGraphApi(page, seedGraphs());
   await page.goto('/graphs/');
   await expect(page.getByRole('heading', { name: 'Node Graphs', level: 1 })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Invoices', exact: true })).toBeVisible();
+  const preview = page.getByRole('list', { name: 'Node preview' });
+  await expect(preview.getByText('OCR', { exact: true })).toBeVisible();
+  await expect(preview.getByText('Extract', { exact: true })).toBeVisible();
   await expect(page.getByText('2 nodes')).toBeVisible();
   await expect(page.getByText(/2026/)).toBeVisible();
+});
+
+test('double-click renames a folder in place and Escape cancels an unsaved name', async ({ page }) => {
+  await mockGraphApi(page, seedGraphs());
+  await page.goto('/graphs/');
+  await page.getByRole('button', { name: 'Rename Invoices', exact: true }).dblclick();
+  const input = graphNameInput(page);
+  await expect(input).toBeFocused();
+  await expect(input).toHaveValue('Invoices');
+  await input.fill('Discarded name');
+  await input.press('Escape');
+  await expect(input).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Rename Invoices', exact: true })).toBeFocused();
+
+  await page.getByRole('button', { name: 'Rename Invoices', exact: true }).dblclick();
+  await input.fill('Paid invoices');
+  const patch = page.waitForRequest(request =>
+    request.method() === 'PATCH' && new URL(request.url()).pathname === '/api/v1/workflows/g1'
+  );
+  await input.press('Enter');
+  assert.deepEqual((await patch).postDataJSON(), { name: 'Paid invoices' });
+  await expect(page.getByRole('link', { name: 'Paid invoices', exact: true })).toBeVisible();
+  await expect(page.getByRole('list', { name: 'Node preview' }).getByText('Extract', { exact: true })).toBeVisible();
+  await expect(page).toHaveURL(/\/graphs\/$/);
+  await page.reload();
+  await page.getByRole('link', { name: 'Paid invoices', exact: true }).click();
+  await expect(page).toHaveURL(/\/graphs\/editor\/\?id=g1$/);
 });
 
 test('shows an empty state when no Node Graph exists', async ({ page }) => {

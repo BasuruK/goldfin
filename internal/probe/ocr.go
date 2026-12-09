@@ -15,6 +15,7 @@ import (
 	"github.com/BasuruK/goldfin/internal/azureocr"
 	"github.com/BasuruK/goldfin/internal/foundryocr"
 	"github.com/BasuruK/goldfin/internal/secretbox"
+	"github.com/BasuruK/goldfin/internal/workflow"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -212,19 +213,20 @@ func documentMatchesMIME(mimeType string, document []byte) bool {
 
 func (h *ocrHandler) resolve(ctx context.Context, connectorID, modelID string) (ocrResolved, error) {
 	modelID = strings.TrimSpace(modelID)
-	var providerType, baseURL, apiVersion string
+	var connector workflow.ConnectorInfo
+	var baseURL, apiVersion string
 	var ciphertext []byte
 	err := h.pool.QueryRow(ctx, `
-		SELECT provider_type, base_url, COALESCE(api_version, ''), credential_ciphertext
+		SELECT provider_type, base_url, COALESCE(api_version, ''), COALESCE(llm_api_mode, ''), credential_ciphertext
 		FROM connectors WHERE id = $1`, connectorID,
-	).Scan(&providerType, &baseURL, &apiVersion, &ciphertext)
+	).Scan(&connector.ProviderType, &baseURL, &apiVersion, &connector.LLMApiMode, &ciphertext)
 	if err != nil {
 		return ocrResolved{}, err
 	}
-	if len(ciphertext) == 0 {
+	if connector.Kind() != workflow.KindOCR || len(ciphertext) == 0 {
 		return ocrResolved{}, errWrongConnector
 	}
-	switch providerType {
+	switch connector.ProviderType {
 	case "azure_document_intelligence":
 		if modelID != "" || apiVersion == "" {
 			return ocrResolved{}, errWrongConnector
@@ -247,22 +249,20 @@ func (h *ocrHandler) resolve(ctx context.Context, connectorID, modelID string) (
 		if !enabled {
 			return ocrResolved{}, errDisabledModel
 		}
-	default:
-		return ocrResolved{}, errWrongConnector
 	}
 	plain, err := h.box.Decrypt(ciphertext)
 	if err != nil {
 		return ocrResolved{}, err
 	}
 	credential := string(plain)
-	if providerType == "azure_document_intelligence" {
+	if connector.ProviderType == "azure_document_intelligence" {
 		return ocrResolved{
-			provider: providerType,
+			provider: connector.ProviderType,
 			azure:    azureocr.Config{BaseURL: baseURL, APIVersion: apiVersion, Credential: credential},
 		}, nil
 	}
 	return ocrResolved{
-		provider: providerType,
+		provider: connector.ProviderType,
 		foundry:  foundryocr.Config{BaseURL: baseURL, Model: modelID, Credential: credential},
 	}, nil
 }

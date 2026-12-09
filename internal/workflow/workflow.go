@@ -80,6 +80,29 @@ const maxNameRunes = 80
 // ConnectorInfo is the provider kind a persisted Connector needs for node rules.
 type ConnectorInfo struct {
 	ProviderType string
+	LLMApiMode   string
+}
+
+const (
+	KindOCR = "ocr"
+	KindLLM = "llm"
+)
+
+// Kind identifies the Stage a provider-backed Connector can run.
+func (c ConnectorInfo) Kind() string {
+	switch c.ProviderType {
+	case "azure_foundry":
+		if c.LLMApiMode != "" {
+			return KindLLM
+		}
+		return KindOCR
+	case "azure_document_intelligence":
+		return KindOCR
+	case "openai", "openai_compatible":
+		return KindLLM
+	default:
+		return ""
+	}
 }
 
 // Catalog answers existence and provider-type questions for referenced ids.
@@ -161,12 +184,15 @@ func wireDAG(normalized []Node, byID map[string]int) ([]int, [][]int, error) {
 	return inDegree, edges, nil
 }
 
+// NormalizeName applies the same name rules to a Workflow save and a rename.
+func NormalizeName(name string) (string, error) {
+	name = strings.TrimSpace(name)
+	return name, rejectText(name, maxNameRunes)
+}
+
 func validate(g Graph, catalog Catalog) (Graph, []string, error) {
-	if strings.ContainsRune(g.Name, 0) {
-		return Graph{}, nil, ErrInvalid
-	}
-	name := strings.TrimSpace(g.Name)
-	if err := rejectText(name, maxNameRunes); err != nil {
+	name, err := NormalizeName(g.Name)
+	if err != nil {
 		return Graph{}, nil, err
 	}
 	byID := make(map[string]int, len(g.Nodes))
@@ -200,7 +226,7 @@ func validate(g Graph, catalog Catalog) (Graph, []string, error) {
 		if err != nil {
 			return Graph{}, nil, err
 		}
-		role := connectorRole(info.ProviderType)
+		role := connectorRole(info)
 		if role == roleUnknown {
 			return Graph{}, nil, ErrInvalid
 		}
@@ -265,11 +291,14 @@ const (
 	roleLLM
 )
 
-func connectorRole(providerType string) nodeRole {
-	switch providerType {
-	case "azure_document_intelligence", "azure_foundry", "web_request":
+func connectorRole(connector ConnectorInfo) nodeRole {
+	if connector.ProviderType == "web_request" {
 		return roleDocument
-	case "openai", "openai_compatible":
+	}
+	switch connector.Kind() {
+	case KindOCR:
+		return roleDocument
+	case KindLLM:
 		return roleLLM
 	default:
 		return roleUnknown

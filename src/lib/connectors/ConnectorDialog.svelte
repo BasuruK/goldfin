@@ -8,6 +8,7 @@
     Input,
     Select
   } from '$goldfin/lib/index.js';
+  import type { FoundryConnectorKind } from '../connector-kind.ts';
   import ModelPanel from './ModelPanel.svelte';
   import {
     closeDialog,
@@ -17,12 +18,13 @@
     setDraftProviderType
   } from './store.svelte.js';
   import {
+    AZURE_FOUNDRY_PROVIDER_TYPE,
     AZURE_OCR_PROVIDER_TYPE,
     DEFAULT_AZURE_OCR_API_VERSION,
     DEFAULT_PROVIDER_TYPE,
     PROVIDER_SELECT_ITEMS,
     defaultLlmApiMode,
-    isLlmProvider,
+    hasSelectableLlmApiMode,
     isModelOwningProvider,
     isSavableProvider,
     providerByType,
@@ -73,8 +75,13 @@
   const savableProvider = $derived(record ? isSavableProvider(record.providerType) : false);
   const saveUnavailable = $derived(record !== null && !savableProvider);
   const isAzureOcr = $derived(record?.providerType === AZURE_OCR_PROVIDER_TYPE);
+  const isFoundry = $derived(record?.providerType === AZURE_FOUNDRY_PROVIDER_TYPE);
+  const foundryKinds: { value: FoundryConnectorKind; label: string }[] = [
+    { value: 'ocr', label: 'OCR' },
+    { value: 'llm', label: 'LLM' }
+  ];
   const showModels = $derived(record ? isModelOwningProvider(record.providerType) : false);
-  const showLlmApiMode = $derived(record ? isLlmProvider(record.providerType) : false);
+  const showLlmApiMode = $derived(record ? hasSelectableLlmApiMode(record.providerType) : false);
   const llmApiModeItems = [
     { value: 'responses' as LlmApiMode, label: 'Responses API' },
     { value: 'chat_completions' as LlmApiMode, label: 'Chat completions' }
@@ -107,11 +114,19 @@
             {#if editing}
               Edit a saved Connector. Save changes keeps your updates; Cancel closes without saving.
             {:else}
-              Configure an LLM or HTTP Connector. Choose Save to store the Connector; Cancel discards the draft.
+              Configure a Connector. Choose Save to store the Connector; Cancel discards the draft.
             {/if}
           </p>
           <div class="connector-form">
             <Select label="Provider" items={PROVIDER_SELECT_ITEMS} bind:value={providerType} disabled={fieldsDisabled || editing} />
+            {#if isFoundry}
+              <Select
+                label="Connector kind"
+                items={foundryKinds}
+                bind:value={() => record.kind, (kind: FoundryConnectorKind) => patchDraft({ kind })}
+                disabled={fieldsDisabled}
+              />
+            {/if}
             <Input
               label="Name"
               value={record.name}
@@ -130,6 +145,7 @@
               spellcheck="false"
               disabled={fieldsDisabled}
               error={fieldError('baseUrl')}
+              description={isFoundry && record.kind === 'llm' ? 'Use the Foundry base URL ending in /openai/v1.' : undefined}
             />
             {#if isAzureOcr}
               <Input

@@ -50,8 +50,8 @@
   const graphItems = $derived(graphSelectItems());
   const saveHeader = $derived(graphEditorSaveHeader());
 
-  function providerType(connectorId: string): string | undefined {
-    return graphEditorStore.connectors.find(connector => connector.id === connectorId)?.providerType;
+  function connectorById(connectorId: string) {
+    return graphEditorStore.connectors.find(connector => connector.id === connectorId);
   }
 
   function chooseGraph(workflowId: string): void {
@@ -115,7 +115,7 @@
       <section class="graph-editor-canvas" aria-label="Node Graph canvas">
         <GraphCanvas
           nodes={graphEditorStore.draft.nodes}
-          {providerType}
+          {connectorById}
           selectedId={graphEditorStore.selectedNodeId}
           sinkIds={graphEditorSinkIds()}
           onselect={selectGraphNode}

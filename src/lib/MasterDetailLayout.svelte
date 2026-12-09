@@ -1,7 +1,6 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
-  import { Button } from '$goldfin/lib/index.js';
-  import RailToggleIcon from '#lib/RailToggleIcon.svelte';
+  import PanelKnob from './PanelKnob.svelte';
 
   interface Props {
     sidebarLabel: string;
@@ -27,15 +26,12 @@
     {@render main()}
   </div>
 
-  <Button
-    class="master-detail-toggle icon"
-    aria-expanded={!collapsed}
-    aria-controls="master-detail-sidebar-body"
-    aria-label={toggleLabel}
-    onclick={() => {
-      collapsed = !collapsed;
-    }}
-  >
-    <RailToggleIcon mirrored={collapsed} />
-  </Button>
+  <PanelKnob
+    class="master-detail-toggle"
+    side="start"
+    expanded={!collapsed}
+    controls="master-detail-sidebar-body"
+    label={toggleLabel}
+    onclick={() => { collapsed = !collapsed; }}
+  />
 </div>

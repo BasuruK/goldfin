@@ -54,7 +54,7 @@ export interface WorkflowProbeResult {
   nodes: WorkflowProbeNode[];
 }
 
-export { badgeForProvider, nodeKindForProvider } from '../graph-model.ts';
+export { badgeForConnector, nodeKindForConnector } from '../graph-model.ts';
 export { draftFingerprint, isAutoDefaultNodeName, type WorkflowDraft } from './draft.ts';
 export { sinkNodeIds, validateWorkflowGraph } from './graph.ts';
 
@@ -223,6 +223,15 @@ export async function updateWorkflow(
     method: 'PUT',
     headers: { 'Content-Type': 'application/json; charset=utf-8' },
     body: workflowBody(name, nodes)
+  });
+  return parseWorkflow(record);
+}
+
+export async function renameWorkflow(id: string, name: string): Promise<SavedWorkflow> {
+  const record = await requestJson(`${WORKFLOWS_PATH}/${encodeURIComponent(id)}`, REJECTED, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json; charset=utf-8' },
+    body: JSON.stringify({ name })
   });
   return parseWorkflow(record);
 }
