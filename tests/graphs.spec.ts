@@ -164,7 +164,7 @@ test('shows saved Node Graphs with their node names, connections, and count', as
   await expect(page.getByText(/2026/)).toBeVisible();
 });
 
-test('groups the nodes past the second into a stack on a folder with more than three', async ({ page }) => {
+test('folds the nodes past the third into a stack on a folder with more than three', async ({ page }) => {
   const graphs = seedGraphs();
   graphs[0]?.nodes.push(
     { id: 'n3', name: 'Review', connectorId: 'llm', inputNodeIds: [] },
@@ -175,8 +175,9 @@ test('groups the nodes past the second into a stack on a folder with more than t
   const preview = page.getByRole('list', { name: 'Node preview' });
   await expect(preview.getByText('OCR', { exact: true })).toBeVisible();
   await expect(preview.getByText('Extract', { exact: true })).toBeVisible();
-  await expect(preview.getByText('+2 more', { exact: true })).toBeVisible();
-  await expect(preview.getByText('Review', { exact: true })).toHaveCount(0);
+  await expect(preview.getByText('Review', { exact: true })).toBeVisible();
+  await expect(preview.getByText('+1 more', { exact: true })).toBeVisible();
+  await expect(preview.getByText('Export', { exact: true })).toHaveCount(0);
   await expect(page.getByText('4 nodes')).toBeVisible();
 });
 
