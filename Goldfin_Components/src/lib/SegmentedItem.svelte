@@ -24,6 +24,8 @@
   :global(.seg-btn) {
     position: relative;
     z-index: 1;
+    /* Overflow the track rather than shrink under a nowrap label. */
+    flex-shrink: 0;
     height: 24px;
     padding: 0 10px;
     box-sizing: border-box;

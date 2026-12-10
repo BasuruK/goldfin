@@ -14,6 +14,6 @@
   :global(.gf-menu-label) {
     padding: 6px 10px 4px;
     color: var(--ufg3);
-    font: 600 11.5px 'Urbanist', sans-serif;
+    font: 600 11.5px var(--font-ui);
   }
 </style>
