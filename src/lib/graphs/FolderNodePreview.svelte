@@ -8,7 +8,7 @@
   type Place = { x: number; y: number; angle: number };
 
   const previewHeight = 158;
-  const nodeHeight = 62;
+  const nodeHeight = 93;
   const moreHeight = 28;
   // Each resting sheet sits a little off the one above it, like a stack of paper.
   const restOffsets: Place[] = [
@@ -40,17 +40,18 @@
     const half = nodeWidth / 2;
     if (visible.length === 3) {
       return [
-        { x: half, y: 16, angle: -9 },
-        { x: width / 2, y: 10, angle: -2 },
-        { x: width - half, y: 16, angle: 8 }
+        { x: half, y: 32, angle: -9 },
+        { x: width / 2, y: 26, angle: -2 },
+        { x: width - half, y: 32, angle: 8 }
       ];
     }
-    if (visible.length === 2) return [{ x: half, y: 16, angle: -8 }, { x: width - half, y: 12, angle: 7 }];
-    return [{ x: width / 2, y: 12, angle: -4 }];
+    if (visible.length === 2) return [{ x: half, y: 32, angle: -8 }, { x: width - half, y: 28, angle: 7 }];
+    return [{ x: width / 2, y: 28, angle: -4 }];
   });
 
   const mix = (from: number, to: number) => from + (to - from) * t;
-  const scale = $derived(mix(restScale, 1));
+  // Spread nodes keep their full height but narrow to fit side by side.
+  const zoom = $derived(mix(restScale, 1));
   const restPlace = (index: number): Place => {
     const offset = restOffsets[index] ?? { x: 0, y: 0, angle: 0 };
     return { x: width / 2 + offset.x, y: restCenterY + offset.y, angle: offset.angle };
@@ -69,7 +70,8 @@
   const morePlace = $derived.by(() => {
     const last = openPlaces[2];
     const spread = last
-      ? { x: width - moreWidth / 2, y: last.y + nodeHeight / 2 + 14 + moreHeight / 2, angle: 4 }
+      // Over the last node's lower corner so it stays above the folder front.
+      ? { x: width - moreWidth / 2 + 8, y: last.y + nodeHeight / 2, angle: 4 }
       : restPlace(3);
     return place(restPlace(3), spread);
   });
@@ -92,13 +94,13 @@
       if (!source || !target || source === target) return [];
 
       const direction = Math.sign(target.x - source.x) || 1;
-      const start = rim(source, nodeWidth * scale, nodeHeight * scale, direction);
-      const end = rim(target, nodeWidth * scale, nodeHeight * scale, -direction);
+      const start = rim(source, nodeWidth * zoom, nodeHeight, direction);
+      const end = rim(target, nodeWidth * zoom, nodeHeight, -direction);
       let path: string;
       if (Math.abs(target.index - source.index) > 1) {
-        // Dip under the middle node instead of crossing it.
-        const low = Math.max(...positions.map(position => position.y)) + nodeHeight / 2 + 24;
-        path = `M ${start.x} ${start.y} C ${start.x + direction * 24} ${low}, ${end.x - direction * 24} ${low}, ${end.x} ${end.y}`;
+        // Arc over the middle node instead of crossing it.
+        const high = Math.min(...positions.map(position => position.y)) - nodeHeight / 2 - 50;
+        path = `M ${start.x} ${start.y} C ${start.x + direction * 24} ${high}, ${end.x - direction * 24} ${high}, ${end.x} ${end.y}`;
       } else {
         const bend = (end.x - start.x) / 2;
         path = `M ${start.x} ${start.y} C ${start.x + bend} ${start.y}, ${end.x - bend} ${end.y}, ${end.x} ${end.y}`;
@@ -107,8 +109,8 @@
     });
     const last = positions[2];
     if (more && last) {
-      const start = rim(last, nodeWidth * scale, nodeHeight * scale, 0, 1);
-      const end = rim(morePlace, moreWidth * scale, moreHeight * scale, 0, -1);
+      const start = rim(last, nodeWidth * zoom, nodeHeight, 0, 1);
+      const end = rim(morePlace, moreWidth * zoom, moreHeight * zoom, 0, -1);
       const bend = (end.y - start.y) / 2;
       list.push({
         id: 'more',
@@ -141,12 +143,12 @@
         class="node"
         style:inset-inline-start={`${x}px`}
         style:inset-block-start={`${y}px`}
-        style:inline-size={`${nodeWidth}px`}
+        style:inline-size={`${nodeWidth * zoom}px`}
         style:rotate={`${angle}deg`}
-        style:scale={scale}
+        style:--zoom={zoom}
         style:z-index={4 - index}
       >
-        <span class="node-icon" aria-hidden="true"><Icon name="panel" size={20} /></span>
+        <span class="node-icon" aria-hidden="true"><Icon name="panel" size={20 * zoom} /></span>
         <span class="node-name" dir="auto" title={node.name}>{node.name}</span>
       </li>
     {/each}
@@ -157,7 +159,8 @@
         style:inset-block-start={`${morePlace.y}px`}
         style:inline-size={`${moreWidth}px`}
         style:rotate={`${morePlace.angle}deg`}
-        style:scale={scale}
+        style:scale={zoom}
+        style:z-index={t > 0.5 ? 5 : 0}
       >
         <span class="node-name">+{more} more</span>
       </li>
@@ -205,7 +208,7 @@
     place-items: center;
     align-content: center;
     gap: 2px;
-    block-size: 62px;
+    block-size: 93px;
     padding-inline: 2px;
     border: 1px solid var(--uline);
     border-radius: var(--radius-control);
@@ -251,8 +254,8 @@
   .node-icon {
     display: grid;
     place-items: center;
-    inline-size: 25px;
-    block-size: 25px;
+    inline-size: calc(25px * var(--zoom, 1));
+    block-size: calc(25px * var(--zoom, 1));
     border-radius: calc(var(--radius-control) / 2);
     background: var(--uwell);
     color: var(--key);
@@ -265,7 +268,7 @@
     line-clamp: 2;
     overflow: clip;
     overflow-wrap: anywhere;
-    font: 600 14px/14px var(--font-ui);
+    font: 600 calc(14px * var(--zoom, 1)) / 1 var(--font-ui);
   }
 
   @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
