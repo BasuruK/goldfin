@@ -48,7 +48,7 @@
     max-width: 100%;
     gap: 2px;
     padding: 2px;
-    border-radius: 7px;
+    border-radius: var(--radius-control);
     background-color: var(--upill);
     /* Each control scopes its anchor, so two controls on a page do not both
        follow the last active segment. */
@@ -73,8 +73,8 @@
     inline-size: anchor-size(inline);
     box-sizing: border-box;
     border: 1px solid var(--uline);
-    border-radius: 5px;
-    background: var(--uprim);
+    border-radius: calc(var(--radius-control) - 2px);
+    background: var(--segment-selected);
     pointer-events: none;
   }
 
@@ -101,11 +101,11 @@
   }
 
   /* Without anchor positioning the thumb has no width, and the active label is
-     --uprimfg, which is unreadable on the bare track. The segment paints the
+     colored for the selected surface. The segment paints the
      thumb's surface itself instead; it does not slide. */
   @supports not (anchor-name: --a) {
     .seg-thumb { display: none; }
-    :global(.seg-btn.active) { background: var(--uprim); border-color: var(--uline); }
+    :global(.seg-btn.active) { background: var(--segment-selected); border-color: var(--uline); }
     :global(.seg[data-disabled] .seg-btn.active) {
       background: color-mix(in oklch, var(--ufg3) 20%, transparent);
       border-color: transparent;
