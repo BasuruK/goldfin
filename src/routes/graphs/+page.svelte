@@ -300,7 +300,7 @@
     min-block-size: 106px;
     gap: 4px;
     margin-block-start: -66px;
-    padding: 30px 16px 15px;
+    padding: 30px 16px 30px;
     text-align: center;
     color: oklch(100% 0 none);
     pointer-events: none;
@@ -423,6 +423,7 @@
 
   .folder-meta {
     display: block;
+    text-align: center;
     padding-block-start: 6px;
     color: var(--ufg3);
     font: 500 11px/1.3 var(--font-mono);
