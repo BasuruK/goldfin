@@ -187,33 +187,33 @@ test('folds the nodes past the third into a stack on a folder with more than thr
   await expect(page.getByText('4 nodes')).toBeVisible();
 });
 
-test('picking a folder color saves it and keeps it after a reload', async ({ page }) => {
+test('the edit form saves a picked folder color and keeps it after a reload', async ({ page }) => {
   await mockGraphApi(page, seedGraphs());
   await page.goto('/graphs/');
-  const colors = page.getByRole('radiogroup', { name: 'Color of Invoices' });
+  await page.getByRole('button', { name: 'Edit Invoices', exact: true }).click();
+  await page.getByLabel('Folder color').fill('#ff8800');
   const patch = page.waitForRequest(request =>
     request.method() === 'PATCH' && new URL(request.url()).pathname === '/api/v1/workflows/g1'
   );
-  await colors.getByRole('radio', { name: 'orange' }).check();
-  assert.deepEqual((await patch).postDataJSON(), { color: 'orange' });
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  assert.deepEqual((await patch).postDataJSON(), { color: '#ff8800' });
   await page.reload();
-  await expect(page.getByRole('radiogroup', { name: 'Color of Invoices' }).getByRole('radio', { name: 'orange' })).toBeChecked();
-  await expect(page.locator('.graph-folder[data-color="orange"]')).toHaveCount(1);
+  await expect(page.locator('.graph-folder')).toHaveCSS('--folder-color', '#ff8800');
 });
 
 test('the edit badge renames a folder in place and Escape cancels an unsaved name', async ({ page }) => {
   await mockGraphApi(page, seedGraphs());
   await page.goto('/graphs/');
-  await page.getByRole('button', { name: 'Rename Invoices', exact: true }).click();
+  await page.getByRole('button', { name: 'Edit Invoices', exact: true }).click();
   const input = graphNameInput(page);
   await expect(input).toBeFocused();
   await expect(input).toHaveValue('Invoices');
   await input.fill('Discarded name');
   await input.press('Escape');
   await expect(input).toBeHidden();
-  await expect(page.getByRole('button', { name: 'Rename Invoices', exact: true })).toBeFocused();
+  await expect(page.getByRole('button', { name: 'Edit Invoices', exact: true })).toBeFocused();
 
-  await page.getByRole('button', { name: 'Rename Invoices', exact: true }).click();
+  await page.getByRole('button', { name: 'Edit Invoices', exact: true }).click();
   await input.fill('Paid invoices');
   const patch = page.waitForRequest(request =>
     request.method() === 'PATCH' && new URL(request.url()).pathname === '/api/v1/workflows/g1'

@@ -236,20 +236,12 @@ export async function updateWorkflow(
   return parseWorkflow(record);
 }
 
-export async function renameWorkflow(id: string, name: string): Promise<SavedWorkflow> {
+/** Renames or recolours a saved Workflow; a field left out keeps its saved value. */
+export async function patchWorkflow(id: string, patch: { name?: string; color?: string }): Promise<SavedWorkflow> {
   const record = await requestJson(`${WORKFLOWS_PATH}/${encodeURIComponent(id)}`, REJECTED, {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json; charset=utf-8' },
-    body: JSON.stringify({ name })
-  });
-  return parseWorkflow(record);
-}
-
-export async function recolorWorkflow(id: string, color: string): Promise<SavedWorkflow> {
-  const record = await requestJson(`${WORKFLOWS_PATH}/${encodeURIComponent(id)}`, REJECTED, {
-    method: 'PATCH',
-    headers: { 'Content-Type': 'application/json; charset=utf-8' },
-    body: JSON.stringify({ color })
+    body: JSON.stringify(patch)
   });
   return parseWorkflow(record);
 }

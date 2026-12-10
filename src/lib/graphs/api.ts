@@ -9,15 +9,14 @@ import {
   deleteWorkflow,
   getWorkflow,
   listWorkflows,
-  recolorWorkflow,
-  renameWorkflow,
+  patchWorkflow,
   type SavedWorkflow
 } from '../workflows/api.ts';
 
-export { createWorkflow, deleteWorkflow, getWorkflow, listWorkflows, recolorWorkflow, renameWorkflow, type SavedWorkflow };
+export { createWorkflow, deleteWorkflow, getWorkflow, listWorkflows, patchWorkflow, type SavedWorkflow };
 
-/** Folder colours an operator can pick; the API refuses any other value. */
-export const FOLDER_COLORS = ['blue', 'purple', 'orange'] as const;
+/** Blue, purple and orange folders, in list order, for a Node Graph with no picked colour. */
+export const DEFAULT_FOLDER_COLORS = ['#0f55b8', '#753ab8', '#a93f0d'] as const;
 
 const UPDATED_AT_FORMAT = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 

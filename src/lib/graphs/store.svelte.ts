@@ -4,8 +4,7 @@ import {
   deleteWorkflow,
   graphNameError,
   listWorkflows,
-  recolorWorkflow,
-  renameWorkflow,
+  patchWorkflow,
   type SavedWorkflow
 } from './api.ts';
 
@@ -66,13 +65,8 @@ export async function createGraph(): Promise<string | null> {
   }
 }
 
-export async function renameGraph(id: string, name: string): Promise<void> {
-  const saved = await renameWorkflow(id, name);
-  graphStore.graphs = graphStore.graphs.map(graph => graph.id === id ? saved : graph);
-}
-
-export async function recolorGraph(id: string, color: string): Promise<void> {
-  const saved = await recolorWorkflow(id, color);
+export async function updateGraph(id: string, patch: { name?: string; color?: string }): Promise<void> {
+  const saved = await patchWorkflow(id, patch);
   graphStore.graphs = graphStore.graphs.map(graph => graph.id === id ? saved : graph);
 }
 

@@ -128,21 +128,21 @@ func TestAPIRecolorsWorkflowWithoutRenaming(t *testing.T) {
 		t.Fatalf("create: %d %s", created.Code, created.Body.String())
 	}
 	path := "/api/v1/workflows/" + before.ID
-	recolored := request(t, handler, http.MethodPatch, path, `{"color":"purple"}`)
+	recolored := request(t, handler, http.MethodPatch, path, `{"color":"#7a3fc0"}`)
 	var after workflowItem
 	if recolored.Code != http.StatusOK || json.Unmarshal(recolored.Body.Bytes(), &after) != nil {
 		t.Fatalf("recolor: %d %s", recolored.Code, recolored.Body.String())
 	}
-	if after.Color != "purple" || after.Name != before.Name || !reflect.DeepEqual(after.Nodes, before.Nodes) {
+	if after.Color != "#7a3fc0" || after.Name != before.Name || !reflect.DeepEqual(after.Nodes, before.Nodes) {
 		t.Fatalf("recolor changed more than the color: before=%+v after=%+v", before, after)
 	}
-	for _, body := range []string{`{"color":"pink"}`, `{"color":""}`, `{}`} {
+	for _, body := range []string{`{"color":"pink"}`, `{"color":"#FFF"}`, `{"color":"#7A3FC0"}`, `{"color":""}`, `{}`} {
 		if got := request(t, handler, http.MethodPatch, path, body); got.Code != http.StatusBadRequest {
 			t.Fatalf("%s: %d %s", body, got.Code, got.Body.String())
 		}
 	}
 	renamed := request(t, handler, http.MethodPatch, path, `{"name":"Kept color"}`)
-	if renamed.Code != http.StatusOK || !strings.Contains(renamed.Body.String(), `"color":"purple"`) {
+	if renamed.Code != http.StatusOK || !strings.Contains(renamed.Body.String(), `"color":"#7a3fc0"`) {
 		t.Fatalf("rename dropped the color: %d %s", renamed.Code, renamed.Body.String())
 	}
 }

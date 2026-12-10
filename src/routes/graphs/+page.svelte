@@ -3,7 +3,7 @@
   import { goto } from '$app/navigation';
   import { Button, ConfirmDialog, Dialog, Icon, Input, Section } from '$goldfin/lib/index.js';
   import FolderNodePreview from '#lib/graphs/FolderNodePreview.svelte';
-  import { FOLDER_COLORS, formatUpdatedAt, graphNameError } from '#lib/graphs/api.ts';
+  import { DEFAULT_FOLDER_COLORS, formatUpdatedAt, graphNameError, type SavedWorkflow } from '#lib/graphs/api.ts';
   import { messageFor } from '#lib/request-core.ts';
   import {
     createGraph,
@@ -11,25 +11,23 @@
     disposeGraphsPage,
     graphStore,
     loadGraphList,
-    recolorGraph,
-    renameGraph
+    updateGraph
   } from '#lib/graphs/store.svelte.js';
 
   let createOpen = $state(false);
   // The folder whose sheets are spread, by pointer hover or keyboard focus.
   let openGraphId = $state<string | null>(null);
-  let renameDraft = $state<{ id: string; name: string; saving: boolean; error: string } | null>(null);
+  let renameDraft = $state<{ id: string; name: string; color: string; saving: boolean; error: string } | null>(null);
   let renameInput = $state<HTMLInputElement>();
-  let colorError = $state('');
 
-  async function pickColor(id: string, color: string): Promise<void> {
-    colorError = '';
-    try {
-      await recolorGraph(id, color);
-    } catch (error) {
-      colorError = messageFor(error, 'Could not change the folder color. Try again.');
-    }
-  }
+  const folderColor = (graph: SavedWorkflow, index: number) =>
+    graph.color ?? DEFAULT_FOLDER_COLORS[index % DEFAULT_FOLDER_COLORS.length] ?? DEFAULT_FOLDER_COLORS[0];
+
+  // Only what changed, so an untouched default colour is never saved as a pick.
+  const changes = (next: { name: string; color: string }, previous: { name: string; color: string }) => ({
+    ...(next.name === previous.name ? {} : { name: next.name }),
+    ...(next.color === previous.color ? {} : { color: next.color })
+  });
 
   onMount(() => {
     void loadGraphList();
@@ -47,9 +45,9 @@
     await goto(`/graphs/editor/?id=${encodeURIComponent(id)}`);
   }
 
-  async function startRename(id: string, name: string): Promise<void> {
+  async function startRename(id: string, name: string, color: string): Promise<void> {
     if (renameDraft?.saving) return;
-    renameDraft = { id, name, saving: false, error: '' };
+    renameDraft = { id, name, color, saving: false, error: '' };
     await tick();
     renameInput?.focus();
     renameInput?.select();
@@ -61,24 +59,25 @@
     document.getElementById(`rename-graph-${id}`)?.focus();
   }
 
-  async function saveRename(previousName: string): Promise<void> {
+  async function saveRename(previous: { name: string; color: string }): Promise<void> {
     const draft = renameDraft;
     if (!draft || draft.saving) return;
     const name = draft.name.trim();
     draft.error = graphNameError(name) ?? '';
     if (draft.error) return;
-    if (name === previousName) {
+    const patch = changes({ name, color: draft.color }, previous);
+    if (!Object.keys(patch).length) {
       await closeRename(draft.id);
       return;
     }
     draft.saving = true;
     try {
-      await renameGraph(draft.id, name);
+      await updateGraph(draft.id, patch);
       if (renameDraft === draft) await closeRename(draft.id);
     } catch (error) {
       if (renameDraft !== draft) return;
       draft.saving = false;
-      draft.error = messageFor(error, 'Could not rename the Node Graph. Try again.');
+      draft.error = messageFor(error, 'Could not save the Node Graph. Try again.');
     }
   }
 </script>
@@ -121,9 +120,6 @@
   {#if graphStore.deleteError}
     <p class="note error" role="alert">{graphStore.deleteError}</p>
   {/if}
-  {#if colorError}
-    <p class="note error" role="alert">{colorError}</p>
-  {/if}
 
   {#if graphStore.listState === 'loading' || graphStore.listState === 'idle'}
     <Section title="Node Graphs" id="graphs-loading">
@@ -140,8 +136,8 @@
     </Section>
   {:else}
     <ul class="graph-list">
-      {#each graphStore.graphs as graph (graph.id)}
-        <li class="graph-folder" data-color={graph.color}>
+      {#each graphStore.graphs as graph, index (graph.id)}
+        <li class="graph-folder" style:--folder-color={folderColor(graph, index)}>
           <div
             class="folder-card"
             role="group"
@@ -162,7 +158,7 @@
               {#if renameDraft?.id === graph.id}
                 <form class="folder-rename" onsubmit={(event) => {
                   event.preventDefault();
-                  void saveRename(graph.name);
+                  void saveRename({ name: graph.name, color: folderColor(graph, index) });
                 }}>
                   <input
                     bind:this={renameInput}
@@ -177,10 +173,17 @@
                       void closeRename(graph.id);
                     }}
                   />
-                  <Button type="submit" class="icon" aria-label="Save name" disabled={renameDraft.saving}>
+                  <input
+                    class="folder-color-input"
+                    type="color"
+                    bind:value={renameDraft.color}
+                    aria-label="Folder color"
+                    disabled={renameDraft.saving}
+                  />
+                  <Button type="submit" class="icon" aria-label="Save" disabled={renameDraft.saving}>
                     <Icon name="check" size={14} />
                   </Button>
-                  <Button type="button" class="icon" aria-label="Cancel rename" disabled={renameDraft.saving}
+                  <Button type="button" class="icon" aria-label="Cancel" disabled={renameDraft.saving}
                           onclick={() => void closeRename(graph.id)}>
                     <Icon name="close" size={14} />
                   </Button>
@@ -195,26 +198,13 @@
                     id={`rename-graph-${graph.id}`}
                     class="folder-edit"
                     type="button"
-                    aria-label={`Rename ${graph.name}`}
-                    title="Rename"
-                    onclick={() => void startRename(graph.id, graph.name)}
+                    aria-label={`Edit ${graph.name}`}
+                    title="Edit name and color"
+                    onclick={() => void startRename(graph.id, graph.name, folderColor(graph, index))}
                   ><Icon name="edit" size={9} /></button>
                 </span>
               {/if}
               <span>{graph.nodes.length} {graph.nodes.length === 1 ? 'node' : 'nodes'}</span>
-              <span class="folder-colors" role="radiogroup" aria-label={`Color of ${graph.name}`}>
-                {#each FOLDER_COLORS as color (color)}
-                  <input
-                    type="radio"
-                    name={`folder-color-${graph.id}`}
-                    value={color}
-                    aria-label={color}
-                    data-color={color}
-                    checked={graph.color === color}
-                    onchange={() => void pickColor(graph.id, color)}
-                  />
-                {/each}
-              </span>
             </div>
             <div class="folder-delete">
               <ConfirmDialog
@@ -257,34 +247,14 @@
     gap: 48px 18px;
   }
 
-  .graph-folder,
-  [data-color='blue'] {
-    --folder-top: oklch(78% 0.10 236);
-    --folder-base: oklch(47% 0.17 259);
-    --folder-front: oklch(66% 0.14 250 / 0.38);
-    --folder-foot: oklch(38% 0.14 259 / 0.76);
-  }
-
   .graph-folder {
+    /* Every folder shade comes from the one colour the operator picked, or its list default. */
+    --folder-top: oklch(from var(--folder-color) 79% calc(c * 0.7) h);
+    --folder-base: oklch(from var(--folder-color) 49% c h);
+    --folder-front: oklch(from var(--folder-color) 67% calc(c * 0.95) h / 0.38);
+    --folder-foot: oklch(from var(--folder-color) 39% calc(c * 0.88) h / 0.76);
     min-inline-size: 0;
     max-inline-size: 250px;
-  }
-
-  /* A picked colour wins; without one, the list position picks it. */
-  .graph-folder:nth-child(3n + 2):not([data-color]),
-  [data-color='purple'] {
-    --folder-top: oklch(79% 0.13 309);
-    --folder-base: oklch(49% 0.19 301);
-    --folder-front: oklch(66% 0.18 308 / 0.38);
-    --folder-foot: oklch(38% 0.17 300 / 0.76);
-  }
-
-  .graph-folder:nth-child(3n):not([data-color]),
-  [data-color='orange'] {
-    --folder-top: oklch(82% 0.12 70);
-    --folder-base: oklch(51% 0.15 41);
-    --folder-front: oklch(70% 0.17 52 / 0.38);
-    --folder-foot: oklch(40% 0.15 40 / 0.76);
   }
 
   .folder-card {
@@ -420,7 +390,7 @@
 
   .folder-rename {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto auto;
+    grid-template-columns: minmax(0, 1fr) auto auto auto;
     align-items: center;
     gap: 4px;
     pointer-events: auto;
@@ -435,6 +405,16 @@
     background: var(--uwell);
     color: var(--ufg);
     font: 600 13px var(--font-ui);
+  }
+
+  .folder-color-input {
+    inline-size: 32px;
+    block-size: 32px;
+    padding: 2px;
+    border: 1px solid var(--uline);
+    border-radius: 6px;
+    background: var(--uwell);
+    cursor: pointer;
   }
 
   .folder-rename-error {
@@ -455,30 +435,6 @@
     background: color-mix(in oklch, var(--usurf) 60%, transparent);
   }
 
-  .folder-colors {
-    position: absolute;
-    inset-inline: 0;
-    inset-block-end: 8px;
-    display: flex;
-    justify-content: center;
-    gap: 8px;
-    pointer-events: auto;
-  }
-
-  .folder-colors input {
-    appearance: none;
-    margin: 0;
-    inline-size: 16px;
-    block-size: 16px;
-    border: 1px solid oklch(100% 0 none / 0.7);
-    border-radius: 50%;
-    background: linear-gradient(160deg, var(--folder-top), var(--folder-base));
-    cursor: pointer;
-  }
-
-  .folder-colors input:checked { outline: 2px solid oklch(100% 0 none); outline-offset: 1px; }
-  .folder-colors input:focus-visible { outline: 2px solid var(--key); outline-offset: 2px; }
-
   .folder-meta {
     display: block;
     text-align: center;
@@ -490,10 +446,7 @@
   .folder-card:has(.folder-link:active) .folder-panel::before { background-color: var(--folder-base); }
 
   @media (hover: hover) and (pointer: fine) {
-    .folder-edit,
-    .folder-colors { opacity: 0; }
-    .folder-card:hover .folder-colors,
-    .folder-colors:focus-within { opacity: 1; }
+    .folder-edit { opacity: 0; }
     .folder-card:hover .folder-edit,
     .folder-edit:focus-visible { opacity: 1; }
   }

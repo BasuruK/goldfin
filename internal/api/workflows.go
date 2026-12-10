@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"regexp"
 	"strings"
 	"time"
 
@@ -115,7 +116,8 @@ func (s *server) renameWorkflow(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
-var workflowColors = map[string]bool{"blue": true, "purple": true, "orange": true}
+// workflowColor is the #rrggbb form an HTML colour input sends.
+var workflowColor = regexp.MustCompile(`^#[0-9a-f]{6}$`)
 
 // decodeWorkflowPatch reads a rename, a colour change, or both; it returns "" for a field the body leaves out.
 func decodeWorkflowPatch(w http.ResponseWriter, r *http.Request) (name, color string, err error) {
@@ -138,7 +140,7 @@ func decodeWorkflowPatch(w http.ResponseWriter, r *http.Request) (name, color st
 		}
 	}
 	if body.Color != nil {
-		if color = *body.Color; !workflowColors[color] {
+		if color = *body.Color; !workflowColor.MatchString(color) {
 			return "", "", errInvalidWorkflow
 		}
 	}
