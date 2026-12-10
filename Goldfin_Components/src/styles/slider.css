@@ -87,6 +87,10 @@
   height: var(--slider-grip-height);
 }
 
+.gf-slider:not([data-disabled]):active .gf-slider-thumb {
+  box-shadow: 0 0 0 4px var(--hover);
+}
+
 .gf-slider[data-disabled] {
   opacity: .5;
   cursor: not-allowed;
