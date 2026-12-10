@@ -263,7 +263,7 @@ Goldfin components are the application-facing API. Bits UI remains an upstream i
 - Preserve primary, neutral, text, warning, danger and small variants where supplied.
 - Checkbox, radio and switch selected states use `--uprim` / `--uprimfg`; invalid states retain explicit error treatment. Ticks remain visually centered.
 - Switch geometry: default 36×20px with 16px thumb; small 28×16px with 12px thumb. State badges communicate On/Off as well as appearance.
-- Switch cards compose a control with an icon, title and description; preserve selected styling and native keyboard interaction.
+- Switch cards use ruled rows with a leading icon and trailing switch; preserve selected styling and native keyboard interaction.
 - Group selection and indeterminate state derive from the selected values, not an unrelated visual flag.
 
 ### Sliders

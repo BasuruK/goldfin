@@ -2,8 +2,8 @@
    card so a column of cards lines up on it. */
 .switch-card-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
-  gap: 16px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
   max-width: 600px;
   margin: 0;
   padding: 0;
@@ -11,19 +11,19 @@
 }
 
 .ctl.switch-card {
-  --switch-card-gap: 16px;
-  --switch-card-pad: 16px;
+  --switch-card-gap: 8px;
+  --switch-card-pad: 8px;
   --switch-card-icon: 32px;
-  --switch-card-radius: 8px;
+  --switch-card-radius: var(--radius-control);
   --switch-card-control: 36px;
   grid-template-columns: var(--switch-card-icon) minmax(0, 1fr) var(--switch-card-control);
   align-items: start;
   gap: var(--switch-card-gap);
-  min-block-size: 112px;
+  min-block-size: 44px;
   padding: var(--switch-card-pad);
-  border: 1px solid var(--uline);
-  border-radius: var(--switch-card-radius);
-  background: var(--ubg);
+  border: 0;
+  border-block-end: 1px solid var(--uline);
+  background: transparent;
   transition:
     border-color var(--duration-ui) ease,
     background-color var(--duration-ui) ease;
@@ -94,7 +94,6 @@
 .gf-switch-card .gf-switch { grid-area: 1 / 3; }
 
 .gf-switch-card[data-checked] {
-  background: var(--urun);
   border-color: var(--urunline);
 }
 
