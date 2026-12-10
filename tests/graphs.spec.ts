@@ -192,6 +192,8 @@ test('the edit form saves a picked folder color and keeps it after a reload', as
   await page.goto('/graphs/');
   await page.getByRole('button', { name: 'Edit Invoices', exact: true }).click();
   await page.getByLabel('Folder color').fill('#ff8800');
+  // The folder previews the colour before it is saved.
+  await expect(page.locator('.graph-folder')).toHaveCSS('--folder-color', '#ff8800');
   const patch = page.waitForRequest(request =>
     request.method() === 'PATCH' && new URL(request.url()).pathname === '/api/v1/workflows/g1'
   );

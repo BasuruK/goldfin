@@ -137,7 +137,10 @@
   {:else}
     <ul class="graph-list">
       {#each graphStore.graphs as graph, index (graph.id)}
-        <li class="graph-folder" style:--folder-color={folderColor(graph, index)}>
+        <li
+          class="graph-folder"
+          style:--folder-color={renameDraft?.id === graph.id ? renameDraft.color : folderColor(graph, index)}
+        >
           <div
             class="folder-card"
             role="group"
@@ -407,15 +410,20 @@
     font: 600 13px var(--font-ui);
   }
 
-  .folder-color-input {
-    inline-size: 32px;
-    block-size: 32px;
-    padding: 2px;
-    border: 1px solid var(--uline);
-    border-radius: 6px;
-    background: var(--uwell);
+  /* Beats the rename field's input rule so the picker stays a circle. */
+  .folder-rename .folder-color-input {
+    inline-size: 28px;
+    block-size: 28px;
+    padding: 0;
+    border: 2px solid oklch(100% 0 none / 0.8);
+    border-radius: 50%;
+    background: none;
     cursor: pointer;
   }
+
+  .folder-color-input::-webkit-color-swatch-wrapper { padding: 0; }
+  .folder-color-input::-webkit-color-swatch { border: 0; border-radius: 50%; }
+  .folder-color-input::-moz-color-swatch { border: 0; border-radius: 50%; }
 
   .folder-rename-error {
     margin: 0;
