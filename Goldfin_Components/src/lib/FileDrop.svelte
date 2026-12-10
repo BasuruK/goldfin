@@ -21,6 +21,7 @@
   const id = useId();
   let input: HTMLInputElement | undefined = $state(undefined);
   let error = $state('');
+  let over = $state(false);
 
   function syncInput() {
     if (!input) return;
@@ -44,6 +45,7 @@
 
   function drop(event: DragEvent) {
     event.preventDefault();
+    over = false;
     if (disabled) return;
     choose(event.dataTransfer?.files[0]);
   }
@@ -51,7 +53,13 @@
 
 <div class="field">
   <label class="label" for={id}>{label}</label>
-  <label class="drop gf-drop" class:disabled for={id} ondragover={event => event.preventDefault()} ondrop={drop}>
+  <label class="drop gf-drop" class:disabled class:over={over && !disabled} for={id}
+    ondragover={event => {
+      event.preventDefault();
+      over = !!event.dataTransfer?.types.includes('Files');
+    }}
+    ondragleave={() => over = false}
+    ondrop={drop}>
     <Icon name="file" size={20} />
     <span class="doc">
       <span class="name">{file?.name || name}</span>
