@@ -151,7 +151,7 @@ async function mockGraphApi(page: Page, graphs: Graph[]): Promise<{
   return { posts, deletes, puts };
 }
 
-test('shows saved Node Graphs with their node names and count', async ({ page }) => {
+test('shows saved Node Graphs with their node names, connections, and count', async ({ page }) => {
   await mockGraphApi(page, seedGraphs());
   await page.goto('/graphs/');
   await expect(page.getByRole('heading', { name: 'Node Graphs', level: 1 })).toBeVisible();
@@ -159,8 +159,25 @@ test('shows saved Node Graphs with their node names and count', async ({ page })
   const preview = page.getByRole('list', { name: 'Node preview' });
   await expect(preview.getByText('OCR', { exact: true })).toBeVisible();
   await expect(preview.getByText('Extract', { exact: true })).toBeVisible();
+  await expect(page.getByRole('img', { name: 'OCR connects to Extract', exact: true })).toBeVisible();
   await expect(page.getByText('2 nodes')).toBeVisible();
   await expect(page.getByText(/2026/)).toBeVisible();
+});
+
+test('groups the nodes past the second into a stack on a folder with more than three', async ({ page }) => {
+  const graphs = seedGraphs();
+  graphs[0]?.nodes.push(
+    { id: 'n3', name: 'Review', connectorId: 'llm', inputNodeIds: [] },
+    { id: 'n4', name: 'Export', connectorId: 'llm', inputNodeIds: [] }
+  );
+  await mockGraphApi(page, graphs);
+  await page.goto('/graphs/');
+  const preview = page.getByRole('list', { name: 'Node preview' });
+  await expect(preview.getByText('OCR', { exact: true })).toBeVisible();
+  await expect(preview.getByText('Extract', { exact: true })).toBeVisible();
+  await expect(preview.getByText('+2 more', { exact: true })).toBeVisible();
+  await expect(preview.getByText('Review', { exact: true })).toHaveCount(0);
+  await expect(page.getByText('4 nodes')).toBeVisible();
 });
 
 test('double-click renames a folder in place and Escape cancels an unsaved name', async ({ page }) => {

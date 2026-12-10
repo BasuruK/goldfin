@@ -2,6 +2,7 @@
   import { onDestroy, onMount, tick } from 'svelte';
   import { goto } from '$app/navigation';
   import { Button, ConfirmDialog, Dialog, Icon, Input, Section } from '$goldfin/lib/index.js';
+  import FolderNodePreview from '#lib/graphs/FolderNodePreview.svelte';
   import { formatUpdatedAt, graphNameError } from '#lib/graphs/api.ts';
   import { messageFor } from '#lib/request-core.ts';
   import {
@@ -127,16 +128,11 @@
         <li class="graph-folder">
           <div class="folder-card">
             <a class="folder-link" href={`/graphs/editor/?id=${encodeURIComponent(graph.id)}`} aria-label={graph.name}></a>
-            <ul class="folder-nodes" aria-label="Node preview">
-              {#each graph.nodes.slice(0, 3) as node (node.id)}
-                <li class="folder-node">
-                  <span class="folder-node-icon" aria-hidden="true"><Icon name="panel" size={16} /></span>
-                  <span class="folder-node-name" title={node.name}>{node.name}</span>
-                </li>
-              {/each}
-            </ul>
+            <FolderNodePreview nodes={graph.nodes} />
             <div class="folder-front">
-              <span class="folder-rim" aria-hidden="true"></span>
+              <div class="folder-panel" aria-hidden="true">
+                <span class="folder-rim"></span>
+              </div>
               {#if renameDraft?.id === graph.id}
                 <form class="folder-rename" onsubmit={(event) => {
                   event.preventDefault();
@@ -179,24 +175,27 @@
                       void startRename(graph.id, graph.name);
                     }
                   }}
-                >{graph.name}</button>
+                >
+                  {graph.name}
+                  <span class="folder-edit" aria-hidden="true"><Icon name="edit" size={9} /></span>
+                </button>
               {/if}
               <span>{graph.nodes.length} {graph.nodes.length === 1 ? 'node' : 'nodes'}</span>
             </div>
+            <div class="folder-delete">
+              <ConfirmDialog
+                iconTrigger
+                tone="bad"
+                icon="trash"
+                trigger={`Delete ${graph.name}`}
+                title="Delete this Node Graph?"
+                description="This removes the saved Node Graph. Connectors and Prompts stay."
+                action="Delete"
+                onConfirm={() => deleteGraph(graph.id)}
+              />
+            </div>
           </div>
-          <div class="folder-meta">
-            <time datetime={graph.updatedAt}>{formatUpdatedAt(graph.updatedAt)}</time>
-            <ConfirmDialog
-              iconTrigger
-              tone="bad"
-              icon="trash"
-              trigger={`Delete ${graph.name}`}
-              title="Delete this Node Graph?"
-              description="This removes the saved Node Graph. Connectors and Prompts stay."
-              action="Delete"
-              onConfirm={() => deleteGraph(graph.id)}
-            />
-          </div>
+          <time class="folder-meta" datetime={graph.updatedAt}>{formatUpdatedAt(graph.updatedAt)}</time>
         </li>
       {/each}
     </ul>
@@ -247,14 +246,14 @@
   }
 
   .folder-card {
+    --folder-radius: 20px;
     position: relative;
     isolation: isolate;
     display: grid;
     grid-template-rows: 1fr auto;
     align-items: end;
     min-block-size: 206px;
-    overflow: clip;
-    border-radius: 20px;
+    border-radius: var(--folder-radius);
     background: linear-gradient(160deg, var(--folder-top), var(--folder-base) 78%);
   }
 
@@ -269,60 +268,7 @@
     outline-offset: 3px;
   }
 
-  .folder-nodes {
-    display: flex;
-    justify-content: center;
-    align-items: end;
-    list-style: none;
-    margin: 0;
-    padding: 24px 24px 22px;
-  }
-
-  .folder-node {
-    position: relative;
-    display: grid;
-    align-content: start;
-    justify-items: center;
-    gap: 7px;
-    flex: 0 1 104px;
-    min-inline-size: 0;
-    block-size: 112px;
-    padding: 11px 8px;
-    border: 1px solid color-mix(in oklch, var(--folder-top) 40%, var(--uline));
-    border-radius: 12px;
-    background: var(--usurf);
-    color: var(--ufg);
-    box-shadow: 0 3px 10px oklch(0% 0 none / 0.20);
-    text-align: center;
-    rotate: -9deg;
-  }
-
-  .folder-node + .folder-node { margin-inline-start: -8px; }
-  .folder-node:nth-child(2) { rotate: 8deg; z-index: 1; }
-  .folder-node:nth-child(3) { rotate: 15deg; }
-  .folder-node:only-child { rotate: -5deg; }
-
-  .folder-node-icon {
-    display: grid;
-    place-items: center;
-    inline-size: 27px;
-    block-size: 27px;
-    border-radius: 7px;
-    background: var(--uwell);
-    color: var(--key);
-  }
-
-  .folder-node-name {
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-    line-clamp: 2;
-    overflow: clip;
-    overflow-wrap: anywhere;
-    font: 600 12px/1.2 var(--font-ui);
-  }
-
-  .folder-front,
+  .folder-panel,
   .folder-rim::before {
     --edge-offset: 0px;
     --folder-edge:
@@ -339,7 +285,6 @@
   }
 
   .folder-front {
-    --folder-shape: polygon(var(--folder-edge), 100% 100%, 0 100%);
     position: relative;
     z-index: 2;
     display: grid;
@@ -353,22 +298,32 @@
     pointer-events: none;
   }
 
-  .folder-front::before,
-  .folder-front::after,
+  .folder-panel {
+    --folder-shape: polygon(var(--folder-edge), 100% 100%, 0 100%);
+    position: absolute;
+    inset: -15% 0 0;
+    z-index: -1;
+    transform-origin: center bottom;
+  }
+
+  .folder-panel::before,
+  .folder-panel::after,
   .folder-rim {
     position: absolute;
     inset: 0;
+    border-end-start-radius: var(--folder-radius);
+    border-end-end-radius: var(--folder-radius);
     clip-path: var(--folder-shape);
     pointer-events: none;
   }
 
-  .folder-front::before {
+  .folder-panel::before {
     content: '';
     z-index: -2;
     background: linear-gradient(155deg, var(--folder-front), var(--folder-foot) 82%);
   }
 
-  .folder-front::after {
+  .folder-panel::after {
     content: '';
     z-index: -3;
     backdrop-filter: blur(8px);
@@ -392,6 +347,7 @@
   }
 
   .folder-name {
+    position: relative;
     justify-self: center;
     max-inline-size: 100%;
     padding: 0;
@@ -405,6 +361,23 @@
     pointer-events: auto;
     font: 700 16px/1.2 var(--font-ui);
   }
+
+  .folder-edit {
+    position: absolute;
+    inset-block-start: -5px;
+    inset-inline-start: calc(100% + 2px);
+    display: grid;
+    place-items: center;
+    inline-size: 14px;
+    block-size: 14px;
+    border-radius: 50%;
+    background: var(--uprim);
+    color: var(--uprimfg);
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .folder-name:focus-visible .folder-edit { opacity: 1; }
 
   .folder-rename {
     display: grid;
@@ -432,25 +405,35 @@
 
   .folder-front span { font: 500 12px/1.2 var(--font-ui); }
 
+  .folder-delete {
+    position: absolute;
+    inset-block-start: 8px;
+    inset-inline-end: 8px;
+    z-index: 3;
+    display: grid;
+    border-radius: var(--radius-control);
+    color-scheme: light;
+    background: color-mix(in oklch, var(--usurf) 60%, transparent);
+  }
+
   .folder-meta {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
+    display: block;
     padding-block-start: 6px;
     color: var(--ufg3);
     font: 500 11px/1.3 var(--font-mono);
   }
 
-  .folder-card:has(.folder-link:active) .folder-front::before { background-color: var(--folder-base); }
+  .folder-card:has(.folder-link:active) .folder-panel::before { background-color: var(--folder-base); }
 
   @media (hover: hover) and (pointer: fine) {
-    .folder-card:hover .folder-name { text-decoration: underline; }
+    .folder-card:hover .folder-edit { opacity: 1; }
   }
 
   @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
-    .folder-node { transition: translate var(--duration-menu) var(--ease-out); }
-    .folder-card:hover .folder-node { translate: 0 -12px; }
-    .folder-card:hover .folder-node:nth-child(2) { translate: 0 -17px; }
+    .folder-panel {
+      transform: perspective(720px) rotateX(0deg);
+      transition: transform var(--duration-menu) var(--ease-out);
+    }
+    .folder-card:hover .folder-panel { transform: perspective(720px) rotateX(-41deg); }
   }
 </style>

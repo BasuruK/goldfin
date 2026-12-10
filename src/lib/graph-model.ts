@@ -215,12 +215,12 @@ export function seedMissingPositions(nodes: readonly GraphNode[]): GraphNode[] {
 }
 
 /** One edge per input, in each node's input order. */
-export function graphEdges(nodes: readonly GraphNode[]): GraphEdge[] {
-  const byId = indexNodes(nodes);
+export function graphEdges(nodes: readonly Pick<GraphNode, 'id' | 'inputNodeIds'>[]): GraphEdge[] {
+  const ids = new Set(nodes.map(node => node.id));
   const edges: GraphEdge[] = [];
   for (const node of nodes) {
     for (const fromId of normalizeInputs(node.inputNodeIds)) {
-      if (!byId[fromId]) continue;
+      if (!ids.has(fromId)) continue;
       // The id encodes the endpoint pair, so two edges can never join into one id.
       edges.push({ id: JSON.stringify([fromId, node.id]), source: fromId, target: node.id });
     }
