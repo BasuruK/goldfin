@@ -211,7 +211,7 @@
     block-size: 93px;
     padding-inline: 2px;
     border: 1px solid var(--uline);
-    border-radius: var(--radius-control);
+    border-radius: var(--radius-control, 10px);
     background: var(--uhead);
     color: var(--ufg);
     text-align: center;
@@ -256,7 +256,7 @@
     place-items: center;
     inline-size: calc(25px * var(--zoom, 1));
     block-size: calc(25px * var(--zoom, 1));
-    border-radius: calc(var(--radius-control) / 2);
+    border-radius: calc(var(--radius-control, 10px) / 2);
     background: var(--uwell);
     color: var(--key);
   }

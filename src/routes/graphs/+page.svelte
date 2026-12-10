@@ -416,7 +416,7 @@
     inset-inline-end: 8px;
     z-index: 3;
     display: grid;
-    border-radius: var(--radius-control);
+    border-radius: var(--radius-control, 10px);
     color-scheme: light;
     background: color-mix(in oklch, var(--usurf) 60%, transparent);
   }
