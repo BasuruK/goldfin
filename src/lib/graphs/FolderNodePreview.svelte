@@ -17,7 +17,9 @@
     { x: -4, y: 5, angle: -6 },
     { x: 8, y: 8, angle: 7 }
   ];
-  const restCenterY = 54;
+  const restCenterY = 48;
+  // The resting stack is half again as large, so it reads as papers tucked in the folder.
+  const restScale = 1.5;
 
   let { nodes, open = false }: { nodes: SavedWorkflow['nodes']; open?: boolean } = $props();
 
@@ -38,16 +40,17 @@
     const half = nodeWidth / 2;
     if (visible.length === 3) {
       return [
-        { x: half, y: 0, angle: -9 },
-        { x: width / 2, y: -10, angle: -2 },
-        { x: width - half, y: 0, angle: 8 }
+        { x: half, y: 16, angle: -9 },
+        { x: width / 2, y: 10, angle: -2 },
+        { x: width - half, y: 16, angle: 8 }
       ];
     }
-    if (visible.length === 2) return [{ x: half, y: 0, angle: -8 }, { x: width - half, y: -4, angle: 7 }];
-    return [{ x: width / 2, y: -4, angle: -4 }];
+    if (visible.length === 2) return [{ x: half, y: 16, angle: -8 }, { x: width - half, y: 12, angle: 7 }];
+    return [{ x: width / 2, y: 12, angle: -4 }];
   });
 
   const mix = (from: number, to: number) => from + (to - from) * t;
+  const scale = $derived(mix(restScale, 1));
   const restPlace = (index: number): Place => {
     const offset = restOffsets[index] ?? { x: 0, y: 0, angle: 0 };
     return { x: width / 2 + offset.x, y: restCenterY + offset.y, angle: offset.angle };
@@ -66,7 +69,7 @@
   const morePlace = $derived.by(() => {
     const last = openPlaces[2];
     const spread = last
-      ? { x: width - moreWidth / 2, y: last.y + nodeHeight / 2 + 22 + moreHeight / 2, angle: 4 }
+      ? { x: width - moreWidth / 2, y: last.y + nodeHeight / 2 + 14 + moreHeight / 2, angle: 4 }
       : restPlace(3);
     return place(restPlace(3), spread);
   });
@@ -89,8 +92,8 @@
       if (!source || !target || source === target) return [];
 
       const direction = Math.sign(target.x - source.x) || 1;
-      const start = rim(source, nodeWidth, nodeHeight, direction);
-      const end = rim(target, nodeWidth, nodeHeight, -direction);
+      const start = rim(source, nodeWidth * scale, nodeHeight * scale, direction);
+      const end = rim(target, nodeWidth * scale, nodeHeight * scale, -direction);
       let path: string;
       if (Math.abs(target.index - source.index) > 1) {
         // Dip under the middle node instead of crossing it.
@@ -104,8 +107,8 @@
     });
     const last = positions[2];
     if (more && last) {
-      const start = rim(last, nodeWidth, nodeHeight, 0, 1);
-      const end = rim(morePlace, moreWidth, moreHeight, 0, -1);
+      const start = rim(last, nodeWidth * scale, nodeHeight * scale, 0, 1);
+      const end = rim(morePlace, moreWidth * scale, moreHeight * scale, 0, -1);
       const bend = (end.y - start.y) / 2;
       list.push({
         id: 'more',
@@ -140,6 +143,7 @@
         style:inset-block-start={`${y}px`}
         style:inline-size={`${nodeWidth}px`}
         style:rotate={`${angle}deg`}
+        style:scale={scale}
         style:z-index={4 - index}
       >
         <span class="node-icon" aria-hidden="true"><Icon name="panel" size={20} /></span>
@@ -153,6 +157,7 @@
         style:inset-block-start={`${morePlace.y}px`}
         style:inline-size={`${moreWidth}px`}
         style:rotate={`${morePlace.angle}deg`}
+        style:scale={scale}
       >
         <span class="node-name">+{more} more</span>
       </li>
@@ -163,6 +168,8 @@
 <style>
   .folder-preview {
     position: relative;
+    /* Keep the nodes' z-order inside the preview so the folder front still covers them. */
+    isolation: isolate;
     margin-inline: 12px;
   }
 
