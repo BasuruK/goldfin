@@ -1,34 +1,34 @@
 ---
 name: Goldfin
-description: Dark-first cool-neutral tooling for document extraction evaluation.
+description: Dark-first neutral tooling for document extraction evaluation.
 colors:
-  page-bg: "oklch(19.13% 0 none)"
-  surface-raised: "oklch(20.924% 0.0061 271.12)"
-  surface-recessed: "oklch(19.595% 0.0062 271.09)"
-  border: "oklch(29.312% 0.0095 268.35)"
-  text-strong: "oklch(96.696% 0.0029 264.54)"
-  text-default: "oklch(79.999% 0.0126 259.82)"
-  text-muted: "oklch(65.792% 0.0151 258.36)"
-  primary-fill: "oklch(96.696% 0.0029 264.54)"
-  primary-on: "oklch(18.196% 0.0044 264.46)"
-  accent-key: "oklch(71.374% 0.1434 254.62)"
-  semantic-ok: "oklch(77.294% 0.1535 163.22)"
-  semantic-bad: "oklch(71.063% 0.1661 22.22)"
-  semantic-warn: "oklch(83.686% 0.1644 84.43)"
-  pill-neutral: "oklch(25.618% 0.0098 268.29)"
+  page-bg: "oklch(19.125% 0 none)"
+  surface-raised: "oklch(20.904% 0 none)"
+  surface-recessed: "oklch(19.125% 0 none)"
+  border: "oklch(30.919% 0 none)"
+  text-strong: "oklch(96.115% 0 none)"
+  text-default: "oklch(81.406% 0 none)"
+  text-muted: "oklch(70.900% 0 none)"
+  primary-fill: "oklch(96.115% 0 none)"
+  primary-on: "oklch(19.125% 0 none)"
+  accent-key: "oklch(71.777% 0.14702 260.18)"
+  semantic-ok: "oklch(79.410% 0.12336 166.27)"
+  semantic-bad: "oklch(74.273% 0.13541 2.56)"
+  semantic-warn: "oklch(81.988% 0.12042 77.87)"
+  pill-neutral: "oklch(26.448% 0 none)"
 typography:
   ui:
-    fontFamily: "Urbanist, system-ui, sans-serif"
+    fontFamily: "system-ui, sans-serif"
     fontSize: "13px"
     fontWeight: 600
     lineHeight: 1.5
   page-title:
-    fontFamily: "Urbanist, system-ui, sans-serif"
-    fontSize: "22px"
+    fontFamily: "system-ui, sans-serif"
+    fontSize: "26px"
     fontWeight: 600
     lineHeight: 1.25
   body:
-    fontFamily: "'IBM Plex Sans', system-ui, sans-serif"
+    fontFamily: "system-ui, sans-serif"
     fontSize: "13px"
     fontWeight: 400
     lineHeight: 1.5
@@ -38,8 +38,8 @@ typography:
     fontWeight: 400
     lineHeight: 1.5
 rounded:
-  button: "7px"
-  container: "8px"
+  button: "10px"
+  container: "10px"
   pill: "999px"
 spacing:
   xs: "4px"
@@ -103,7 +103,9 @@ The original `goldfin-ds/components.html` is a historical reference snapshot, no
 
 ## Visual character
 
-Compact, dark-first, cool neutral tooling. Hierarchy comes from type, alignment, space and subdued surfaces. Primary actions and boolean controls use opposing light/dark tones. Semantic color communicates meaning in conjunction with text or an icon.
+The dark reference uses a #141414 canvas, #181818 panels and #1F1F1F floating surfaces. Keep headings and status together at the leading edge, secondary metadata below, and actions at the trailing edge. Use thin tonal dividers within panels. Reserve saturated marks for data and status, with text or symbols alongside. Use 10px panel and control corners, and capsule status badges. Use the monospace role for code and precise values. The component review board lives in [the design prototype](prototypes/component-review.html).
+
+Compact, dark-first, neutral tooling. Hierarchy comes from type, alignment, space and subdued surfaces. Primary actions and boolean controls use opposing light/dark tones. Semantic color communicates meaning in conjunction with text or an icon.
 
 Keep the user-approved oval slider grip, compact tables, divided dialog footers and animated mosaic headers. No avatars in the supplied table or timeline designs. Do not introduce new gradients, glass treatments, decorative cards or unregistered colors. Existing sea and mosaic effects are approved exceptions with defined component scope.
 
@@ -123,26 +125,26 @@ Every colour token is declared once on `:root` and holds **both** themes in a si
 
 Colours are written in `oklch()`. A true gray has zero chroma and takes `none` as its hue, which stops a later `color-mix()` dragging it toward red. Derive a tint, hover or transparent variant with `color-mix(in oklch, …)`, never with a second hand-written colour.
 
-Use semantic CSS variables in components. The following values record the current implementation; each was converted from the previous hex and verified to round-trip to the same 8-bit sRGB triple, so the rendered colour did not change.
+Use semantic CSS variables in components. The following values record the current implementation.
 
 ### Core tokens
 
 | Token | Role | Dark | Light |
 | --- | --- | --- | --- |
-| `--ubg` | Page | `oklch(16.41% 0.0044 84.59)` | `oklch(98.81% 0 none)` |
-| `--usurf` | Raised surface | `oklch(20.924% 0.0061 271.12)` | `oklch(97.865% 0.0017 247.84)` |
-| `--uwell` | Recessed surface | `oklch(19.595% 0.0062 271.09)` | `oklch(98.837% 0.0013 286.38)` |
-| `--uline` | Divider/border | `oklch(29.312% 0.0095 268.35)` | `oklch(92.455% 0.0058 264.53)` |
-| `--ufg` | Strong text | `oklch(96.696% 0.0029 264.54)` | `oklch(17.727% 0.0089 264.32)` |
-| `--ufg2` | General text | `oklch(79.999% 0.0126 259.82)` | `oklch(39.165% 0.0193 257.26)` |
-| `--ufg3` | Muted text | `oklch(65.792% 0.0151 258.36)` | `oklch(52.526% 0.0179 257.24)` |
-| `--uprim` | Primary/control fill | `oklch(96.696% 0.0029 264.54)` | `oklch(18.637% 0.0088 264.34)` |
-| `--uprimfg` | Primary/control contrast | `oklch(18.196% 0.0044 264.46)` | `oklch(100% 0 none)` |
-| `--upill` | Neutral pill | `oklch(25.618% 0.0098 268.29)` | `oklch(95.719% 0.0034 247.86)` |
-| `--key` | Accent/key | `oklch(71.374% 0.1434 254.62)` | `oklch(48.82% 0.2172 264.38)` |
-| `--ok` | Success | `oklch(77.294% 0.1535 163.22)` | `oklch(50.813% 0.1049 165.61)` |
-| `--bad` | Error/destructive | `oklch(71.063% 0.1661 22.22)` | `oklch(53.492% 0.2026 27.61)` |
-| `--warn` | Warning | `oklch(83.686% 0.1644 84.43)` | `oklch(52.939% 0.118 63.6)` |
+| `--ubg` | Page | `oklch(19.125% 0 none)` | `oklch(98.81% 0 none)` |
+| `--usurf` | Raised surface | `oklch(20.904% 0 none)` | `oklch(97.865% 0.0017 247.84)` |
+| `--uwell` | Recessed surface | `oklch(19.125% 0 none)` | `oklch(98.837% 0.0013 286.38)` |
+| `--uline` | Divider/border | `oklch(30.919% 0 none)` | `oklch(92.455% 0.0058 264.53)` |
+| `--ufg` | Strong text | `oklch(96.115% 0 none)` | `oklch(17.727% 0.0089 264.32)` |
+| `--ufg2` | General text | `oklch(81.406% 0 none)` | `oklch(39.165% 0.0193 257.26)` |
+| `--ufg3` | Muted text | `oklch(70.900% 0 none)` | `oklch(52.526% 0.0179 257.24)` |
+| `--uprim` | Primary/control fill | `oklch(96.115% 0 none)` | `oklch(18.637% 0.0088 264.34)` |
+| `--uprimfg` | Primary/control contrast | `oklch(19.125% 0 none)` | `oklch(100% 0 none)` |
+| `--upill` | Neutral pill | `oklch(26.448% 0 none)` | `oklch(95.719% 0.0034 247.86)` |
+| `--key` | Accent/key | `oklch(71.777% 0.14702 260.18)` | `oklch(48.82% 0.2172 264.38)` |
+| `--ok` | Success | `oklch(79.410% 0.12336 166.27)` | `oklch(50.813% 0.1049 165.61)` |
+| `--bad` | Error/destructive | `oklch(74.273% 0.13541 2.56)` | `oklch(53.492% 0.2026 27.61)` |
+| `--warn` | Warning | `oklch(81.988% 0.12042 77.87)` | `oklch(52.939% 0.118 63.6)` |
 
 Boolean state is two-tone, not accent blue. Keep `--key` for its existing accent roles. Colors do not authorize invented processing states; application state and visible labels must agree.
 
@@ -161,7 +163,7 @@ Never `ease-in` on UI. Never `transition: all`. A transition that moves or scale
 
 ### Font role tokens
 
-`--font-ui` (Urbanist), `--font-body` (IBM Plex Sans), `--font-mono` (IBM Plex Mono). Declare the family once in `tokens.css` and reference the role; do not retype a stack in a component.
+`--font-ui` (system sans), `--font-body` (system sans), `--font-mono` (IBM Plex Mono). Declare the family once in `tokens.css` and reference the role; do not retype a stack in a component.
 
 ### Specialist tokens
 
@@ -170,15 +172,15 @@ Never `ease-in` on UI. Never `transition: all`. A transition that moves or scale
 | `--uout` | `oklch(21.789% 0.0197 160.35)` | `oklch(97.248% 0.0099 155.1)` |
 | `--uoutline` | `oklch(32.17% 0.0429 158.45)` | `oklch(91.154% 0.0292 156.6)` |
 | `--uhl` | `oklch(28.257% 0.0395 257.77)` | `oklch(93.816% 0.0208 261.77)` |
-| `--uhead` | `oklch(19.13% 0 none)` | `oklch(100% 0 none)` |
+| `--uhead` | `oklch(20.904% 0 none)` | `oklch(100% 0 none)` |
 | `--uprompt` | `oklch(18.22% 0 none)` | `oklch(96.995% 0.0029 264.54)` |
 | `--upwell` | `oklch(15.907% 0 none)` | `oklch(100% 0 none)` |
 | `--uresult` | `oklch(22.645% 0 none)` | `oklch(100% 0 none)` |
-| `--urun` | `oklch(29.732% 0.0056 271.23)` | `oklch(100% 0 none)` |
-| `--urunfield` | `oklch(34.473% 0.0054 271.26)` | `oklch(100% 0 none)` |
-| `--urunwell` | `oklch(26.05% 0.0058 271.19)` | `oklch(97.865% 0.0017 247.84)` |
-| `--urunline` | `oklch(39.75% 0.0072 264.49)` | `oklch(92.455% 0.0058 264.53)` |
-| `--umenu` | `oklch(37.923% 0.0052 271.28)` | `oklch(100% 0 none)` |
+| `--urun` | `oklch(23.929% 0 none)` | `oklch(100% 0 none)` |
+| `--urunfield` | `oklch(26.862% 0 none)` | `oklch(100% 0 none)` |
+| `--urunwell` | `oklch(20.904% 0 none)` | `oklch(97.865% 0.0017 247.84)` |
+| `--urunline` | `oklch(34.070% 0 none)` | `oklch(92.455% 0.0058 264.53)` |
+| `--umenu` | `oklch(23.929% 0 none)` | `oklch(100% 0 none)` |
 | `--str` | `oklch(86.898% 0.0198 252.89)` | `oklch(37.17% 0.0392 257.29)` |
 | `--num` | `oklch(83.686% 0.1644 84.43)` | `oklch(52.939% 0.118 63.6)` |
 | `--p` | `oklch(64.045% 0.0189 256.32)` | `oklch(55.102% 0.0234 264.36)` |
@@ -201,14 +203,16 @@ Keep existing shadow tokens `--runshadow`, `--uheadshadow`, `--urunshadow`, `--u
 
 | Role | Family and fallback | Current sizing |
 | --- | --- | --- |
-| General UI and page headings | Urbanist, system-ui, sans-serif | Base 13px / 1.5; section titles 15px; page title 22px |
-| Explanatory content where specified | IBM Plex Sans, system-ui, sans-serif | Follow the existing component rule |
+| General UI and page headings | system-ui, sans-serif | Base 13px / 1.5; section titles 15px; page title 26px |
+| Explanatory content where specified | system-ui, sans-serif | Follow the existing component rule |
 | Code, values and metadata | IBM Plex Mono, monospace | Typically 11–12px; preserve existing per-component rules |
 | Tables | Inherited UI family | 14px / 1.5 |
 
-The actual body rule is Urbanist, not IBM Plex Sans. Font roles are not interchangeable. Use the existing weights and tabular numerals for comparable numeric values. Keep numbers and their units together.
+Body and controls share the native system sans. Font roles are not interchangeable. Use the existing weights and tabular numerals for comparable numeric values. Keep numbers and their units together.
 
-The showcase source entry loads Urbanist 400/500/600/700, IBM Plex Sans 400/500/600 and IBM Plex Mono 400/500/600 from Google Fonts. CSS fallbacks must remain usable if web fonts fail. An application importing only the component CSS must also supply the fonts. Deployment needing offline fonts must host them deliberately.
+The showcase source entry loads IBM Plex Mono 400/500/600 from Google Fonts. CSS fallbacks must remain usable if web fonts fail. An application importing only the component CSS must also supply the fonts. Deployment needing offline fonts must host them deliberately.
+
+Selected segments use a graphite fill and bright text in dark mode. The token budget pairs blue with lavender for completion tokens.
 
 The compact 13px UI, smaller metadata, table padding and component-specific dimensions preserve the approved design; they are exceptions to a generic 16px-body/8px-grid baseline. Do not silently enlarge or normalize them during transfer. Dense metadata is not the recommended style for long reading passages.
 
@@ -216,8 +220,10 @@ This is why the shared reset deliberately omits `input { font-size: max(16px, 1r
 
 ## Spacing, shape and layout
 
+Field labels and descriptions share a 4px gap, with 8px to the control. Stack related choice tiles 8px apart. Let tab groups and read-only label/value pairs wrap inside their available width. Use at least 44px on both axes for touch icon buttons and tab targets. Increased contrast strengthens panel and field boundaries in both themes.
+
 - Default structural rhythm uses 4/8px steps and 12/16/24px grouping. Preserve existing optical exceptions such as 7/11px button geometry.
-- Borders are generally 1px. Common containers use 8px corners; standard buttons use 7px. Rounded pills, switch tracks and slider thumbs retain their deliberate capsule shapes.
+- Borders are generally 1px. Common containers use 10px corners; standard buttons use 10px. Rounded pills, switch tracks and slider thumbs retain their deliberate capsule shapes.
 - Standard buttons are 30px high; neutral chips are 28px. Existing small variants keep their own dimensions.
 - Tables retain 6px vertical and 16px horizontal cell padding. Contained tables use 8px corners. Do not restore the earlier 12px vertical padding.
 - Lay content out in normal flex/grid flow. Reserve absolute positioning for intentional overlays, chrome and decorative mosaic layers.
@@ -320,7 +326,7 @@ Goldfin components are the application-facing API. Bits UI remains an upstream i
 - CopyButton uses the browser clipboard and reports failure; clipboard availability depends on the browser context. On success the label swaps to "Copied!" and returns to its default label afterwards. The two labels are one overlapping cell, so the swap never resizes the button, and the swap is decorative — the status line carries the announcement.
 - SplitPane currently collapses/restores a pane. It is not a draggable splitter.
 - BudgetBar displays derived example values; it is not billing or a model-pricing authority.
-- Chips, pills and status selection use existing tokens and explicit labels.
+- Status chips pair an explicit label and dot with a 10% tonal fill. Use an outlined button for secondary actions, a filled button for the primary action, underlined tabs for views, and inset segments for short mode switches. FileDrop highlights the target while a file is dragged over it.
 - `FieldGroup` renders its label, optional aside and content with no divider of its own. A stacked-group rule was removed: the only composition using it wanted the groups read as one block, and a divider there was noise. Separate the groups in CSS at the call site if a future composition needs it.
 
 ## Public inventory

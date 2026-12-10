@@ -105,7 +105,7 @@ For a table, sort keys must contain the appropriate raw values: numeric bytes / 
 
 ## Design and behavior
 
-- The repository root `DESIGN.md` is the design authority: IBM Plex Sans / Urbanist / IBM Plex Mono, dark-first cool neutrals, matching light tokens, compact tables and two-tone controls. It supersedes the original HTML reference and the older Inter / white / blue memory.
+- The repository root `DESIGN.md` is the design authority: system sans and IBM Plex Mono, dark-first graphite surfaces, matching light tokens, compact tables and two-tone controls. It supersedes the original HTML reference and the older Inter / white / blue memory.
 - `src/goldfin.css` contains the existing token and component styles plus the Bits-element mappings. Theme overrides live on `body[data-theme="light"]`, so portaled menus and dialogs inherit them. Tokens remain centralized; no Tailwind or additional styling framework.
 - Fonts use the original Google Fonts stylesheet with CSS fallbacks. Network access is needed for those web fonts; provide your own hosted copies if the deployment requires offline fonts.
 - The slider uses Bits UI thumb / range elements instead of native range pseudo-elements, retaining the oval grip and small / disabled variants.
