@@ -314,7 +314,7 @@ Goldfin components are the application-facing API. Bits UI remains an upstream i
 ### Loading and timelines
 
 - Preserve the ring/dot loaders and supplied 12 loading patterns.
-- A loading button keeps one size across every state. While an operation runs, the spinner replaces the text: the label keeps its box and is only hidden, and the spinner is centred over the whole button rather than sitting beside the text. The text returns when the operation finishes. A dialog or form trigger is the standard button size and is not stretched by its container.
+- A loading button keeps one size across every state. During an operation a dotted spinner sits beside the working label. An icon-only button centers the spinner. The text returns when the operation finishes. A dialog or form trigger is the standard button size and is not stretched by its container.
 - Loading state must describe a real operation or clearly labeled local example. Cancellation and stale callbacks must not revive an outdated result.
 - Preserve the 11 timeline layouts, status markers/connectors and native collapsible disclosures; no avatars.
 - Show the application's real state with text as well as visual cues. Sample events are not production records.
