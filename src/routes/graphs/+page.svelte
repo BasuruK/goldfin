@@ -163,22 +163,17 @@
                   <p id={`rename-error-${graph.id}`} class="folder-rename-error" role="alert">{renameDraft.error}</p>
                 {/if}
               {:else}
-                <button
-                  id={`rename-graph-${graph.id}`}
-                  class="folder-name"
-                  type="button"
-                  aria-label={`Rename ${graph.name}`}
-                  title="Double-click to rename"
-                  ondblclick={() => void startRename(graph.id, graph.name)}
-                  onclick={(event) => {
-                    if (event.detail === 0 || (event instanceof PointerEvent && event.pointerType === 'touch')) {
-                      void startRename(graph.id, graph.name);
-                    }
-                  }}
-                >
+                <span class="folder-name">
                   {graph.name}
-                  <span class="folder-edit" aria-hidden="true"><Icon name="edit" size={9} /></span>
-                </button>
+                  <button
+                    id={`rename-graph-${graph.id}`}
+                    class="folder-edit"
+                    type="button"
+                    aria-label={`Rename ${graph.name}`}
+                    title="Rename"
+                    onclick={() => void startRename(graph.id, graph.name)}
+                  ><Icon name="edit" size={9} /></button>
+                </span>
               {/if}
               <span>{graph.nodes.length} {graph.nodes.length === 1 ? 'node' : 'nodes'}</span>
             </div>
@@ -216,10 +211,11 @@
   .graph-list {
     list-style: none;
     margin: 0;
-    padding: 0;
+    /* Leave room above each row for the sheets that pop out on hover. */
+    padding: 24px 0 0;
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(min(100%, 210px), 1fr));
-    gap: 24px 18px;
+    gap: 48px 18px;
   }
 
   .graph-folder {
@@ -346,19 +342,13 @@
     background: linear-gradient(105deg, oklch(100% 0 none / 0.70), oklch(100% 0 none / 0.23));
   }
 
-  .folder-name {
+  .folder-front .folder-name {
     position: relative;
     justify-self: center;
     max-inline-size: 100%;
-    padding: 0;
-    border: 0;
-    border-radius: 3px;
-    background: transparent;
     color: inherit;
     text-align: center;
     overflow-wrap: anywhere;
-    cursor: text;
-    pointer-events: auto;
     font: 700 16px/1.2 var(--font-ui);
   }
 
@@ -370,14 +360,17 @@
     place-items: center;
     inline-size: 14px;
     block-size: 14px;
+    padding: 0;
+    border: 0;
     border-radius: 50%;
     background: var(--uprim);
     color: var(--uprimfg);
-    opacity: 0;
-    pointer-events: none;
+    cursor: pointer;
+    pointer-events: auto;
   }
 
-  .folder-name:focus-visible .folder-edit { opacity: 1; }
+  /* Widen the hit area of the small badge without growing it. */
+  .folder-edit::before { content: ''; position: absolute; inset: -10px; }
 
   .folder-rename {
     display: grid;
@@ -426,7 +419,9 @@
   .folder-card:has(.folder-link:active) .folder-panel::before { background-color: var(--folder-base); }
 
   @media (hover: hover) and (pointer: fine) {
-    .folder-card:hover .folder-edit { opacity: 1; }
+    .folder-edit { opacity: 0; }
+    .folder-card:hover .folder-edit,
+    .folder-edit:focus-visible { opacity: 1; }
   }
 
   @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {

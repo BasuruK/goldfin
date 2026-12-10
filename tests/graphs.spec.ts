@@ -181,10 +181,10 @@ test('folds the nodes past the third into a stack on a folder with more than thr
   await expect(page.getByText('4 nodes')).toBeVisible();
 });
 
-test('double-click renames a folder in place and Escape cancels an unsaved name', async ({ page }) => {
+test('the edit badge renames a folder in place and Escape cancels an unsaved name', async ({ page }) => {
   await mockGraphApi(page, seedGraphs());
   await page.goto('/graphs/');
-  await page.getByRole('button', { name: 'Rename Invoices', exact: true }).dblclick();
+  await page.getByRole('button', { name: 'Rename Invoices', exact: true }).click();
   const input = graphNameInput(page);
   await expect(input).toBeFocused();
   await expect(input).toHaveValue('Invoices');
@@ -193,7 +193,7 @@ test('double-click renames a folder in place and Escape cancels an unsaved name'
   await expect(input).toBeHidden();
   await expect(page.getByRole('button', { name: 'Rename Invoices', exact: true })).toBeFocused();
 
-  await page.getByRole('button', { name: 'Rename Invoices', exact: true }).dblclick();
+  await page.getByRole('button', { name: 'Rename Invoices', exact: true }).click();
   await input.fill('Paid invoices');
   const patch = page.waitForRequest(request =>
     request.method() === 'PATCH' && new URL(request.url()).pathname === '/api/v1/workflows/g1'

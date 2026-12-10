@@ -221,8 +221,12 @@
     .grouped .pile,
     .grouped .nodes,
     .grouped .wires { transition: opacity var(--duration-menu) var(--ease-out); }
-    .folder-preview { transition: translate var(--duration-menu) var(--ease-out); }
-    :global(.folder-card:hover) .folder-preview { translate: 0 -8px; }
+    .folder-preview {
+      transform-origin: 50% 100%;
+      /* Slight overshoot so the sheets spring out of the folder. */
+      transition: translate 320ms cubic-bezier(0.34, 1.4, 0.64, 1), rotate 320ms cubic-bezier(0.34, 1.4, 0.64, 1);
+    }
+    :global(.folder-card:hover) .folder-preview { translate: 0 -50px; rotate: -7deg; }
     :global(.folder-card:hover) .wire-pulse {
       opacity: 1;
       animation: wire-flow 1s linear infinite;
