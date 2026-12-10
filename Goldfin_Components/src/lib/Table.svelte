@@ -23,7 +23,7 @@
     columns = [],
     rows = [],
     label = 'Table',
-    variant = 'contained',
+    variant = 'plain',
     cell,
     rowKey = 'id',
     caption = '',

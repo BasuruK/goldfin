@@ -225,7 +225,7 @@ Field labels and descriptions share a 4px gap, with 8px to the control. Stack re
 - Default structural rhythm uses 4/8px steps and 12/16/24px grouping. Preserve existing optical exceptions such as 7/11px button geometry.
 - Borders are generally 1px. Common containers use 10px corners; standard buttons use 10px. Rounded pills, switch tracks and slider thumbs retain their deliberate capsule shapes.
 - Standard buttons are 30px high; neutral chips are 28px. Existing small variants keep their own dimensions.
-- Tables retain 6px vertical and 16px horizontal cell padding. Contained tables use 8px corners. Do not restore the earlier 12px vertical padding.
+- Tables retain 6px vertical and 16px horizontal cell padding. The default table is a ruled list. Contained tables use 10px corners. Do not restore the earlier 12px vertical padding.
 - Lay content out in normal flex/grid flow. Reserve absolute positioning for intentional overlays, chrome and decorative mosaic layers.
 - Keep `@layer od-layout` first in the shared stylesheet. Compose existing `od-row`, `od-field`, `od-fill`, `od-stat`, `od-cell`, `od-tile` and `od-screen` primitives.
 - Stacked labels, helpers, values and captions are separate block-level pieces. Data can truncate or clamp only when the full value remains accessible. Authored headings and action labels must fit without truncation.
