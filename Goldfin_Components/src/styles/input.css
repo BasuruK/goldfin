@@ -3,7 +3,7 @@
   height: 36px;
   padding: 0 10px;
   border: 1px solid var(--urunline);
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   background: var(--urunfield);
   color: var(--ufg);
   font: 400 13px var(--font-mono);
@@ -36,7 +36,7 @@
   height: 36px;
   padding: 0 10px;
   border: 1px solid var(--urunline);
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   background: var(--urunfield);
 
   &:focus-within {

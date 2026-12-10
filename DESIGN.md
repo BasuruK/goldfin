@@ -103,7 +103,7 @@ The original `goldfin-ds/components.html` is a historical reference snapshot, no
 
 ## Visual character
 
-The dark reference uses a #141414 canvas, #181818 panels and #1F1F1F floating surfaces. Keep headings and status together at the leading edge, secondary metadata below, and actions at the trailing edge. Use thin tonal dividers within panels. Reserve saturated marks for data and status, with text or symbols alongside. Use 10px panel and control corners, and capsule status badges. Use the monospace role for code and precise values. The component review board lives in [the design prototype](prototypes/component-review.html).
+The dark reference uses a #141414 canvas, #181818 panels and #1F1F1F floating surfaces. Keep headings and status together at the leading edge, secondary metadata below, and actions at the trailing edge. Use thin tonal dividers within panels. Reserve saturated marks for data and status, with text or symbols alongside. Use 10px panel and control corners, and capsule status badges. Use the monospace role for code and precise values.
 
 Compact, dark-first, neutral tooling. Hierarchy comes from type, alignment, space and subdued surfaces. Primary actions and boolean controls use opposing light/dark tones. Semantic color communicates meaning in conjunction with text or an icon.
 
