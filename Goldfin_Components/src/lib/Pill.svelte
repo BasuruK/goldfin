@@ -20,7 +20,7 @@
     block-size: 28px;
     padding: 0 10px;
     border: 0;
-    border-radius: 7px;
+    border-radius: 999px;
     background: var(--upill);
     color: var(--ufg);
     font: 600 13.5px var(--font-ui);
