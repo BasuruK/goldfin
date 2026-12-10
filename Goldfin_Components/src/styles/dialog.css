@@ -11,7 +11,7 @@
   max-height: calc(100vh - 64px);
   padding: 0;
   border: 1px solid var(--urunline);
-  border-radius: 12px;
+  border-radius: var(--radius-panel);
   background: var(--urun);
   color: var(--ufg2);
   box-shadow: var(--umenushadow);
@@ -24,7 +24,7 @@
   isolation: isolate;
   display: flex;
   align-items: center;
-  gap: 11px;
+  gap: 12px;
   min-height: var(--modal-header-height);
   padding: 16px 18px;
 }
@@ -35,11 +35,11 @@
   content: '';
   position: absolute;
   inset-block-start: 0;
-  inset-inline-start: 0;
-  inline-size: 100%;
+  inset-inline-end: 0;
+  inline-size: min(30%, 6rem);
   block-size: 100%;
-  border-start-start-radius: 11px;
-  border-start-end-radius: 11px;
+  border-start-start-radius: calc(var(--radius-panel) - 1px);
+  border-start-end-radius: calc(var(--radius-panel) - 1px);
   background: var(--modal-mosaic-tone);
   opacity: var(--modal-mosaic-opacity);
   pointer-events: none;
@@ -84,7 +84,7 @@
 .modal-title {
   margin: 0;
   font-size: 15px;
-  font-weight: 700;
+  font-weight: 600;
   line-height: 1.35;
   color: var(--ufg);
 }
@@ -121,7 +121,7 @@
 }
 
 .modal-body {
-  padding-block: 10px 12px;
+  padding-block: 12px 16px;
   padding-inline: 18px;
 }
 
@@ -168,6 +168,7 @@
 
 /* Cancel + primary share equal column width so neither shrinks to its label. */
 .modal-foot-actions {
+  margin-inline-start: auto;
   display: grid;
   grid-template-columns: repeat(2, minmax(4.75rem, 1fr));
   gap: 8px;
@@ -205,16 +206,16 @@
   position: absolute;
   z-index: 0;
   inset-block-start: 0;
-  inset-inline-start: 0;
-  inline-size: 100%;
+  inset-inline-end: 0;
+  inline-size: min(30%, 6rem);
   block-size: 100%;
   display: grid;
   grid-template-columns: repeat(var(--mosaic-columns, 1), 8px);
   grid-auto-rows: 8px;
   gap: 2px;
   align-content: start;
-  border-start-start-radius: 11px;
-  border-start-end-radius: 11px;
+  border-start-start-radius: calc(var(--radius-panel) - 1px);
+  border-start-end-radius: calc(var(--radius-panel) - 1px);
   overflow: clip;
   color: var(--modal-mosaic-tone);
   opacity: var(--modal-mosaic-opacity);
