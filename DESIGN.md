@@ -279,7 +279,7 @@ Goldfin components are the application-facing API. Bits UI remains an upstream i
 
 - Ordinary forms use `Dialog`; confirmations use `ConfirmDialog`.
 - Titles and descriptions share the mosaic header, left-aligned and vertically centered with the icon. Form fields stay below the header.
-- Place the mosaic at the trailing edge of the header and align paired footer actions to the right. Keep the subtle icon drop shadow and separated footer across confirmation, deletion and suite creation.
+- The mosaic band spans the full header. Align paired footer actions to the right. Keep the subtle icon drop shadow and separated footer across confirmation, deletion and suite creation.
 - Tile pitch is 10px; column delays are 60ms. The 5-second cycle contains a broad 1.2-second pulse, traveling left to right. Each tile has randomized intensity; peaks refresh each pass.
 - The mosaic band is masked from `--modal-header-height`, not from the header's rendered height. A header grows when its description wraps, and a percentage mask made the decoration render at two different sizes for no reason other than line count; a test asserts two dialogs with different header heights resolve to the same mask.
 - Mosaic content is decorative and aria-hidden. The observer/listener are cleaned up on unmount, and animation pauses when the document is hidden.

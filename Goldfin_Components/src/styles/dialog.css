@@ -35,8 +35,8 @@
   content: '';
   position: absolute;
   inset-block-start: 0;
-  inset-inline-end: 0;
-  inline-size: min(30%, 6rem);
+  inset-inline-start: 0;
+  inline-size: 100%;
   block-size: 100%;
   border-start-start-radius: calc(var(--radius-panel) - 1px);
   border-start-end-radius: calc(var(--radius-panel) - 1px);
@@ -206,8 +206,8 @@
   position: absolute;
   z-index: 0;
   inset-block-start: 0;
-  inset-inline-end: 0;
-  inline-size: min(30%, 6rem);
+  inset-inline-start: 0;
+  inline-size: 100%;
   block-size: 100%;
   display: grid;
   grid-template-columns: repeat(var(--mosaic-columns, 1), 8px);
