@@ -1,65 +1,128 @@
 <script lang="ts">
+  import { Spring, prefersReducedMotion } from 'svelte/motion';
+  import { MediaQuery } from 'svelte/reactivity';
   import { Icon } from '$goldfin/lib/index.js';
   import { graphEdges } from '../graph-model.ts';
   import type { SavedWorkflow } from './api.ts';
 
-  const previewHeight = 158;
-  let { nodes }: { nodes: SavedWorkflow['nodes'] } = $props();
+  type Place = { x: number; y: number; angle: number };
 
-  // Past three nodes the folder rests as one pile; hover fans out three and wires the rest as a smaller pile.
-  const grouped = $derived(nodes.length > 3);
+  const previewHeight = 158;
+  const nodeHeight = 62;
+  const moreHeight = 28;
+  // Each resting sheet sits a little off the one above it, like a stack of paper.
+  const restOffsets: Place[] = [
+    { x: 0, y: 0, angle: -3 },
+    { x: 5, y: 3, angle: 4 },
+    { x: -4, y: 5, angle: -6 },
+    { x: 8, y: 8, angle: 7 }
+  ];
+  const restCenterY = 54;
+
+  let { nodes, open = false }: { nodes: SavedWorkflow['nodes']; open?: boolean } = $props();
+
+  let width = $state(0);
+  // Touch has no hover, so it always sees the spread graph.
+  const canHover = new MediaQuery('(hover: hover) and (pointer: fine)');
+  const target = $derived(open || !canHover.current ? 1 : 0);
+  const spring = Spring.of(() => target, { stiffness: 0.14, damping: 0.5 });
+  const t = $derived(prefersReducedMotion.current ? target : spring.current);
+
   const visible = $derived(nodes.slice(0, 3));
-  const nodeWidth = $derived(visible.length === 3 ? 31 : 49);
-  const centerY = $derived(grouped ? [50, 60, 54] : visible.length === 3 ? [46, 58, 64] : [46, 72]);
-  const moreY = 104;
+  const more = $derived(Math.max(0, nodes.length - 3));
+  const nodeWidth = $derived(width * (visible.length === 3 ? 0.31 : visible.length === 2 ? 0.4 : 0.49));
+  const moreWidth = $derived(nodeWidth * 0.9);
+
+  // Spread out of the folder: first to the top left, middle to the top centre, last to the top right.
+  const openPlaces = $derived.by((): Place[] => {
+    const half = nodeWidth / 2;
+    if (visible.length === 3) {
+      return [
+        { x: half, y: 0, angle: -9 },
+        { x: width / 2, y: -10, angle: -2 },
+        { x: width - half, y: 0, angle: 8 }
+      ];
+    }
+    if (visible.length === 2) return [{ x: half, y: 0, angle: -8 }, { x: width - half, y: -4, angle: 7 }];
+    return [{ x: width / 2, y: -4, angle: -4 }];
+  });
+
+  const mix = (from: number, to: number) => from + (to - from) * t;
+  const restPlace = (index: number): Place => {
+    const offset = restOffsets[index] ?? { x: 0, y: 0, angle: 0 };
+    return { x: width / 2 + offset.x, y: restCenterY + offset.y, angle: offset.angle };
+  };
+  const place = (rest: Place, spread: Place): Place => ({
+    x: mix(rest.x, spread.x),
+    y: mix(rest.y, spread.y),
+    angle: mix(rest.angle, spread.angle)
+  });
+
   const positions = $derived(visible.map((node, index) => ({
     node,
     index,
-    x: (index + 0.5) * 100 / visible.length,
-    y: centerY[index] ?? 50
+    ...place(restPlace(index), openPlaces[index] ?? restPlace(index))
   })));
+  const morePlace = $derived.by(() => {
+    const last = openPlaces[2];
+    const spread = last
+      ? { x: width - moreWidth / 2, y: last.y + nodeHeight / 2 + 22 + moreHeight / 2, angle: 4 }
+      : restPlace(3);
+    return place(restPlace(3), spread);
+  });
+
+  const radians = (angle: number) => angle * Math.PI / 180;
+  // A point on the node's rim, turned with the node: side ±1 is a port, end ±1 is the bottom or top.
+  function rim(at: Place, nodeW: number, nodeH: number, side: number, end = 0) {
+    const cos = Math.cos(radians(at.angle));
+    const sin = Math.sin(radians(at.angle));
+    const dx = side * nodeW / 2;
+    const dy = end * nodeH / 2;
+    return { x: at.x + dx * cos - dy * sin, y: at.y + dx * sin + dy * cos };
+  }
+
   const byId = $derived(new Map(positions.map(position => [position.node.id, position])));
   const wires = $derived.by(() => {
-    // Route a wire between the outer nodes above the middle node.
-    const arcY = (centerY[1] ?? 50) - 40;
     const list = graphEdges(visible).flatMap(edge => {
       const source = byId.get(edge.source);
       const target = byId.get(edge.target);
       if (!source || !target || source === target) return [];
 
-      const offset = Math.sign(target.x - source.x) * nodeWidth / 2;
-      const sourceX = source.x + offset;
-      const targetX = target.x - offset;
-      const middle = (source.x + target.x) / 2;
-      const start = `M ${sourceX} ${source.y}`;
-      const overMiddle = Math.abs(target.index - source.index) > 1;
-      const path = overMiddle
-        ? `${start} C ${sourceX} ${arcY}, ${middle} ${arcY}, ${middle} ${arcY} S ${targetX} ${arcY}, ${targetX} ${target.y}`
-        : `${start} C ${middle} ${source.y}, ${middle} ${target.y}, ${targetX} ${target.y}`;
-      return [{
-        id: edge.id,
-        label: `${source.node.name} connects to ${target.node.name}`,
-        path
-      }];
+      const direction = Math.sign(target.x - source.x) || 1;
+      const start = rim(source, nodeWidth, nodeHeight, direction);
+      const end = rim(target, nodeWidth, nodeHeight, -direction);
+      let path: string;
+      if (Math.abs(target.index - source.index) > 1) {
+        // Dip under the middle node instead of crossing it.
+        const low = Math.max(...positions.map(position => position.y)) + nodeHeight / 2 + 24;
+        path = `M ${start.x} ${start.y} C ${start.x + direction * 24} ${low}, ${end.x - direction * 24} ${low}, ${end.x} ${end.y}`;
+      } else {
+        const bend = (end.x - start.x) / 2;
+        path = `M ${start.x} ${start.y} C ${start.x + bend} ${start.y}, ${end.x - bend} ${end.y}, ${end.x} ${end.y}`;
+      }
+      return [{ id: edge.id, label: `${source.node.name} connects to ${target.node.name}`, path }];
     });
     const last = positions[2];
-    if (grouped && last) {
+    if (more && last) {
+      const start = rim(last, nodeWidth, nodeHeight, 0, 1);
+      const end = rim(morePlace, moreWidth, moreHeight, 0, -1);
+      const bend = (end.y - start.y) / 2;
       list.push({
         id: 'more',
-        label: `${last.node.name} connects to ${nodes.length - 3} more`,
-        path: `M ${last.x} ${last.y + 31} L ${last.x} ${moreY - 14}`
+        label: `${last.node.name} connects to ${more} more`,
+        path: `M ${start.x} ${start.y} C ${start.x} ${start.y + bend}, ${end.x} ${end.y - bend}, ${end.x} ${end.y}`
       });
     }
     return list;
   });
 </script>
 
-<div class="folder-preview" class:grouped dir="ltr" style:block-size={`${previewHeight}px`}>
-  {#if wires.length}
+<div class="folder-preview" dir="ltr" style:block-size={`${previewHeight}px`} bind:clientWidth={width}>
+  {#if wires.length && width}
     <svg
       class="wires"
-      viewBox={`0 0 100 ${previewHeight}`}
-      preserveAspectRatio="none"
+      viewBox={`0 0 ${width} ${previewHeight}`}
+      style:opacity={Math.min(1, Math.max(0, t))}
       role="img"
       aria-label={wires.map(wire => wire.label).join('. ')}
     >
@@ -70,21 +133,31 @@
     </svg>
   {/if}
   <ul class="nodes" aria-label="Node preview">
-    {#each positions as { node, x, y } (node.id)}
-      <li class="node" style:inset-inline-start={`${x}%`} style:inset-block-start={`${y}px`} style:inline-size={`${nodeWidth}%`}>
+    {#each positions as { node, index, x, y, angle } (node.id)}
+      <li
+        class="node"
+        style:inset-inline-start={`${x}px`}
+        style:inset-block-start={`${y}px`}
+        style:inline-size={`${nodeWidth}px`}
+        style:rotate={`${angle}deg`}
+        style:z-index={4 - index}
+      >
         <span class="node-icon" aria-hidden="true"><Icon name="panel" size={20} /></span>
         <span class="node-name" dir="auto" title={node.name}>{node.name}</span>
       </li>
     {/each}
-    {#if grouped}
-      <li class="node stack" style:inset-inline-start={`${positions[2]?.x}%`} style:inset-block-start={`${moreY}px`} style:inline-size={`${nodeWidth * 0.9}%`}>
-        <span class="node-name">+{nodes.length - 3} more</span>
+    {#if more}
+      <li
+        class="node stack"
+        style:inset-inline-start={`${morePlace.x}px`}
+        style:inset-block-start={`${morePlace.y}px`}
+        style:inline-size={`${moreWidth}px`}
+        style:rotate={`${morePlace.angle}deg`}
+      >
+        <span class="node-name">+{more} more</span>
       </li>
     {/if}
   </ul>
-  {#if grouped}
-    <div class="pile" aria-hidden="true"><Icon name="panel" size={20} /></div>
-  {/if}
 </div>
 
 <style>
@@ -98,15 +171,13 @@
     inset: 0;
     inline-size: 100%;
     block-size: 100%;
+    overflow: visible;
     fill: none;
     stroke-linecap: round;
   }
 
   .wire,
-  .wire-pulse {
-    vector-effect: non-scaling-stroke;
-    stroke-width: 2px;
-  }
+  .wire-pulse { stroke-width: 2px; }
 
   .wire { stroke: var(--folder-foot); }
 
@@ -134,6 +205,7 @@
     background: var(--uhead);
     color: var(--ufg);
     text-align: center;
+    box-shadow: 0 2px 4px oklch(0% 0 none / 0.25);
   }
 
   .node::before,
@@ -150,29 +222,17 @@
     background: var(--folder-base);
   }
 
+  .node::before { inset-inline-start: -4px; }
+  .node::after { inset-inline-end: -4px; }
+
   .stack {
     /* Two offset sheets behind the card read as a pile of nodes. */
     block-size: 28px;
     box-shadow: 3px 3px 0 -1px var(--uhead), 3px 3px 0 var(--uline), 6px 6px 0 -1px var(--uhead), 6px 6px 0 var(--uline);
   }
 
-  .pile {
-    position: absolute;
-    inset-block-start: 50px;
-    inset-inline-start: 50%;
-    translate: -50% -50%;
-    display: none;
-    place-items: center;
-    inline-size: 40%;
-    block-size: 62px;
-    box-sizing: border-box;
-    border: 1px solid var(--uline);
-    border-radius: var(--radius-control);
-    background: var(--uhead);
-    color: var(--key);
-    /* Three sheets fanned behind the top card. */
-    box-shadow: 5px 5px 0 -1px var(--uhead), 5px 5px 0 var(--uline), -5px 4px 0 -1px var(--uhead), -5px 4px 0 var(--uline), 10px 9px 0 -1px var(--uhead), 10px 9px 0 var(--uline);
-  }
+  .stack::before,
+  .stack::after { display: none; }
 
   .stack .node-name {
     -webkit-line-clamp: 1;
@@ -180,12 +240,6 @@
     white-space: nowrap;
     font-size: 12px;
   }
-
-  .stack::before,
-  .stack::after { display: none; }
-
-  .node::before { inset-inline-start: -4px; }
-  .node::after { inset-inline-end: -4px; }
 
   .node-icon {
     display: grid;
@@ -207,26 +261,7 @@
     font: 600 14px/14px var(--font-ui);
   }
 
-  /* Touch and keyboard have no hover, so they always see the expanded graph. */
-  @media (hover: hover) and (pointer: fine) {
-    .grouped .pile { display: grid; }
-    .grouped .nodes,
-    .grouped .wires { opacity: 0; }
-    :global(.folder-card:hover) .grouped .nodes,
-    :global(.folder-card:hover) .grouped .wires { opacity: 1; }
-    :global(.folder-card:hover) .pile { opacity: 0; }
-  }
-
   @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
-    .grouped .pile,
-    .grouped .nodes,
-    .grouped .wires { transition: opacity var(--duration-menu) var(--ease-out); }
-    .folder-preview {
-      transform-origin: 50% 100%;
-      /* Slight overshoot so the sheets spring out of the folder. */
-      transition: translate 320ms cubic-bezier(0.34, 1.4, 0.64, 1), rotate 320ms cubic-bezier(0.34, 1.4, 0.64, 1);
-    }
-    :global(.folder-card:hover) .folder-preview { translate: 0 -50px; rotate: -7deg; }
     :global(.folder-card:hover) .wire-pulse {
       opacity: 1;
       animation: wire-flow 1s linear infinite;

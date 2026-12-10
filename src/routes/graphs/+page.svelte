@@ -15,6 +15,8 @@
   } from '#lib/graphs/store.svelte.js';
 
   let createOpen = $state(false);
+  // The folder whose sheets are spread, by pointer hover or keyboard focus.
+  let openGraphId = $state<string | null>(null);
   let renameDraft = $state<{ id: string; name: string; saving: boolean; error: string } | null>(null);
   let renameInput = $state<HTMLInputElement>();
 
@@ -126,9 +128,19 @@
     <ul class="graph-list">
       {#each graphStore.graphs as graph (graph.id)}
         <li class="graph-folder">
-          <div class="folder-card">
+          <div
+            class="folder-card"
+            role="group"
+            aria-label={graph.name}
+            onpointerenter={() => (openGraphId = graph.id)}
+            onpointerleave={() => (openGraphId = null)}
+            onfocusin={() => (openGraphId = graph.id)}
+            onfocusout={(event) => {
+              if (!event.currentTarget.contains(event.relatedTarget as Node | null)) openGraphId = null;
+            }}
+          >
             <a class="folder-link" href={`/graphs/editor/?id=${encodeURIComponent(graph.id)}`} aria-label={graph.name}></a>
-            <FolderNodePreview nodes={graph.nodes} />
+            <FolderNodePreview nodes={graph.nodes} open={openGraphId === graph.id} />
             <div class="folder-front">
               <div class="folder-panel" aria-hidden="true">
                 <span class="folder-rim"></span>
