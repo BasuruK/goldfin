@@ -30,6 +30,8 @@ interface SavedWorkflowNode {
 export interface SavedWorkflow {
   id: string;
   name: string;
+  /** The folder colour the operator picked; absent means the list position picks it. */
+  color?: string;
   nodes: SavedWorkflowNode[];
   createdAt: string;
   updatedAt: string;
@@ -96,12 +98,19 @@ function parseNode(value: unknown): SavedWorkflowNode {
 
 function parseWorkflow(value: unknown): SavedWorkflow {
   if (!isJsonRecord(value)) throw malformed();
-  const { id, name, nodes, createdAt, updatedAt } = value;
+  const { id, name, color, nodes, createdAt, updatedAt } = value;
   if (typeof id !== 'string' || typeof name !== 'string' || typeof createdAt !== 'string' || typeof updatedAt !== 'string') {
     throw malformed();
   }
   if (!Array.isArray(nodes)) throw malformed();
-  return { id, name, createdAt, updatedAt, nodes: nodes.map(parseNode) };
+  return {
+    id,
+    name,
+    ...(typeof color === 'string' ? { color } : {}),
+    createdAt,
+    updatedAt,
+    nodes: nodes.map(parseNode)
+  };
 }
 
 function probeNodeCore(value: Record<string, unknown>): WorkflowProbeNode {
@@ -232,6 +241,15 @@ export async function renameWorkflow(id: string, name: string): Promise<SavedWor
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json; charset=utf-8' },
     body: JSON.stringify({ name })
+  });
+  return parseWorkflow(record);
+}
+
+export async function recolorWorkflow(id: string, color: string): Promise<SavedWorkflow> {
+  const record = await requestJson(`${WORKFLOWS_PATH}/${encodeURIComponent(id)}`, REJECTED, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json; charset=utf-8' },
+    body: JSON.stringify({ color })
   });
   return parseWorkflow(record);
 }

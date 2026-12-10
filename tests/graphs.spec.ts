@@ -11,6 +11,7 @@ interface GraphNode {
 interface Graph {
   id: string;
   name: string;
+  color?: string;
   nodes: GraphNode[];
   createdAt: string;
   updatedAt: string;
@@ -37,6 +38,11 @@ function seedGraphs(): Graph[] {
   ];
 }
 
+function patchFields(graph: Graph, body: Record<string, unknown>): void {
+  if (typeof body.name === 'string') graph.name = body.name;
+  if (typeof body.color === 'string') graph.color = body.color;
+}
+
 async function fulfillItemRoute(
   route: Route,
   graphs: Graph[],
@@ -59,7 +65,7 @@ async function fulfillItemRoute(
       await route.fulfill({ status: 404, json: { message: 'Workflow not found.' } });
       return;
     }
-    graph.name = typeof body.name === 'string' ? body.name : graph.name;
+    patchFields(graph, body);
     if (method === 'PUT') {
       puts.push({ id, body });
       if (Array.isArray(body.nodes)) graph.nodes = body.nodes as GraphNode[];
@@ -179,6 +185,20 @@ test('folds the nodes past the third into a stack on a folder with more than thr
   await expect(preview.getByText('+1 more', { exact: true })).toBeVisible();
   await expect(preview.getByText('Export', { exact: true })).toHaveCount(0);
   await expect(page.getByText('4 nodes')).toBeVisible();
+});
+
+test('picking a folder color saves it and keeps it after a reload', async ({ page }) => {
+  await mockGraphApi(page, seedGraphs());
+  await page.goto('/graphs/');
+  const colors = page.getByRole('radiogroup', { name: 'Color of Invoices' });
+  const patch = page.waitForRequest(request =>
+    request.method() === 'PATCH' && new URL(request.url()).pathname === '/api/v1/workflows/g1'
+  );
+  await colors.getByRole('radio', { name: 'orange' }).check();
+  assert.deepEqual((await patch).postDataJSON(), { color: 'orange' });
+  await page.reload();
+  await expect(page.getByRole('radiogroup', { name: 'Color of Invoices' }).getByRole('radio', { name: 'orange' })).toBeChecked();
+  await expect(page.locator('.graph-folder[data-color="orange"]')).toHaveCount(1);
 });
 
 test('the edit badge renames a folder in place and Escape cancels an unsaved name', async ({ page }) => {

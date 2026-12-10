@@ -9,11 +9,15 @@ import {
   deleteWorkflow,
   getWorkflow,
   listWorkflows,
+  recolorWorkflow,
   renameWorkflow,
   type SavedWorkflow
 } from '../workflows/api.ts';
 
-export { createWorkflow, deleteWorkflow, getWorkflow, listWorkflows, renameWorkflow, type SavedWorkflow };
+export { createWorkflow, deleteWorkflow, getWorkflow, listWorkflows, recolorWorkflow, renameWorkflow, type SavedWorkflow };
+
+/** Folder colours an operator can pick; the API refuses any other value. */
+export const FOLDER_COLORS = ['blue', 'purple', 'orange'] as const;
 
 const UPDATED_AT_FORMAT = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 

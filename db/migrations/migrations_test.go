@@ -371,7 +371,7 @@ func TestFoundryLLMMigrationRefusesRollbackWhileLLMConnectorsExist(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := migrator.Up(ctx); err != nil {
+	if _, err := migrator.UpTo(ctx, 20261209120000); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := db.ExecContext(ctx, `

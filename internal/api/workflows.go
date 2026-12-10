@@ -19,6 +19,7 @@ const WorkflowsPath = "/api/v1/workflows"
 type workflowResponse struct {
 	ID        string          `json:"id"`
 	Name      string          `json:"name"`
+	Color     string          `json:"color,omitempty"`
 	Nodes     []workflow.Node `json:"nodes"`
 	CreatedAt time.Time       `json:"createdAt"`
 	UpdatedAt time.Time       `json:"updatedAt"`
@@ -35,7 +36,7 @@ func (s *server) registerWorkflowRoutes(mux *http.ServeMux) {
 
 func (s *server) listWorkflows(w http.ResponseWriter, r *http.Request) {
 	rows, err := s.pool.Query(r.Context(), `
-		SELECT id, name, nodes_json, created_at, updated_at
+		SELECT id, name, COALESCE(color, ''), nodes_json, created_at, updated_at
 		FROM workflows
 		ORDER BY created_at, id`)
 	if err != nil {
@@ -92,14 +93,17 @@ func (s *server) updateWorkflow(w http.ResponseWriter, r *http.Request) {
 
 func (s *server) renameWorkflow(w http.ResponseWriter, r *http.Request) {
 	id := strings.TrimSpace(r.PathValue("id"))
-	name, err := decodeWorkflowRename(w, r)
+	name, color, err := decodeWorkflowPatch(w, r)
 	if id == "" || err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"message": "Invalid Workflow name."})
+		writeJSON(w, http.StatusBadRequest, map[string]string{"message": "Invalid Workflow name or color."})
 		return
 	}
+	// An empty value leaves that field as it is.
 	out, err := scanWorkflowRow(s.pool.QueryRow(r.Context(), `
-		UPDATE workflows SET name = $2, updated_at = now() WHERE id = $1
-		RETURNING id, name, nodes_json, created_at, updated_at`, id, name))
+		UPDATE workflows
+		SET name = COALESCE(NULLIF($2, ''), name), color = COALESCE(NULLIF($3, ''), color), updated_at = now()
+		WHERE id = $1
+		RETURNING id, name, COALESCE(color, ''), nodes_json, created_at, updated_at`, id, name, color))
 	if errors.Is(err, pgx.ErrNoRows) {
 		writeJSON(w, http.StatusNotFound, map[string]string{"message": "Workflow not found."})
 		return
@@ -111,20 +115,34 @@ func (s *server) renameWorkflow(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
-func decodeWorkflowRename(w http.ResponseWriter, r *http.Request) (string, error) {
+var workflowColors = map[string]bool{"blue": true, "purple": true, "orange": true}
+
+// decodeWorkflowPatch reads a rename, a colour change, or both; it returns "" for a field the body leaves out.
+func decodeWorkflowPatch(w http.ResponseWriter, r *http.Request) (name, color string, err error) {
 	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
 	if err != nil || rejectDuplicateJSONKeys(raw) != nil {
-		return "", errInvalidWorkflow
+		return "", "", errInvalidWorkflow
 	}
-	var body map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &body); err != nil || len(body) != 1 {
-		return "", errInvalidWorkflow
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	var body struct {
+		Name  *string `json:"name"`
+		Color *string `json:"color"`
 	}
-	var name string
-	if err := json.Unmarshal(body["name"], &name); err != nil {
-		return "", errInvalidWorkflow
+	if err := dec.Decode(&body); err != nil || (body.Name == nil && body.Color == nil) {
+		return "", "", errInvalidWorkflow
 	}
-	return workflow.NormalizeName(name)
+	if body.Name != nil {
+		if name, err = workflow.NormalizeName(*body.Name); err != nil {
+			return "", "", err
+		}
+	}
+	if body.Color != nil {
+		if color = *body.Color; !workflowColors[color] {
+			return "", "", errInvalidWorkflow
+		}
+	}
+	return name, color, nil
 }
 
 func (s *server) saveWorkflow(w http.ResponseWriter, r *http.Request, id string) {
@@ -252,9 +270,9 @@ func insertWorkflow(ctx context.Context, tx pgx.Tx, graph workflow.Graph) (workf
 	err = tx.QueryRow(ctx, `
 		INSERT INTO workflows (name, nodes_json)
 		VALUES ($1, $2::jsonb)
-		RETURNING id, name, nodes_json, created_at, updated_at`,
+		RETURNING id, name, COALESCE(color, ''), nodes_json, created_at, updated_at`,
 		graph.Name, nodesJSON,
-	).Scan(&out.ID, &out.Name, &nodesJSON, &out.CreatedAt, &out.UpdatedAt)
+	).Scan(&out.ID, &out.Name, &out.Color, &nodesJSON, &out.CreatedAt, &out.UpdatedAt)
 	if err != nil {
 		return workflowResponse{}, err
 	}
@@ -274,9 +292,9 @@ func replaceWorkflow(ctx context.Context, tx pgx.Tx, id string, graph workflow.G
 		UPDATE workflows
 		SET name = $2, nodes_json = $3::jsonb, updated_at = now()
 		WHERE id = $1
-		RETURNING id, name, nodes_json, created_at, updated_at`,
+		RETURNING id, name, COALESCE(color, ''), nodes_json, created_at, updated_at`,
 		id, graph.Name, nodesJSON,
-	).Scan(&out.ID, &out.Name, &nodesJSON, &out.CreatedAt, &out.UpdatedAt)
+	).Scan(&out.ID, &out.Name, &out.Color, &nodesJSON, &out.CreatedAt, &out.UpdatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return workflowResponse{}, errWorkflowNotFound
 	}
@@ -293,9 +311,9 @@ func (s *server) loadWorkflow(ctx context.Context, id string) (workflowResponse,
 	var out workflowResponse
 	var nodesJSON []byte
 	err := s.pool.QueryRow(ctx, `
-		SELECT id, name, nodes_json, created_at, updated_at
+		SELECT id, name, COALESCE(color, ''), nodes_json, created_at, updated_at
 		FROM workflows WHERE id = $1`, id,
-	).Scan(&out.ID, &out.Name, &nodesJSON, &out.CreatedAt, &out.UpdatedAt)
+	).Scan(&out.ID, &out.Name, &out.Color, &nodesJSON, &out.CreatedAt, &out.UpdatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return workflowResponse{}, errWorkflowNotFound
 	}
@@ -315,7 +333,7 @@ type workflowRowScanner interface {
 func scanWorkflowRow(rows workflowRowScanner) (workflowResponse, error) {
 	var out workflowResponse
 	var nodesJSON []byte
-	if err := rows.Scan(&out.ID, &out.Name, &nodesJSON, &out.CreatedAt, &out.UpdatedAt); err != nil {
+	if err := rows.Scan(&out.ID, &out.Name, &out.Color, &nodesJSON, &out.CreatedAt, &out.UpdatedAt); err != nil {
 		return workflowResponse{}, err
 	}
 	if err := json.Unmarshal(nodesJSON, &out.Nodes); err != nil {

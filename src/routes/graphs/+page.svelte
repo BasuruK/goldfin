@@ -3,7 +3,7 @@
   import { goto } from '$app/navigation';
   import { Button, ConfirmDialog, Dialog, Icon, Input, Section } from '$goldfin/lib/index.js';
   import FolderNodePreview from '#lib/graphs/FolderNodePreview.svelte';
-  import { formatUpdatedAt, graphNameError } from '#lib/graphs/api.ts';
+  import { FOLDER_COLORS, formatUpdatedAt, graphNameError } from '#lib/graphs/api.ts';
   import { messageFor } from '#lib/request-core.ts';
   import {
     createGraph,
@@ -11,6 +11,7 @@
     disposeGraphsPage,
     graphStore,
     loadGraphList,
+    recolorGraph,
     renameGraph
   } from '#lib/graphs/store.svelte.js';
 
@@ -19,6 +20,16 @@
   let openGraphId = $state<string | null>(null);
   let renameDraft = $state<{ id: string; name: string; saving: boolean; error: string } | null>(null);
   let renameInput = $state<HTMLInputElement>();
+  let colorError = $state('');
+
+  async function pickColor(id: string, color: string): Promise<void> {
+    colorError = '';
+    try {
+      await recolorGraph(id, color);
+    } catch (error) {
+      colorError = messageFor(error, 'Could not change the folder color. Try again.');
+    }
+  }
 
   onMount(() => {
     void loadGraphList();
@@ -110,6 +121,9 @@
   {#if graphStore.deleteError}
     <p class="note error" role="alert">{graphStore.deleteError}</p>
   {/if}
+  {#if colorError}
+    <p class="note error" role="alert">{colorError}</p>
+  {/if}
 
   {#if graphStore.listState === 'loading' || graphStore.listState === 'idle'}
     <Section title="Node Graphs" id="graphs-loading">
@@ -127,7 +141,7 @@
   {:else}
     <ul class="graph-list">
       {#each graphStore.graphs as graph (graph.id)}
-        <li class="graph-folder">
+        <li class="graph-folder" data-color={graph.color}>
           <div
             class="folder-card"
             role="group"
@@ -188,6 +202,19 @@
                 </span>
               {/if}
               <span>{graph.nodes.length} {graph.nodes.length === 1 ? 'node' : 'nodes'}</span>
+              <span class="folder-colors" role="radiogroup" aria-label={`Color of ${graph.name}`}>
+                {#each FOLDER_COLORS as color (color)}
+                  <input
+                    type="radio"
+                    name={`folder-color-${graph.id}`}
+                    value={color}
+                    aria-label={color}
+                    data-color={color}
+                    checked={graph.color === color}
+                    onchange={() => void pickColor(graph.id, color)}
+                  />
+                {/each}
+              </span>
             </div>
             <div class="folder-delete">
               <ConfirmDialog
@@ -230,23 +257,30 @@
     gap: 48px 18px;
   }
 
-  .graph-folder {
+  .graph-folder,
+  [data-color='blue'] {
     --folder-top: oklch(78% 0.10 236);
     --folder-base: oklch(47% 0.17 259);
     --folder-front: oklch(66% 0.14 250 / 0.38);
     --folder-foot: oklch(38% 0.14 259 / 0.76);
+  }
+
+  .graph-folder {
     min-inline-size: 0;
     max-inline-size: 250px;
   }
 
-  .graph-folder:nth-child(3n + 2) {
+  /* A picked colour wins; without one, the list position picks it. */
+  .graph-folder:nth-child(3n + 2):not([data-color]),
+  [data-color='purple'] {
     --folder-top: oklch(79% 0.13 309);
     --folder-base: oklch(49% 0.19 301);
     --folder-front: oklch(66% 0.18 308 / 0.38);
     --folder-foot: oklch(38% 0.17 300 / 0.76);
   }
 
-  .graph-folder:nth-child(3n) {
+  .graph-folder:nth-child(3n):not([data-color]),
+  [data-color='orange'] {
     --folder-top: oklch(82% 0.12 70);
     --folder-base: oklch(51% 0.15 41);
     --folder-front: oklch(70% 0.17 52 / 0.38);
@@ -421,6 +455,30 @@
     background: color-mix(in oklch, var(--usurf) 60%, transparent);
   }
 
+  .folder-colors {
+    position: absolute;
+    inset-inline: 0;
+    inset-block-end: 8px;
+    display: flex;
+    justify-content: center;
+    gap: 8px;
+    pointer-events: auto;
+  }
+
+  .folder-colors input {
+    appearance: none;
+    margin: 0;
+    inline-size: 16px;
+    block-size: 16px;
+    border: 1px solid oklch(100% 0 none / 0.7);
+    border-radius: 50%;
+    background: linear-gradient(160deg, var(--folder-top), var(--folder-base));
+    cursor: pointer;
+  }
+
+  .folder-colors input:checked { outline: 2px solid oklch(100% 0 none); outline-offset: 1px; }
+  .folder-colors input:focus-visible { outline: 2px solid var(--key); outline-offset: 2px; }
+
   .folder-meta {
     display: block;
     text-align: center;
@@ -432,7 +490,10 @@
   .folder-card:has(.folder-link:active) .folder-panel::before { background-color: var(--folder-base); }
 
   @media (hover: hover) and (pointer: fine) {
-    .folder-edit { opacity: 0; }
+    .folder-edit,
+    .folder-colors { opacity: 0; }
+    .folder-card:hover .folder-colors,
+    .folder-colors:focus-within { opacity: 1; }
     .folder-card:hover .folder-edit,
     .folder-edit:focus-visible { opacity: 1; }
   }

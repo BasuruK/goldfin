@@ -24,6 +24,7 @@ type wfNode struct {
 type workflowItem struct {
 	ID        string   `json:"id"`
 	Name      string   `json:"name"`
+	Color     string   `json:"color"`
 	Nodes     []wfNode `json:"nodes"`
 	CreatedAt string   `json:"createdAt"`
 	UpdatedAt string   `json:"updatedAt"`
@@ -115,6 +116,34 @@ func TestAPIRenamesWorkflowWithoutReplacingNodes(t *testing.T) {
 	var reloaded workflowItem
 	if saved.Code != http.StatusOK || json.Unmarshal(saved.Body.Bytes(), &reloaded) != nil || !reflect.DeepEqual(after, reloaded) {
 		t.Fatalf("reload: %d %s", saved.Code, saved.Body.String())
+	}
+}
+
+func TestAPIRecolorsWorkflowWithoutRenaming(t *testing.T) {
+	handler, _, _ := newAPI(t)
+	ocrID, llmID, promptID := seedOCRAndLLM(t, handler)
+	created := request(t, handler, http.MethodPost, "/api/v1/workflows", validWorkflowBody(ocrID, llmID, promptID))
+	var before workflowItem
+	if created.Code != http.StatusCreated || json.Unmarshal(created.Body.Bytes(), &before) != nil || before.Color != "" {
+		t.Fatalf("create: %d %s", created.Code, created.Body.String())
+	}
+	path := "/api/v1/workflows/" + before.ID
+	recolored := request(t, handler, http.MethodPatch, path, `{"color":"purple"}`)
+	var after workflowItem
+	if recolored.Code != http.StatusOK || json.Unmarshal(recolored.Body.Bytes(), &after) != nil {
+		t.Fatalf("recolor: %d %s", recolored.Code, recolored.Body.String())
+	}
+	if after.Color != "purple" || after.Name != before.Name || !reflect.DeepEqual(after.Nodes, before.Nodes) {
+		t.Fatalf("recolor changed more than the color: before=%+v after=%+v", before, after)
+	}
+	for _, body := range []string{`{"color":"pink"}`, `{"color":""}`, `{}`} {
+		if got := request(t, handler, http.MethodPatch, path, body); got.Code != http.StatusBadRequest {
+			t.Fatalf("%s: %d %s", body, got.Code, got.Body.String())
+		}
+	}
+	renamed := request(t, handler, http.MethodPatch, path, `{"name":"Kept color"}`)
+	if renamed.Code != http.StatusOK || !strings.Contains(renamed.Body.String(), `"color":"purple"`) {
+		t.Fatalf("rename dropped the color: %d %s", renamed.Code, renamed.Body.String())
 	}
 }
 
