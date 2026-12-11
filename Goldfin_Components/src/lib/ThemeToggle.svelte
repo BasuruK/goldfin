@@ -1,11 +1,14 @@
 <script lang="ts">
+  import Icon from './Icon.svelte';
   let { theme = $bindable('dark') }: { theme?: string } = $props();
   $effect(() => { document.body.dataset.theme = theme; });
 </script>
 
-<button
-  class="theme-btn"
-  type="button"
-  aria-label={'Switch to ' + (theme === 'dark' ? 'light' : 'dark') + ' theme'}
-  onclick={() => theme = theme === 'dark' ? 'light' : 'dark'}
->Toggle theme</button>
+<div class="theme-pair" role="group" aria-label="Color theme">
+  {#each ['light', 'dark'] as mode (mode)}
+    <button class="theme-btn" type="button" aria-label={mode === 'light' ? 'Light theme' : 'Dark theme'}
+      aria-pressed={theme === mode} onclick={() => theme = mode}>
+      <Icon name={mode === 'light' ? 'sun' : 'moon'} />
+    </button>
+  {/each}
+</div>

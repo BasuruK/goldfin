@@ -7,28 +7,28 @@
   // tokens.css. The label is documentation and is kept beside it.
   const groups: { heading: string; tokens: TokenSwatch[] }[] = [
     { heading: 'Foreground', tokens: [
-      { name: '--ufg', light: 'oklch(17.727% 0.0089 264.32)', dark: 'oklch(96.696% 0.0029 264.54)' },
-      { name: '--ufg2', light: 'oklch(39.165% 0.0193 257.26)', dark: 'oklch(79.999% 0.0126 259.82)' },
-      { name: '--ufg3', light: 'oklch(52.526% 0.0179 257.24)', dark: 'oklch(65.792% 0.0151 258.36)' }
+      { name: '--ufg', light: 'oklch(17.727% 0.0089 264.32)', dark: 'oklch(96.115% 0 none)' },
+      { name: '--ufg2', light: 'oklch(39.165% 0.0193 257.26)', dark: 'oklch(81.406% 0 none)' },
+      { name: '--ufg3', light: 'oklch(52.526% 0.0179 257.24)', dark: 'oklch(70.900% 0 none)' }
     ] },
     { heading: 'Surface layers', tokens: [
-      { name: '--ubg', light: 'oklch(98.81% 0 none)', dark: 'oklch(16.41% 0.0044 84.59)' },
-      { name: '--usurf', light: 'oklch(97.865% 0.0017 247.84)', dark: 'oklch(20.924% 0.0061 271.12)' },
-      { name: '--uwell', light: 'oklch(98.837% 0.0013 286.38)', dark: 'oklch(19.595% 0.0062 271.09)' },
-      { name: '--uline', light: 'oklch(92.455% 0.0058 264.53)', dark: 'oklch(29.312% 0.0095 268.35)' }
+      { name: '--ubg', light: 'oklch(98.81% 0 none)', dark: 'oklch(19.125% 0 none)' },
+      { name: '--usurf', light: 'oklch(97.865% 0.0017 247.84)', dark: 'oklch(20.904% 0 none)' },
+      { name: '--uwell', light: 'oklch(98.837% 0.0013 286.38)', dark: 'oklch(19.125% 0 none)' },
+      { name: '--uline', light: 'oklch(92.455% 0.0058 264.53)', dark: 'oklch(30.919% 0 none)' }
     ] },
     { heading: 'JSON / syntax', tokens: [
-      { name: '--key', light: 'oklch(48.82% 0.2172 264.38)', dark: 'oklch(71.374% 0.1434 254.62)' },
+      { name: '--key', light: 'oklch(48.82% 0.2172 264.38)', dark: 'oklch(71.777% 0.14702 260.18)' },
       { name: '--str', light: 'oklch(37.17% 0.0392 257.29)', dark: 'oklch(86.898% 0.0198 252.89)' },
       { name: '--num', light: 'oklch(52.939% 0.118 63.6)', dark: 'oklch(83.686% 0.1644 84.43)' },
-      { name: '--ok', light: 'oklch(50.813% 0.1049 165.61)', dark: 'oklch(77.294% 0.1535 163.22)' },
-      { name: '--bad', light: 'oklch(53.492% 0.2026 27.61)', dark: 'oklch(71.063% 0.1661 22.22)' },
-      { name: '--warn', light: 'oklch(52.939% 0.118 63.6)', dark: 'oklch(83.686% 0.1644 84.43)' }
+      { name: '--ok', light: 'oklch(50.813% 0.1049 165.61)', dark: 'oklch(79.410% 0.12336 166.27)' },
+      { name: '--bad', light: 'oklch(53.492% 0.2026 27.61)', dark: 'oklch(74.273% 0.13541 2.56)' },
+      { name: '--warn', light: 'oklch(52.939% 0.118 63.6)', dark: 'oklch(81.988% 0.12042 77.87)' }
     ] },
     { heading: 'Semantic', tokens: [
       { name: '--badbg', light: 'oklch(95.875% 0.0174 17.46)', dark: 'color-mix(--bad 10%)', edge: true },
       { name: '--okbg', light: 'oklch(95.634% 0.0192 167.93)', dark: 'color-mix(--ok 10%)', edge: true },
-      { name: '--runchip', light: 'oklch(94.721% 0.0207 261.77)', dark: 'oklch(57.504% 0.1637 261.7 / .16)', edge: true }
+      { name: '--runchip', light: 'oklch(94.721% 0.0207 261.77)', dark: 'oklch(57.504% 0.1637 261.7 / 0.16)', edge: true }
     ] }
   ];
 </script>

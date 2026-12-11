@@ -5,6 +5,7 @@ import JSONViewer from '../src/lib/JSONViewer.svelte';
 import RunButton from '../src/lib/RunButton.svelte';
 import SegmentedControl from '../src/lib/SegmentedControl.svelte';
 import SwitchCard from '../src/lib/SwitchCard.svelte';
+import CheckboxGroup from '../src/lib/CheckboxGroup.svelte';
 import HarnessTimelines from './HarnessTimelines.svelte';
 import '../src/goldfin.css';
 
@@ -55,6 +56,11 @@ mountAt('timelines', HarnessTimelines as Component<Record<string, unknown>>);
 mountAt('switch-card', SwitchCard as Component<Record<string, unknown>>, {
   label: 'Harness card',
   description: 'Standalone'
+});
+mountAt('plain-checkboxes', CheckboxGroup as Component<Record<string, unknown>>, {
+  card: false,
+  selectAll: false,
+  items: [{ value: 'plain', label: 'Plain checkbox' }]
 });
 
 window.harness = {

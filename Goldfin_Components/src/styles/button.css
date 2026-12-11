@@ -9,10 +9,10 @@
   height: 30px;
   padding: 0 11px;
   border: 1px solid var(--uline);
-  border-radius: 7px;
+  border-radius: var(--radius-control);
   background: var(--ubg);
   color: var(--ufg);
-  font: 600 13px var(--font-ui);
+  font: 500 13px var(--font-ui);
   cursor: pointer;
   white-space: nowrap;
   /* A colour fade is not motion, so it stays outside the motion query. */
@@ -21,7 +21,7 @@
     opacity var(--duration-press) ease;
 
   @media (hover: hover) and (pointer: fine) {
-    &:hover { background: var(--uwell); }
+    &:hover { background: var(--upill); }
   }
 
   /* `transform`, not `scale`: the loading spinner is centred with `translate`

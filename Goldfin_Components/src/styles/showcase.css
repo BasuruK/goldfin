@@ -44,8 +44,9 @@ html { scroll-padding-block-start: var(--page-header-offset, 24px); }
 
 .page-title {
   margin: 0;
-  font-size: 22px;
-  font-weight: 700;
+  font-size: 26px;
+  font-weight: 600;
+  letter-spacing: -.025em;
   color: var(--ufg);
 }
 

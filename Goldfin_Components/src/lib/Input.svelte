@@ -60,7 +60,7 @@
     oninput?.(event);
   }
 </script>
-<div class="field" data-invalid={shownError || undefined}>
+<div class="field inline-field" data-invalid={shownError || undefined}>
   <div class="field-content">
     <div class="label-row" class:label-row--with-msg={inlineMessage && (shownError || message)}>
       <label class="label" for={id}>{label}{required ? ' *' : ''}</label>
