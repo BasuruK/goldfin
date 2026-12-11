@@ -14,7 +14,7 @@
     items,
     selected = $bindable([]),
     selectAll = true,
-    card = false
+    card = true
   }: {
     label?: string;
     items: readonly CheckboxGroupItem[];
@@ -40,7 +40,7 @@
 
 <style>
   /* The checkbox itself is a child component, so its .ctl box needs the card edge. */
-  .gf-check-cards :global(.ctl) { border: 1px solid var(--uline); border-radius: 8px; padding: 12px; }
+  .gf-check-cards > .field-count { grid-column: 1 / -1; }
   /* The count changes as boxes are ticked. Urbanist draws a narrower 1 and has no
      tabular figures, so the count is set in the mono face, where it cannot shift. */
   .field-count { font-family: var(--font-mono); }

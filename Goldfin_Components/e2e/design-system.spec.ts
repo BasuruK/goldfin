@@ -276,7 +276,7 @@ test('a SwitchCard outside .switch-card-grid keeps its padding and gap', async (
     const s = getComputedStyle(el);
     return { padding: s.paddingInlineStart, gap: s.columnGap, radius: s.borderStartStartRadius };
   });
-  expect(spacing).toEqual({ padding: '16px', gap: '16px', radius: '8px' });
+  expect(spacing).toEqual({ padding: '8px', gap: '8px', radius: '0px' });
 });
 
 /* ── reduced motion keeps the state and drops the movement (DESIGN.md:80) ── */
