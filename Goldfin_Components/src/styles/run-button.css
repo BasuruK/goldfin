@@ -5,7 +5,7 @@
   height: 42px;
   padding: 0;
   border: 0;
-  border-radius: 9px;
+  border-radius: var(--radius-control);
   background: var(--uprim);
   color: var(--uprimfg);
   font: 700 15px var(--font-ui);
@@ -55,7 +55,7 @@
   z-index: 1;
   display: none;
   overflow: clip;
-  border-radius: 9px;
+  border-radius: var(--radius-control);
   pointer-events: none;
 }
 
