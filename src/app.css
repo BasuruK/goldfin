@@ -38,7 +38,7 @@
   /* Collapsed hairline: nav-groups gap + top margin = bottom margin (see .nav-sep). */
   --rail-collapsed-sep-gap: 6px;
   /* Vertical rhythm between top-level nav rows (Home → Integrations, etc.). */
-  --nav-group-gap: 14px;
+  --nav-group-gap: 8px;
 }
 
 /* ── frame ──────────────────────────────────────────────────────────────── */
@@ -180,7 +180,7 @@
   flex-direction: column;
   gap: var(--nav-group-gap);
   min-block-size: 0;
-  padding: 12px 8px 8px;
+  padding: 10px 10px 8px;
   overflow-y: auto;
   overscroll-behavior: contain;
 }
@@ -272,44 +272,53 @@
 .nav-chevron { margin-inline-start: auto; display: flex; }
 .nav-chevron[data-open='true'] { transform: rotate(180deg); }
 .nav-sublist {
-  --nav-child-gap: 4px;
+  --nav-branch-inset: 12px;
+  --nav-hook-radius: 8px;
+  --nav-branch-ink: color-mix(in oklch, var(--ufg3) 48%, var(--ubg));
   position: relative;
-  margin-block-start: var(--nav-group-gap);
-  margin-inline-start: 32px;
+  margin-block-start: 6px;
+  margin-inline-start: 28px;
 }
 .nav-sublist::before {
   content: '';
   position: absolute;
-  inset-inline-start: -12px;
-  inset-block: 0;
-  border-inline-start: 1px solid var(--ufg3);
-  opacity: 0.4;
+  inset-inline-start: calc(-1 * var(--nav-branch-inset));
+  inset-block: 0 calc(var(--nav-link-height) / 2 + var(--nav-hook-radius));
+  border-inline-start: 1px solid var(--nav-branch-ink);
   pointer-events: none;
 }
 .nav-sublist > li { position: relative; }
 .nav-sublist > li::before {
   content: '';
   position: absolute;
-  inset-inline-start: -12px;
+  inset-inline-start: calc(-1 * var(--nav-branch-inset));
   inset-block-start: 50%;
-  inline-size: 10px;
-  block-size: 0;
-  border-block-end: 1px solid var(--ufg3);
-  border-end-start-radius: 4px;
-  opacity: 0.4;
+  translate: 0 -100%;
+  inline-size: calc(var(--nav-branch-inset) - 3px);
+  block-size: var(--nav-hook-radius);
+  border-inline-start: 1px solid var(--nav-branch-ink);
+  border-block-end: 1px solid var(--nav-branch-ink);
+  border-end-start-radius: var(--nav-hook-radius);
   pointer-events: none;
-  z-index: 1;
 }
-@media (pointer: coarse) {
-  .nav-sublist > li::before { inset-inline-start: -9px; inline-size: 7px; }
+.nav-sublist > li:has(> [aria-current='page'])::before {
+  border-color: var(--ufg3);
 }
 .nav-reveal { display: grid; grid-template-rows: 0fr; opacity: 0; visibility: hidden; }
 .nav-reveal[data-open='true'] { grid-template-rows: 1fr; opacity: 1; visibility: visible; }
 .nav-reveal-clip { min-block-size: 0; overflow: clip; }
 @media (prefers-reduced-motion: no-preference) {
   .nav-reveal[data-animate='true'] {
-    transition: grid-template-rows var(--duration-menu) var(--ease-out),
-      opacity var(--duration-press) var(--ease-out), visibility var(--duration-menu);
+    transition:
+      grid-template-rows var(--duration-menu) var(--ease-out),
+      opacity var(--duration-press) var(--ease-out),
+      visibility var(--duration-menu);
+  }
+  .nav-reveal[data-animate='true'] .nav-sublist {
+    transition: translate var(--duration-menu) var(--ease-out);
+  }
+  .nav-reveal[data-animate='true'][data-open='false'] .nav-sublist {
+    translate: 0 -4px;
   }
   .nav-chevron[data-animate='true'] { transition: transform var(--duration-menu) var(--ease-out); }
 }
@@ -691,7 +700,8 @@
 /* ── touch ──────────────────────────────────────────────────────────────── */
 
 @media (pointer: coarse) {
-  .nav-link, .profile { block-size: 44px; }
+  .sidebar { --nav-link-height: 44px; }
+  .profile { block-size: 44px; }
   .nav-link { padding-inline: 12px; }
   /* The top-bar toggle and the drawer's close control are the only way into and
      out of navigation on a phone. The library ships .btn.icon at 30px, which is

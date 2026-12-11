@@ -119,7 +119,7 @@ for (const theme of ['light', 'dark']) {
       if (viewport.width < 768) await page.getByRole('button', { name: 'Open navigation', exact: true }).click();
       const parentBox = await boxOf(page.getByRole('button', { name: 'Integrations', exact: true }));
       const childBox = await boxOf(page.getByRole('link', { name: 'Connectors', exact: true }));
-      expect(childBox.x - parentBox.x).toBe(32);
+      expect(childBox.x - parentBox.x).toBe(28);
       const stem = await page.locator('#integrations-links').evaluate(sublist => {
         const rail = getComputedStyle(sublist, '::before');
         const row = sublist.querySelector('a[href="/connectors/"]')?.closest('li');
@@ -130,14 +130,17 @@ for (const theme of ['light', 'dark']) {
           horizontal: elbow.borderBlockEndWidth,
           vertical: elbow.borderInlineStartWidth,
           end: parseFloat(elbow.insetInlineStart) + parseFloat(elbow.width),
-          opacity: elbow.opacity
+          curve: parseFloat(elbow.borderEndStartRadius),
+          stemEnd: parseFloat(rail.insetBlockEnd),
+          rowHeight: row.getBoundingClientRect().height
         };
       });
       expect(stem.rail).toBe('1px');
       expect(stem.horizontal).toBe('1px');
-      expect(stem.vertical).toBe('0px');
-      expect(stem.end).toBe(-2);
-      expect(stem.opacity).toBe('0.4');
+      expect(stem.vertical).toBe('1px');
+      expect(stem.end).toBe(-3);
+      expect(stem.curve).toBeGreaterThan(0);
+      expect(stem.stemEnd).toBeCloseTo(stem.rowHeight / 2 + stem.curve);
       await page.locator('#primary-nav').screenshot({ path: `test-results/nav-${theme}-${viewport.width}.png` });
       if (viewport.width < 768) await page.getByRole('link', { name: 'Connectors', exact: true }).click();
       await page.getByRole('button', { name: 'Add connector', exact: true }).click();
