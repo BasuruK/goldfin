@@ -62,3 +62,15 @@
   color: var(--ufg3);
   white-space: nowrap;
 }
+
+/* The label sits beside the control and wraps above it when the row is too narrow. */
+.field.inline-field {
+  display: flex;
+  flex-flow: row wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+.inline-field > .field-content { flex: 1 1 8rem; }
+.inline-field > .input, .inline-field > .price-input { flex: 999 1 12rem; min-inline-size: 0; }
+.inline-field > .field-msg { flex-basis: 100%; }
+.inline-field .label { overflow-wrap: anywhere; }
