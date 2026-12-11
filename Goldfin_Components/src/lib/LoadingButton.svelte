@@ -24,13 +24,17 @@
   const busyLabel = $derived(working || idle);
 </script>
 <button
-  class={['btn', variant, size]}
+  class={['btn', variant, size, size !== 'icon' && 'loading-inline']}
   {type}
   aria-label={busy ? busyLabel : idle}
   {onclick}
   disabled={busy || disabled}
   aria-busy={busy}
 >
-  <span class="spinner" aria-hidden="true" class:is-on={busy}></span>
+  {#if size === 'icon'}
+    <span class="spinner" aria-hidden="true" class:is-on={busy}></span>
+  {:else}
+    <span class="busy-label" aria-hidden="true"><span class="spinner" class:is-on={busy}></span>{busyLabel}</span>
+  {/if}
   <span class="btn-label" class:is-hidden={busy}>{#if children}{@render children()}{:else}{idle}{/if}</span>
 </button>

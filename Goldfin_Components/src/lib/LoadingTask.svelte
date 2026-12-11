@@ -25,4 +25,5 @@
   function start() { task.start(delay, onComplete); }
   function cancel() { task.cancel(); }
   onDestroy(() => task.cancel('idle'));
-</script>{@render children?.({ busy, state, start, cancel })}
+</script>
+<div class="task-panel">{@render children?.({ busy, state, start, cancel })}</div>
