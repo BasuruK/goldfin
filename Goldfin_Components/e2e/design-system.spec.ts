@@ -247,6 +247,87 @@ test('core tokens resolve in dark and light', async ({ page }) => {
   expect(light.bg).not.toBe(dark.bg);
 });
 
+for (const theme of ['light', 'dark']) {
+  test(`chip and drag-over labels meet 4.5:1 contrast in ${theme}`, async ({ page }) => {
+    await page.getByRole('button', { name: `${theme === 'light' ? 'Light' : 'Dark'} theme` }).click();
+    const drop = page.locator('.gf-drop').first();
+    const dataTransfer = await page.evaluateHandle(() => {
+      const transfer = new DataTransfer();
+      transfer.items.add(new File(['sample'], 'sample.pdf'));
+      return transfer;
+    });
+    await drop.dispatchEvent('dragover', { dataTransfer });
+    await expect(drop).toHaveClass(/\bover\b/);
+    await drop.evaluate(el => Promise.all(el.getAnimations().map(animation => animation.finished)));
+    await expect(page.locator('#chips .chip')).toHaveCount(4);
+
+    const ratios = await page.locator('#chips .chip, .gf-drop.over .sub').evaluateAll((labels) => {
+      const sample = document.createElement('span');
+      document.body.append(sample);
+      const luminance = (color: string) => {
+        sample.style.color = `color(from ${color} srgb r g b)`;
+        const rgb = getComputedStyle(sample).color.match(/-?\d*\.?\d+(?:e[+-]?\d+)?/gi)!.map(Number);
+        return rgb.slice(0, 3).reduce((sum, value, channel) => {
+          const clamped = Math.min(1, Math.max(0, value));
+          const linear = clamped <= 0.04045 ? clamped / 12.92 : ((clamped + 0.055) / 1.055) ** 2.4;
+          return sum + linear * [0.2126, 0.7152, 0.0722][channel]!;
+        }, 0);
+      };
+      const ratios = labels.map((label) => {
+        const surface = label.closest('.gf-drop') ?? label;
+        const fg = luminance(getComputedStyle(label).color);
+        const bg = luminance(getComputedStyle(surface).backgroundColor);
+        return { label: label.textContent?.trim(), ratio: (Math.max(fg, bg) + 0.05) / (Math.min(fg, bg) + 0.05) };
+      });
+      sample.remove();
+      return ratios;
+    });
+    expect(ratios).toHaveLength(5);
+    for (const { label, ratio } of ratios) expect.soft(ratio, label).toBeGreaterThanOrEqual(4.5);
+  });
+}
+
+test('both theme buttons show hover feedback and keep a distinct selected state', async ({ page }) => {
+  const selected = page.getByRole('button', { name: 'Dark theme', pressed: true });
+  const unselected = page.getByRole('button', { name: 'Light theme', pressed: false });
+  const background = (button: typeof selected) => button.evaluate(el => getComputedStyle(el).backgroundColor);
+  const selectedRest = await background(selected);
+  const unselectedRest = await background(unselected);
+  expect(selectedRest).not.toBe(unselectedRest);
+  await selected.hover();
+  await expect.poll(() => background(selected)).not.toBe(selectedRest);
+  await unselected.hover();
+  await expect.poll(() => background(unselected)).not.toBe(unselectedRest);
+});
+
+test('compact completed markers fit while standard markers keep the check', async ({ page }) => {
+  const compact = page.getByRole('list', { name: 'Compact roadmap items, sample events' });
+  const standard = page.getByRole('list', { name: 'Horizontal timeline, sample events', exact: true });
+  await expect(compact.locator('.timeline-marker').first()).toBeVisible();
+  await expect(compact.locator('.timeline-marker .lni-check:visible')).toHaveCount(0);
+  await expect(standard.locator('.timeline-marker .lni-check').first()).toBeVisible();
+});
+
+test('horizontal completion markers respect semantic tone', async ({ page }) => {
+  const semantic = page.getByRole('list', { name: 'Compact horizontal milestones, sample events' });
+  const standard = page.getByRole('list', { name: 'Horizontal timeline, sample events', exact: true });
+  const marker = '.timeline-item[data-state="complete"] .timeline-marker';
+  const tone = (list: typeof semantic) => list.locator(marker).first().evaluate(el => getComputedStyle(el).borderTopColor);
+  const semanticColor = await tone(page.getByRole('list', { name: 'Evaluation status log, sample events' }));
+  expect(await tone(semantic)).toBe(semanticColor);
+  expect(await tone(standard)).not.toBe(semanticColor);
+});
+
+test('checkbox groups can opt out of card styling', async ({ page }) => {
+  await expect(page.locator('.gf-check-cards .ctl').first()).toHaveCSS('border-top-width', '1px');
+  await page.goto('/e2e/harness.html');
+  const row = page.locator('#plain-checkboxes .ctl');
+  await expect(row).toHaveCSS('border-top-width', '0px');
+  await expect(row).toHaveCSS('padding-top', '0px');
+  await page.getByRole('checkbox', { name: 'Plain checkbox' }).check();
+  await expect(row).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+});
+
 /* ── press states on the boolean controls (DESIGN.md:154) ───────────────── */
 
 test('pressing a checkbox label presses the checkbox', async ({ page }) => {

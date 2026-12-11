@@ -152,6 +152,10 @@
   border-color: var(--ok);
 }
 
+.timeline[data-layout="compact"] .timeline-item[data-state="complete"] .timeline-marker .lni-check {
+  display: none;
+}
+
 .timeline[data-layout="compact"] .timeline-item[data-state="current"] .timeline-marker {
   background: var(--key);
   border-color: var(--key);
@@ -322,7 +326,7 @@
 .timeline[data-layout="horizontal"] .timeline-item:nth-child(4n + 3) { --step-color: var(--ok); }
 .timeline[data-layout="horizontal"] .timeline-item:nth-child(4n) { --step-color: var(--warn); }
 .timeline[data-layout="horizontal"] .timeline-item .timeline-connector { background: var(--step-color); }
-.timeline[data-layout="horizontal"] .timeline-item[data-state="complete"] .timeline-marker {
+.timeline[data-layout="horizontal"]:not([data-tone="semantic"]) .timeline-item[data-state="complete"] .timeline-marker {
   border-color: var(--step-color);
   background: var(--usurf);
   color: var(--step-color);

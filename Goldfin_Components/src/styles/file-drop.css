@@ -47,6 +47,8 @@
   color: var(--ufg3);
 }
 
+.drop.over .sub { color: var(--ufg2); }
+
 .gf-drop {
   position: relative;
   cursor: pointer;
