@@ -247,6 +247,11 @@ func TestAReplyEchoingTheCredentialIsRefusedInBothProtocols(t *testing.T) {
 		if got, err := complete(mode, strings.Replace(escaped, "TEXT", "plain", 1)); err == nil || got != (llm.Result{}) {
 			t.Fatalf("%s escaped Credential: got %+v, err %v", mode, got, err)
 		}
+		// A duplicate key keeps only its last value when decoded, but FullOutput keeps both.
+		duplicate := strings.Replace(escaped, `",`, `","meta":"clean",`, 1)
+		if got, err := complete(mode, strings.Replace(duplicate, "TEXT", "plain", 1)); err == nil || got != (llm.Result{}) {
+			t.Fatalf("%s duplicate-key Credential: got %+v, err %v", mode, got, err)
+		}
 	}
 }
 

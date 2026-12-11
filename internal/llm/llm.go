@@ -148,10 +148,8 @@ func (e *Executor) Complete(ctx context.Context, cfg Config, input string) (Resu
 	if err != nil {
 		return Result{}, errors.New(errMalformedResponse)
 	}
-	// ADR 0005: nothing derived from the Credential reaches a client, even if the provider echoes it,
-	// so check decoded strings and keys, which also catches a \u-escaped copy.
-	var decoded any
-	if json.Unmarshal(raw, &decoded) != nil || containsCredential(decoded, cfg.Credential) {
+	// ADR 0005: nothing derived from the Credential reaches a client, even if the provider echoes it.
+	if containsCredential(raw, cfg.Credential) {
 		return Result{}, errFailed
 	}
 	parse := parseChat
@@ -166,24 +164,19 @@ func (e *Executor) Complete(ctx context.Context, cfg Config, input string) (Resu
 	return result, err
 }
 
-func containsCredential(value any, credential string) bool {
-	switch v := value.(type) {
-	case string:
-		return strings.Contains(v, credential)
-	case []any:
-		for _, item := range v {
-			if containsCredential(item, credential) {
-				return true
-			}
+// containsCredential checks every decoded JSON string token, keys included, so neither a
+// \u-escaped copy nor one hidden behind a duplicate key slips through.
+func containsCredential(raw []byte, credential string) bool {
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	for {
+		token, err := decoder.Token()
+		if err != nil {
+			return !errors.Is(err, io.EOF) // a body we cannot read through is not shown
 		}
-	case map[string]any:
-		for key, item := range v {
-			if strings.Contains(key, credential) || containsCredential(item, credential) {
-				return true
-			}
+		if text, ok := token.(string); ok && strings.Contains(text, credential) {
+			return true
 		}
 	}
-	return false
 }
 
 func providerErrorCode(raw []byte) string {
