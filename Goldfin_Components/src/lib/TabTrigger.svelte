@@ -22,7 +22,8 @@
   /* .tab is handed to a bits-ui part, so :global() is required. */
   :global(.tab) {
     flex: none;
-    height: 38px;
+    min-block-size: 38px;
+    max-inline-size: 100%;
     /* The -1px pulls the active underline over the row border so the two read
        as one line. It cannot move into `margin-block` alone: the row border
        sits at the container's bottom edge. */
@@ -33,7 +34,8 @@
     background: transparent;
     color: var(--ufg3);
     font: 600 14px var(--font-ui);
-    white-space: nowrap;
+    white-space: normal;
+    overflow-wrap: anywhere;
     cursor: pointer;
     transition: color var(--duration-ui) ease, border-color var(--duration-ui) ease;
   }
