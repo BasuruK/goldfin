@@ -9,7 +9,7 @@
 .table-frame {
   --table-pad-y: 6px;
   --table-pad-x: 16px;
-  --table-radius: 8px;
+  --table-radius: var(--radius-panel);
   min-width: 0;
   container-type: inline-size;
 }
@@ -174,4 +174,4 @@
 }
 
 /* The empty state sits inside the table frame, so it takes the frame's padding. */
-.table-empty { padding: 16px; }
+.table-empty { padding: 16px; text-align: center; }
