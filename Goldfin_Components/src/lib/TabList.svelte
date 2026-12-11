@@ -11,7 +11,8 @@
      :global() is required; a plain selector would be pruned as unused. */
   :global(.tabs) {
     display: flex;
-    gap: 0;
+    gap: 12px;
+    flex-wrap: wrap;
     border-block-end: 1px solid var(--uline);
     /* `safe center` keeps the row centred while it fits and pins it to the
        readable edge rather than overflowing when it does not. */
