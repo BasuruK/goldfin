@@ -13,6 +13,7 @@
   /* Handed to a bits-ui part, so :global() is required. */
   :global(.gf-menu-label) {
     padding: 6px 10px 4px;
+    border-block-end: 1px solid var(--uline);
     color: var(--ufg3);
     font: 600 11.5px var(--font-ui);
   }
