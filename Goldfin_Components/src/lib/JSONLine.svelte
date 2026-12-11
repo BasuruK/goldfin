@@ -143,7 +143,8 @@
     font: inherit;
     background: none;
     border: 0;
-    padding: 0 0 0 8px;
+    padding: 0;
+    padding-inline-start: 8px;
     cursor: pointer;
   }
   .k-more:active {
