@@ -11,6 +11,7 @@ interface GraphNode {
 interface Graph {
   id: string;
   name: string;
+  color?: string;
   nodes: GraphNode[];
   createdAt: string;
   updatedAt: string;
@@ -37,6 +38,11 @@ function seedGraphs(): Graph[] {
   ];
 }
 
+function patchFields(graph: Graph, body: Record<string, unknown>): void {
+  if (typeof body.name === 'string') graph.name = body.name;
+  if (typeof body.color === 'string') graph.color = body.color;
+}
+
 async function fulfillItemRoute(
   route: Route,
   graphs: Graph[],
@@ -52,16 +58,18 @@ async function fulfillItemRoute(
     await route.fulfill({ status: 204, body: '' });
     return;
   }
-  if (method === 'PUT') {
+  if (method === 'PUT' || method === 'PATCH') {
     const graph = graphs.find(item => item.id === id);
     const body = route.request().postDataJSON() as Record<string, unknown>;
-    puts.push({ id, body });
     if (!graph) {
       await route.fulfill({ status: 404, json: { message: 'Workflow not found.' } });
       return;
     }
-    graph.name = typeof body.name === 'string' ? body.name : graph.name;
-    graph.nodes = Array.isArray(body.nodes) ? (body.nodes as GraphNode[]) : graph.nodes;
+    patchFields(graph, body);
+    if (method === 'PUT') {
+      puts.push({ id, body });
+      if (Array.isArray(body.nodes)) graph.nodes = body.nodes as GraphNode[];
+    }
     graph.updatedAt = '2026-06-02T00:00:00Z';
     await route.fulfill({ json: graph });
     return;
@@ -149,13 +157,92 @@ async function mockGraphApi(page: Page, graphs: Graph[]): Promise<{
   return { posts, deletes, puts };
 }
 
-test('lists saved Node Graphs with their node count', async ({ page }) => {
+test('shows saved Node Graphs with their node names, connections, and count', async ({ page }) => {
   await mockGraphApi(page, seedGraphs());
   await page.goto('/graphs/');
   await expect(page.getByRole('heading', { name: 'Node Graphs', level: 1 })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Invoices', exact: true })).toBeVisible();
+  const preview = page.getByRole('list', { name: 'Node preview' });
+  await expect(preview.getByText('OCR', { exact: true })).toBeVisible();
+  await expect(preview.getByText('Extract', { exact: true })).toBeVisible();
+  await expect(page.getByRole('img', { name: 'OCR connects to Extract', exact: true })).toBeVisible();
   await expect(page.getByText('2 nodes')).toBeVisible();
   await expect(page.getByText(/2026/)).toBeVisible();
+});
+
+test('folds the nodes past the third into a stack on a folder with more than three', async ({ page }) => {
+  const graphs = seedGraphs();
+  graphs[0]?.nodes.push(
+    { id: 'n3', name: 'Review', connectorId: 'llm', inputNodeIds: [] },
+    { id: 'n4', name: 'Export', connectorId: 'llm', inputNodeIds: [] }
+  );
+  await mockGraphApi(page, graphs);
+  await page.goto('/graphs/');
+  const preview = page.getByRole('list', { name: 'Node preview' });
+  await expect(preview.getByText('OCR', { exact: true })).toBeVisible();
+  await expect(preview.getByText('Extract', { exact: true })).toBeVisible();
+  await expect(preview.getByText('Review', { exact: true })).toBeVisible();
+  await expect(preview.getByText('+1 more', { exact: true })).toBeVisible();
+  await expect(preview.getByText('Export', { exact: true })).toHaveCount(0);
+  // Export takes no input, so nothing wires the shown nodes to the stack.
+  await expect(page.getByRole('img', { name: /OCR connects to Extract/ })).toBeVisible();
+  await expect(page.getByRole('img', { name: /more/ })).toHaveCount(0);
+  await expect(page.getByText('4 nodes')).toBeVisible();
+});
+
+test('wires the stack from the shown node that really connects to a folded one', async ({ page }) => {
+  const graphs = seedGraphs();
+  graphs[0]?.nodes.push(
+    { id: 'n3', name: 'Review', connectorId: 'llm', inputNodeIds: [] },
+    { id: 'n4', name: 'Export', connectorId: 'llm', inputNodeIds: ['n1'] }
+  );
+  await mockGraphApi(page, graphs);
+  await page.goto('/graphs/');
+  await expect(page.getByRole('img', { name: /OCR connects to the 1 more/ })).toBeVisible();
+  await expect(page.getByRole('img', { name: /(Extract|Review) connects to the 1 more/ })).toHaveCount(0);
+});
+
+test('the edit form saves a picked folder color and keeps it after a reload', async ({ page }) => {
+  await mockGraphApi(page, seedGraphs());
+  await page.goto('/graphs/');
+  await page.getByRole('button', { name: 'Edit Invoices', exact: true }).click();
+  await page.getByLabel('Folder color').fill('#ff8800');
+  // The folder previews the colour before it is saved.
+  await expect(page.locator('.graph-folder')).toHaveCSS('--folder-color', '#ff8800');
+  const patch = page.waitForRequest(request =>
+    request.method() === 'PATCH' && new URL(request.url()).pathname === '/api/v1/workflows/g1'
+  );
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  assert.deepEqual((await patch).postDataJSON(), { color: '#ff8800' });
+  await page.reload();
+  await expect(page.locator('.graph-folder')).toHaveCSS('--folder-color', '#ff8800');
+});
+
+test('the edit badge renames a folder in place and Escape cancels an unsaved name', async ({ page }) => {
+  await mockGraphApi(page, seedGraphs());
+  await page.goto('/graphs/');
+  await page.getByRole('button', { name: 'Edit Invoices', exact: true }).click();
+  const input = graphNameInput(page);
+  await expect(input).toBeFocused();
+  await expect(input).toHaveValue('Invoices');
+  await input.fill('Discarded name');
+  await input.press('Escape');
+  await expect(input).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Edit Invoices', exact: true })).toBeFocused();
+
+  await page.getByRole('button', { name: 'Edit Invoices', exact: true }).click();
+  await input.fill('Paid invoices');
+  const patch = page.waitForRequest(request =>
+    request.method() === 'PATCH' && new URL(request.url()).pathname === '/api/v1/workflows/g1'
+  );
+  await input.press('Enter');
+  assert.deepEqual((await patch).postDataJSON(), { name: 'Paid invoices' });
+  await expect(page.getByRole('link', { name: 'Paid invoices', exact: true })).toBeVisible();
+  await expect(page.getByRole('list', { name: 'Node preview' }).getByText('Extract', { exact: true })).toBeVisible();
+  await expect(page).toHaveURL(/\/graphs\/$/);
+  await page.reload();
+  await page.getByRole('link', { name: 'Paid invoices', exact: true }).click();
+  await expect(page).toHaveURL(/\/graphs\/editor\/\?id=g1$/);
 });
 
 test('shows an empty state when no Node Graph exists', async ({ page }) => {

@@ -15,7 +15,7 @@ import {
   draftFromSaved,
   draftFingerprint,
   isAutoDefaultNodeName,
-  nodeKindForProvider,
+  nodeKindForConnector,
   sinkNodeIds,
   updateWorkflow,
   validateWorkflowGraph,
@@ -85,10 +85,6 @@ function connectorById(id: string): SavedConnector | undefined {
   return graphEditorStore.connectors.find(connector => connector.id === id);
 }
 
-function providerForConnector(connectorId: string): string | undefined {
-  return connectorById(connectorId)?.providerType;
-}
-
 function existingNodeNames(exceptId?: string): string[] {
   return (graphEditorStore.draft?.nodes ?? [])
     .filter(node => node.id !== exceptId)
@@ -99,7 +95,7 @@ function existingNodeNames(exceptId?: string): string[] {
 function syncNodeForConnector(node: WorkflowNodeDraft): WorkflowNodeDraft {
   const connector = connectorById(node.connectorId);
   if (!connector) return { ...node, modelId: '', promptId: '', inputNodeIds: [] };
-  const kind = nodeKindForProvider(connector.providerType);
+  const kind = nodeKindForConnector(connector);
   const showsModels = connectorShowsModels(connector.providerType);
   const models = enabledModelIds(connector);
   const modelId = showsModels ? pickModelId(node.modelId, models) : '';
@@ -214,7 +210,7 @@ export async function loadGraphEditor(workflowId: string): Promise<void> {
 function defaultSelectedNode(nodes: WorkflowNodeDraft[]): string | null {
   const llm = nodes.find(node => {
     const connector = connectorById(node.connectorId);
-    return connector && nodeKindForProvider(connector.providerType) === 'llm';
+    return connector && nodeKindForConnector(connector) === 'llm';
   });
   return llm?.id ?? nodes[0]?.id ?? null;
 }
@@ -232,7 +228,7 @@ export function selectGraphNode(nodeId: string): void {
 export function connectRefusalFor(sourceId: string, targetId: string): string | null {
   const draft = graphEditorStore.draft;
   if (!draft) return 'Invalid Workflow.';
-  return connectionRefusal(draft.nodes, sourceId, targetId, providerForConnector);
+  return connectionRefusal(draft.nodes, sourceId, targetId, connectorById);
 }
 
 export function connectGraphNodes(sourceId: string, targetId: string): void {
@@ -270,7 +266,7 @@ export function addGraphNodeFromConnector(connectorId: string): void {
   const draft = graphEditorStore.draft;
   if (!draft || !connectorId) return;
   const connector = connectorById(connectorId);
-  if (!connector || !nodeKindForProvider(connector.providerType)) return;
+  if (!connector || !nodeKindForConnector(connector)) return;
   const base = createBlankNode(existingNodeNames(), connector.name || 'Node');
   const node = syncNodeForConnector({ ...base, connectorId });
   const placed = seedMissingPositions([...draft.nodes, node]);
@@ -310,7 +306,7 @@ export function graphEditorSinkIds(): Record<string, true> {
 
 export function connectorSelectItems(): { value: string; label: string }[] {
   return graphEditorStore.connectors
-    .filter(connector => nodeKindForProvider(connector.providerType))
+    .filter(connector => nodeKindForConnector(connector))
     .map(connector => ({ value: connector.id, label: connector.name }));
 }
 
@@ -325,7 +321,7 @@ export function promptSelectItems(): { value: string; label: string }[] {
 function autosaveBlockMessage(draft: WorkflowDraft): string | null {
   const nameError = graphNameError(draft.name);
   if (nameError) return nameError;
-  const validation = validateWorkflowGraph(draft.name, draft.nodes, providerForConnector);
+  const validation = validateWorkflowGraph(draft.name, draft.nodes, connectorById);
   if (validation.kind === 'invalid') return validation.message;
   return null;
 }

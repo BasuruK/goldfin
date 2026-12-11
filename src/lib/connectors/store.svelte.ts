@@ -101,6 +101,7 @@ export function openEditDialog(saved: SavedConnector): void {
   draft.id = saved.id;
   draft.name = saved.name;
   draft.baseUrl = saved.baseUrl;
+  draft.kind = saved.kind ?? 'ocr';
   draft.apiVersion = saved.apiVersion ?? '';
   draft.llmApiMode = saved.llmApiMode
     ? (saved.llmApiMode as typeof draft.llmApiMode)
@@ -163,6 +164,7 @@ export function setDraftProviderType(providerType: ProviderType): void {
   const wasDefault = draft.baseUrl === defaultBaseUrlFor(draft.providerType);
   patchDraft({
     providerType,
+    kind: 'ocr',
     name: draft.name === defaultNameFor(draft.providerType) ? defaultNameFor(providerType) : draft.name,
     baseUrl: wasDefault || !draft.baseUrl.trim() ? defaultBaseUrlFor(providerType) : draft.baseUrl,
     apiVersion: providerType === AZURE_OCR_PROVIDER_TYPE ? DEFAULT_AZURE_OCR_API_VERSION : '',

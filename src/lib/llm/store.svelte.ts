@@ -1,4 +1,5 @@
-import { isLlmProvider, listConnectors, type SavedConnector } from '#lib/connectors/api.ts';
+import { connectorKind } from '../connector-kind.ts';
+import { listConnectors, type SavedConnector } from '#lib/connectors/api.ts';
 import { pickConnectorId } from '#lib/ocr/api.ts';
 import { ApiError } from '#lib/request-core.ts';
 import {
@@ -62,7 +63,7 @@ export async function loadLlmConnectors(): Promise<void> {
     const all = await listConnectors();
     if (operation !== listOperation) return;
 
-    llmStore.connectors = all.filter(connector => isLlmProvider(connector.providerType));
+    llmStore.connectors = all.filter(connector => connectorKind(connector) === 'llm');
     llmStore.listState = 'loaded';
     llmStore.connectorId = pickConnectorId(llmStore.connectorId, llmStore.connectors);
     syncModelId();

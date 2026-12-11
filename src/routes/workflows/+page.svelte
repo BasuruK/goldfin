@@ -1,4 +1,5 @@
 <script lang="ts">
+  import PanelKnob from '#lib/PanelKnob.svelte';
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
   import { onDestroy, onMount } from 'svelte';
@@ -25,9 +26,9 @@
   import GraphCanvas from '#lib/GraphCanvas.svelte';
   import ProbeWaterfall from '#lib/workflows/ProbeWaterfall.svelte';
   import {
-  badgeForProvider,
+  badgeForConnector,
   connectorShowsModels,
-  nodeKindForProvider,
+  nodeKindForConnector,
   type WorkflowNodeDraft
 } from '#lib/workflows/api.ts';
   import { layeredLayout } from '#lib/workflows/graph.ts';
@@ -126,8 +127,8 @@
 
   const selectItems = $derived(workflowSelectItems());
 
-  function providerType(connectorId: string): string | undefined {
-    return workflowStore.connectors.find(connector => connector.id === connectorId)?.providerType;
+  function connectorById(connectorId: string) {
+    return workflowStore.connectors.find(connector => connector.id === connectorId);
   }
 
   const documentValidation = $derived(
@@ -138,7 +139,7 @@
     const draft = workflowStore.draft;
     if (!draft) return null;
     if (draft.nodes.length === 0) return 'Add a node before running a Probe.';
-    const v = validateWorkflowGraph(draft.name, draft.nodes, providerType);
+    const v = validateWorkflowGraph(draft.name, draft.nodes, connectorById);
     return v.kind === 'invalid' ? v.message : null;
   });
 
@@ -245,8 +246,8 @@
   function nodePriceKeys(): Record<string, string> {
     const keys: Record<string, string> = {};
     for (const node of workflowStore.draft?.nodes ?? []) {
-      const provider = providerType(node.connectorId);
-      if (!provider || nodeKindForProvider(provider) !== 'llm') continue;
+      const connector = connectorById(node.connectorId);
+      if (nodeKindForConnector(connector) !== 'llm') continue;
       if (!node.connectorId || !node.modelId) continue;
       keys[node.id] = pricingKey(node.connectorId, node.modelId);
     }
@@ -270,8 +271,8 @@
       .map(id => draft.nodes.find(node => node.id === id))
       .filter((node): node is NonNullable<typeof node> => Boolean(node))
       .map(node => {
-        const provider = providerType(node.connectorId);
-        const kind = provider ? (nodeKindForProvider(provider) === 'llm' ? 'llm' : 'ocr') : 'ocr';
+        const connector = connectorById(node.connectorId);
+        const kind = nodeKindForConnector(connector) === 'llm' ? 'llm' : 'ocr';
         return { id: node.id, name: node.name.trim() || node.id, kind };
       });
   });
@@ -319,8 +320,8 @@
   function inputCopyText(): string {
     const node = selectedNode;
     if (!node) return '';
-    const provider = providerType(node.connectorId);
-    const kind = provider ? nodeKindForProvider(provider) : null;
+    const connector = connectorById(node.connectorId);
+    const kind = nodeKindForConnector(connector);
     if (kind !== 'llm') {
       const file = workflowStore.probeDocument;
       return file ? `${file.name} · ${(file.size / 1024).toFixed(1)} KB` : '';
@@ -344,12 +345,12 @@
   }
 
   function whatRunsValue(node: WorkflowNodeDraft): string {
-    const provider = providerType(node.connectorId);
-    const badge = badgeForProvider(provider);
-    if (nodeKindForProvider(provider ?? '') === 'llm') {
+    const connector = connectorById(node.connectorId);
+    const badge = badgeForConnector(connector);
+    if (nodeKindForConnector(connector) === 'llm') {
       return `${node.modelId || '—'} ${llmRunsLabel(node)}`.trim();
     }
-    if (connectorShowsModels(provider ?? '') && node.modelId) return node.modelId;
+    if (connectorShowsModels(connector?.providerType ?? '') && node.modelId) return node.modelId;
     return badge;
   }
 
@@ -497,7 +498,7 @@
           <div class="graph-outer">
             <GraphCanvas
               nodes={workflowStore.draft.nodes}
-              {providerType}
+              {connectorById}
               selectedId={workflowStore.selectedNodeId}
               outcomes={dagOutcomes}
               sinkIds={workflowStore.probeSinkIds}
@@ -653,14 +654,14 @@
           {:else if workflowStore.resultTab === 'input'}
             <div class="wf-viewer-box wf-result-inner wf-input-pane" class:dimmed={workflowStore.probeBusy}>
               {#if selectedNode}
-                {@const provider = providerType(selectedNode.connectorId)}
-                {@const kind = provider ? nodeKindForProvider(provider) : null}
+                {@const connector = connectorById(selectedNode.connectorId)}
+                {@const kind = nodeKindForConnector(connector)}
                 {#if kind === 'llm'}
                   {#each selectedNode.inputNodeIds as fromId (fromId)}
                     {@const upstream = probeByNodeId[fromId]}
                     <section class="wf-input-section">
                       <h3 class="wf-input-head">
-                        <span class="wf-kind">{badgeForProvider(providerType(workflowStore.draft?.nodes.find(n => n.id === fromId)?.connectorId ?? ''))}</span>
+                        <span class="wf-kind">{badgeForConnector(connectorById(workflowStore.draft?.nodes.find(n => n.id === fromId)?.connectorId ?? ''))}</span>
                         {nodeLabel(fromId)}
                       </h3>
                       {#if upstream?.text}
@@ -761,7 +762,7 @@
               {@const node = workflowStore.draft?.nodes.find(n => n.id === nodeId)}
               {#if node}
                 <ReadRow
-                  label={`${badgeForProvider(providerType(node.connectorId))} · ${node.name.trim() || node.id}`}
+                  label={`${badgeForConnector(connectorById(node.connectorId))} · ${node.name.trim() || node.id}`}
                   value={whatRunsValue(node)}
                 />
               {/if}
@@ -861,17 +862,14 @@
         </footer>
       </aside>
 
-      <button
-        type="button"
-        class="wf-knob"
-        class:closed={!probeOpen}
-        aria-expanded={probeOpen}
-        aria-controls="wf-probe-panel"
-        aria-label={probeOpen ? 'Hide Probe panel' : 'Show Probe panel'}
+      <PanelKnob
+        class={probeOpen ? 'wf-knob' : 'wf-knob closed'}
+        side="end"
+        expanded={probeOpen}
+        controls="wf-probe-panel"
+        label={probeOpen ? 'Hide Probe panel' : 'Show Probe panel'}
         onclick={toggleProbePanel}
-      >
-        <Icon name="chevron" size={10} />
-      </button>
+      />
     </div>
   {/if}
   {#if workflowStore.saveError}
@@ -1272,52 +1270,16 @@
   .wf-swatch[data-failed='true'] {
     background: var(--bad);
   }
-  .wf-knob {
+  .wf-workbench :global(.wf-knob) {
     position: absolute;
     inset-block-start: 50%;
     inset-inline-end: calc(var(--wf-run-w, 300px));
     translate: 50% -50%;
     z-index: 3;
-    inline-size: 14px;
-    block-size: 24px;
-    border: 1px solid var(--urunline);
-    border-radius: 7px;
-    background: var(--urun);
-    color: var(--ufg2);
-    box-shadow: 0 2px 8px oklch(0% 0 none / 0.25);
-    display: grid;
-    place-items: center;
-    cursor: pointer;
-    padding: 0;
   }
-  .wf-knob.closed {
+  .wf-workbench :global(.wf-knob.closed) {
     inset-inline-end: 0;
     translate: 0 -50%;
-  }
-  .wf-knob::after {
-    content: '';
-    position: absolute;
-    inset: min(0px, calc((100% - 44px) / 2));
-  }
-  .wf-knob :global(.wf-knob-icon),
-  .wf-knob :global(.lni) {
-    transform: rotate(-90deg);
-  }
-  .wf-knob.closed :global(.lni) {
-    transform: rotate(90deg);
-  }
-  @media (hover: hover) and (pointer: fine) {
-    .wf-knob:hover {
-      color: var(--ufg);
-      border-color: var(--ufg3);
-    }
-  }
-  @media (prefers-reduced-motion: no-preference) {
-    .wf-knob {
-      transition:
-        color var(--duration-press) ease,
-        border-color var(--duration-press) ease;
-    }
   }
   .wf-probe-banner {
     margin: 0;
@@ -1366,11 +1328,11 @@
           visibility var(--duration-panel) allow-discrete;
       }
     }
-    .wf-knob {
+    .wf-workbench :global(.wf-knob) {
       inset-inline-end: 0;
       translate: 0 -50%;
     }
-    .wf-knob:not(.closed) {
+    .wf-workbench :global(.wf-knob:not(.closed)) {
       inset-inline-end: min(300px, 100%);
       translate: 50% -50%;
     }
@@ -1403,7 +1365,7 @@
       visibility: visible;
       inline-size: auto;
     }
-    .wf-knob {
+    .wf-workbench :global(.wf-knob) {
       display: none;
     }
     .wf-probe-foot {

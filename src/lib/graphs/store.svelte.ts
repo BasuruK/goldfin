@@ -4,6 +4,7 @@ import {
   deleteWorkflow,
   graphNameError,
   listWorkflows,
+  patchWorkflow,
   type SavedWorkflow
 } from './api.ts';
 
@@ -62,6 +63,14 @@ export async function createGraph(): Promise<string | null> {
   } finally {
     graphStore.creating = false;
   }
+}
+
+export async function updateGraph(id: string, patch: { name?: string; color?: string }): Promise<void> {
+  const saved = await patchWorkflow(id, patch);
+  // A slow earlier save must not overwrite a later one that already landed.
+  graphStore.graphs = graphStore.graphs.map(graph =>
+    graph.id === id && Date.parse(saved.updatedAt) >= Date.parse(graph.updatedAt) ? saved : graph
+  );
 }
 
 export async function deleteGraph(id: string): Promise<void> {

@@ -148,10 +148,35 @@ func (e *Executor) Complete(ctx context.Context, cfg Config, input string) (Resu
 	if err != nil {
 		return Result{}, errors.New(errMalformedResponse)
 	}
-	if cfg.APIMode == APIModeResponses {
-		return parseResponses(raw, fullOutput)
+	// ADR 0005: nothing derived from the Credential reaches a client, even if the provider echoes it.
+	if containsCredential(raw, cfg.Credential) {
+		return Result{}, errFailed
 	}
-	return parseChat(raw, fullOutput)
+	parse := parseChat
+	if cfg.APIMode == APIModeResponses {
+		parse = parseResponses
+	}
+	result, err := parse(raw, fullOutput)
+	// Content joins several parts, so a Credential split across them only shows up here.
+	if err == nil && strings.Contains(result.Content, cfg.Credential) {
+		return Result{}, errFailed
+	}
+	return result, err
+}
+
+// containsCredential checks every decoded JSON string token, keys included, so neither a
+// \u-escaped copy nor one hidden behind a duplicate key slips through.
+func containsCredential(raw []byte, credential string) bool {
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	for {
+		token, err := decoder.Token()
+		if err != nil {
+			return !errors.Is(err, io.EOF) // a body we cannot read through is not shown
+		}
+		if text, ok := token.(string); ok && strings.Contains(text, credential) {
+			return true
+		}
+	}
 }
 
 func providerErrorCode(raw []byte) string {

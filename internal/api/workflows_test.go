@@ -3,6 +3,7 @@ package api_test
 import (
 	"encoding/json"
 	"net/http"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -23,6 +24,7 @@ type wfNode struct {
 type workflowItem struct {
 	ID        string   `json:"id"`
 	Name      string   `json:"name"`
+	Color     string   `json:"color"`
 	Nodes     []wfNode `json:"nodes"`
 	CreatedAt string   `json:"createdAt"`
 	UpdatedAt string   `json:"updatedAt"`
@@ -84,6 +86,64 @@ func TestAPICreatesWorkflow(t *testing.T) {
 	}
 	if got.Nodes[0].InputNodeIDs == nil {
 		t.Fatal("inputNodeIds must not be null in API response")
+	}
+}
+
+func TestAPIRenamesWorkflowWithoutReplacingNodes(t *testing.T) {
+	handler, _, _ := newAPI(t)
+	ocrID, llmID, promptID := seedOCRAndLLM(t, handler)
+	body := strings.Replace(validWorkflowBody(ocrID, llmID, promptID), `"inputNodeIds":[]`, `"inputNodeIds":[],"position":{"x":25,"y":90}`, 1)
+	created := request(t, handler, http.MethodPost, "/api/v1/workflows", body)
+	var before workflowItem
+	if created.Code != http.StatusCreated || json.Unmarshal(created.Body.Bytes(), &before) != nil {
+		t.Fatalf("create: %d %s", created.Code, created.Body.String())
+	}
+	path := "/api/v1/workflows/" + before.ID
+	renamed := request(t, handler, http.MethodPatch, path, `{"name":"  Paid invoices  "}`)
+	var after workflowItem
+	if renamed.Code != http.StatusOK || json.Unmarshal(renamed.Body.Bytes(), &after) != nil {
+		t.Fatalf("rename: %d %s", renamed.Code, renamed.Body.String())
+	}
+	if after.ID != before.ID || after.Name != "Paid invoices" || !reflect.DeepEqual(after.Nodes, before.Nodes) {
+		t.Fatalf("rename changed more than the name: before=%+v after=%+v", before, after)
+	}
+
+	invalid := request(t, handler, http.MethodPatch, path, `{"name":"Discard","nodes":[]}`)
+	if invalid.Code != http.StatusBadRequest {
+		t.Fatalf("rename with nodes: %d %s", invalid.Code, invalid.Body.String())
+	}
+	saved := request(t, handler, http.MethodGet, path, "")
+	var reloaded workflowItem
+	if saved.Code != http.StatusOK || json.Unmarshal(saved.Body.Bytes(), &reloaded) != nil || !reflect.DeepEqual(after, reloaded) {
+		t.Fatalf("reload: %d %s", saved.Code, saved.Body.String())
+	}
+}
+
+func TestAPIRecolorsWorkflowWithoutRenaming(t *testing.T) {
+	handler, _, _ := newAPI(t)
+	ocrID, llmID, promptID := seedOCRAndLLM(t, handler)
+	created := request(t, handler, http.MethodPost, "/api/v1/workflows", validWorkflowBody(ocrID, llmID, promptID))
+	var before workflowItem
+	if created.Code != http.StatusCreated || json.Unmarshal(created.Body.Bytes(), &before) != nil || before.Color != "" {
+		t.Fatalf("create: %d %s", created.Code, created.Body.String())
+	}
+	path := "/api/v1/workflows/" + before.ID
+	recolored := request(t, handler, http.MethodPatch, path, `{"color":"#7a3fc0"}`)
+	var after workflowItem
+	if recolored.Code != http.StatusOK || json.Unmarshal(recolored.Body.Bytes(), &after) != nil {
+		t.Fatalf("recolor: %d %s", recolored.Code, recolored.Body.String())
+	}
+	if after.Color != "#7a3fc0" || after.Name != before.Name || !reflect.DeepEqual(after.Nodes, before.Nodes) {
+		t.Fatalf("recolor changed more than the color: before=%+v after=%+v", before, after)
+	}
+	for _, body := range []string{`{"color":"pink"}`, `{"color":"#FFF"}`, `{"color":"#7A3FC0"}`, `{"color":""}`, `{}`} {
+		if got := request(t, handler, http.MethodPatch, path, body); got.Code != http.StatusBadRequest {
+			t.Fatalf("%s: %d %s", body, got.Code, got.Body.String())
+		}
+	}
+	renamed := request(t, handler, http.MethodPatch, path, `{"name":"Kept color"}`)
+	if renamed.Code != http.StatusOK || !strings.Contains(renamed.Body.String(), `"color":"#7a3fc0"`) {
+		t.Fatalf("rename dropped the color: %d %s", renamed.Code, renamed.Body.String())
 	}
 }
 

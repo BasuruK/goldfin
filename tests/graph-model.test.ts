@@ -144,7 +144,7 @@ describe('seedMissingPositions', () => {
 
 describe('connectionRefusal', () => {
   const provider = (id: string) =>
-    id === 'c-ocr' ? 'azure_document_intelligence' : id === 'c-llm' ? 'openai' : undefined;
+    id === 'c-ocr' ? { providerType: 'azure_document_intelligence' } : id === 'c-llm' ? { providerType: 'azure_foundry', kind: 'llm' as const } : undefined;
 
   it('refuses wiring into an OCR node', () => {
     assert.match(connectionRefusal([ocr, llm], 'llm', 'ocr', provider) ?? '', /OCR nodes cannot/i);

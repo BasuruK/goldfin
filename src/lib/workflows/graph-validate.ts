@@ -1,4 +1,5 @@
-import { detectCycle, GRAPH_NAME_MAX_RUNES, nodeKindForProvider, type GraphNode } from '../graph-model.ts';
+import type { ConnectorWithKind } from '../connector-kind.ts';
+import { detectCycle, GRAPH_NAME_MAX_RUNES, nodeKindForConnector, type GraphNode } from '../graph-model.ts';
 
 function connectorShowsModels(providerType: string): boolean {
   return providerType === 'openai' || providerType === 'openai_compatible' || providerType === 'azure_foundry';
@@ -53,32 +54,32 @@ function validateSingleNode(
   node: GraphNode,
   nodeIds: Record<string, true>,
   names: Record<string, true>,
-  connectorProvider: (connectorId: string) => string | undefined
+  connectorById: (connectorId: string) => ConnectorWithKind | undefined
 ): GraphValidation | null {
   const nodeName = node.name.trim();
   if (!nodeName) return { kind: 'invalid', message: 'Every node needs a name.' };
   if (names[nodeName]) return { kind: 'invalid', message: 'Node names must be unique within a Workflow.' };
   names[nodeName] = true;
   if (!node.connectorId.trim()) return { kind: 'invalid', message: 'Every node needs a Connector.' };
-  const provider = connectorProvider(node.connectorId);
-  if (!provider) return { kind: 'invalid', message: 'Every node needs a saved Connector.' };
-  const kind = nodeKindForProvider(provider);
+  const connector = connectorById(node.connectorId);
+  if (!connector) return { kind: 'invalid', message: 'Every node needs a saved Connector.' };
+  const kind = nodeKindForConnector(connector);
   if (!kind) return { kind: 'invalid', message: 'Invalid Workflow.' };
-  if (kind === 'document') return validateDocumentNode(nodeName, node, provider);
+  if (kind === 'document') return validateDocumentNode(nodeName, node, connector.providerType);
   return validateLlmNode(nodeName, node, nodeIds);
 }
 
 export function validateWorkflowGraph(
   name: string,
   nodes: readonly GraphNode[],
-  connectorProvider: (connectorId: string) => string | undefined
+  connectorById: (connectorId: string) => ConnectorWithKind | undefined
 ): GraphValidation {
   const nameError = validateWorkflowName(name);
   if (nameError) return nameError;
   const nodeIds = Object.fromEntries(nodes.map(node => [node.id, true as const]));
   const names: Record<string, true> = {};
   for (const node of nodes) {
-    const nodeError = validateSingleNode(node, nodeIds, names, connectorProvider);
+    const nodeError = validateSingleNode(node, nodeIds, names, connectorById);
     if (nodeError) return nodeError;
   }
   const cycle = detectCycle(nodes);

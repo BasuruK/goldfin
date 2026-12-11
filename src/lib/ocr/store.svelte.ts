@@ -1,5 +1,5 @@
+import { connectorKind } from '../connector-kind.ts';
 import {
-  isOcrConnectorProvider,
   listConnectors,
   type SavedConnector
 } from '#lib/connectors/api.ts';
@@ -85,7 +85,7 @@ export async function loadOcrConnectors(): Promise<void> {
     const all = await listConnectors();
     if (operation !== listOperation) return;
 
-    playgroundStore.connectors = all.filter(connector => isOcrConnectorProvider(connector.providerType));
+    playgroundStore.connectors = all.filter(connector => connectorKind(connector) === 'ocr');
     playgroundStore.listState = 'loaded';
     playgroundStore.connectorId = pickConnectorId(playgroundStore.connectorId, playgroundStore.connectors);
     syncModelId();

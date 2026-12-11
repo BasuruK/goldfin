@@ -9,10 +9,14 @@ import {
   deleteWorkflow,
   getWorkflow,
   listWorkflows,
+  patchWorkflow,
   type SavedWorkflow
 } from '../workflows/api.ts';
 
-export { createWorkflow, deleteWorkflow, getWorkflow, listWorkflows, type SavedWorkflow };
+export { createWorkflow, deleteWorkflow, getWorkflow, listWorkflows, patchWorkflow, type SavedWorkflow };
+
+/** Blue, purple and orange folders, in list order, for a Node Graph with no picked colour. */
+export const DEFAULT_FOLDER_COLORS = ['#0f55b8', '#753ab8', '#a93f0d'] as const;
 
 const UPDATED_AT_FORMAT = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 

@@ -30,7 +30,7 @@ Goldfin does not rescue the model. If a change makes the model more likely to su
 
 Operators bring their own LLM and OCR endpoints via Connectors (including fused gateways). The work centers on Connector setup, Prompt versioning and Workflows in v1, then Dataset ingest, Run execution and comparison, never on Goldfin-hosted models. Terminology is fixed in `GLOSSARY.md`; ADRs in `docs/adr/` are binding for agents and implementers.
 
-Current UI work follows design artefacts (`DESIGN.md`, OpenDesign handoffs) and ships one feature seam at a time (e.g. Connector screen before Runs).
+Current UI work follows `DESIGN.md` and the existing component system and ships one feature seam at a time (e.g. Connector screen before Runs).
 
 ## Capabilities and Constraints
 
@@ -57,7 +57,7 @@ Product name **Goldfin** with approved mark and wordmark in the shell. Voice is 
 1. **One feature at a time**—finish a seam, verify, stop; ask before widening scope.
 2. **Do not rescue the model**—measure and attribute; never optimize inside Goldfin for model success.
 3. **Runs remember what Connectors were**—snapshots over live references for anything that affects scores.
-4. **Design artefact wins**—implement from `DESIGN.md` and handoffs; two sources of truth drift.
+4. **Design artefact wins**—follow `DESIGN.md` and the existing component system.
 5. **Say what was proven**—Connector checks and UI states must match verifiable depth (especially `fused`).
 
 ## Accessibility & Inclusion

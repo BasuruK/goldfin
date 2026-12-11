@@ -3,6 +3,7 @@
   import { Button, Icon, Section } from '$goldfin/lib/index.js';
   import ConnectorCard from '#lib/connectors/ConnectorCard.svelte';
   import ConnectorDialog from '#lib/connectors/ConnectorDialog.svelte';
+  import ConnectorToast from '#lib/connectors/ConnectorToast.svelte';
   import {
     connectorStore,
     disposeConnectorsPage,
@@ -27,7 +28,7 @@
   <header class="connectors-head od-field">
     <h1 class="page-title">Connectors</h1>
     <p class="page-lead">
-      Registered LLM and HTTP endpoints.
+      Registered OCR, LLM, and Web Request endpoints.
     </p>
   </header>
 
@@ -37,10 +38,6 @@
       Add connector
     </Button>
   </div>
-
-  {#if connectorStore.saveNotice}
-    <p class="note" role="status">{connectorStore.saveNotice}</p>
-  {/if}
 
   {#if connectorStore.deleteError}
     <p class="note error" role="alert">{connectorStore.deleteError}</p>
@@ -73,3 +70,4 @@
 </div>
 
 <ConnectorDialog />
+<ConnectorToast />

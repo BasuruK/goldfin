@@ -30,6 +30,8 @@ interface SavedWorkflowNode {
 export interface SavedWorkflow {
   id: string;
   name: string;
+  /** The folder colour the operator picked; absent means the list position picks it. */
+  color?: string;
   nodes: SavedWorkflowNode[];
   createdAt: string;
   updatedAt: string;
@@ -54,7 +56,7 @@ export interface WorkflowProbeResult {
   nodes: WorkflowProbeNode[];
 }
 
-export { badgeForProvider, nodeKindForProvider } from '../graph-model.ts';
+export { badgeForConnector, nodeKindForConnector } from '../graph-model.ts';
 export { draftFingerprint, isAutoDefaultNodeName, type WorkflowDraft } from './draft.ts';
 export { sinkNodeIds, validateWorkflowGraph } from './graph.ts';
 
@@ -96,12 +98,19 @@ function parseNode(value: unknown): SavedWorkflowNode {
 
 function parseWorkflow(value: unknown): SavedWorkflow {
   if (!isJsonRecord(value)) throw malformed();
-  const { id, name, nodes, createdAt, updatedAt } = value;
+  const { id, name, color, nodes, createdAt, updatedAt } = value;
   if (typeof id !== 'string' || typeof name !== 'string' || typeof createdAt !== 'string' || typeof updatedAt !== 'string') {
     throw malformed();
   }
-  if (!Array.isArray(nodes)) throw malformed();
-  return { id, name, createdAt, updatedAt, nodes: nodes.map(parseNode) };
+  if (!Array.isArray(nodes) || (color !== undefined && typeof color !== 'string')) throw malformed();
+  return {
+    id,
+    name,
+    ...(typeof color === 'string' ? { color } : {}),
+    createdAt,
+    updatedAt,
+    nodes: nodes.map(parseNode)
+  };
 }
 
 function probeNodeCore(value: Record<string, unknown>): WorkflowProbeNode {
@@ -223,6 +232,16 @@ export async function updateWorkflow(
     method: 'PUT',
     headers: { 'Content-Type': 'application/json; charset=utf-8' },
     body: workflowBody(name, nodes)
+  });
+  return parseWorkflow(record);
+}
+
+/** Renames or recolours a saved Workflow; a field left out keeps its saved value. */
+export async function patchWorkflow(id: string, patch: { name?: string; color?: string }): Promise<SavedWorkflow> {
+  const record = await requestJson(`${WORKFLOWS_PATH}/${encodeURIComponent(id)}`, REJECTED, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json; charset=utf-8' },
+    body: JSON.stringify(patch)
   });
   return parseWorkflow(record);
 }

@@ -161,35 +161,68 @@ func TestWorkflowProbeLinearAzureOCRToLLM(t *testing.T) {
 	}
 }
 
-func TestWorkflowProbeLinearFoundryOCRToLLM(t *testing.T) {
-	document := syntheticPDFDocument()
+func TestWorkflowProbeLinearFoundryOCRToFoundryLLM(t *testing.T) {
+	const prompt = "Extract the field.\nPreserve its value. "
 	transport := roundTripFunc(func(r *http.Request) (*http.Response, error) {
-		if foundryHost(r) {
+		switch r.URL.Path {
+		case "/providers/mistral/azure/ocr":
 			return response(http.StatusOK, []byte(foundryOCRBody)), nil
+		case "/openai/v1/chat/completions":
+			var payload struct {
+				Model    string `json:"model"`
+				Messages []struct {
+					Role    string `json:"role"`
+					Content string `json:"content"`
+				} `json:"messages"`
+			}
+			if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+				t.Fatal(err)
+			}
+			if r.Header.Get("Authorization") != "Bearer fixture-llm-key" || payload.Model != testLLMModel ||
+				len(payload.Messages) != 2 || payload.Messages[0].Role != "system" || payload.Messages[0].Content != prompt ||
+				payload.Messages[1].Role != "user" || payload.Messages[1].Content != "foundry text" {
+				t.Fatalf("unexpected Foundry LLM request: %+v", payload)
+			}
+			return response(http.StatusOK, []byte(`{"choices":[{"message":{"content":"partial result"},"finish_reason":"length"}]}`)), nil
+		default:
+			t.Fatal("unexpected provider path")
+			return nil, nil
 		}
-		return response(http.StatusOK, []byte(testLLMSuccessBody)), nil
 	})
 	h := newHandler(t, transport)
 	ocrID := createFoundryConnector(t, h)
-	llmID := createOpenAIConnector(t, h)
-	promptID, _ := createPrompt(t, h, "P", "body")
-	wfID := createWorkflow(t, h, linearWorkflowBody(ocrID, llmID, promptID, testFoundryModel))
-	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, workflowProbeRequest(t, wfID, document, "application/pdf"))
-	if rec.Code != http.StatusOK {
-		t.Fatalf("probe: %d %s", rec.Code, rec.Body.String())
+	create := httptest.NewRecorder()
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/api/v1/connectors", strings.NewReader(
+		`{"name":"Foundry LLM","providerType":"azure_foundry","kind":"llm","baseUrl":"https://foundry.example.test/openai/v1","credential":"fixture-llm-key","credentialLabel":"Fixture","models":[{"id":"`+testLLMModel+`","enabled":true}]}`))
+	req.Header.Set("Content-Type", "application/json")
+	h.ServeHTTP(create, req)
+	var connector struct {
+		ID   string `json:"id"`
+		Kind string `json:"kind"`
 	}
+	if create.Code != http.StatusCreated || json.Unmarshal(create.Body.Bytes(), &connector) != nil || connector.Kind != "llm" {
+		t.Fatalf("create Foundry LLM Connector: %d %s", create.Code, create.Body.String())
+	}
+
+	promptID, _ := createPrompt(t, h, "P", prompt)
+	wfID := createWorkflow(t, h, linearWorkflowBody(ocrID, connector.ID, promptID, testFoundryModel))
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, workflowProbeRequest(t, wfID, syntheticPDFDocument(), "application/pdf"))
 	var got struct {
 		Nodes []struct {
-			Status string `json:"status"`
-			Text   string `json:"text"`
+			Kind       string `json:"kind"`
+			Status     string `json:"status"`
+			Text       string `json:"text"`
+			StopReason string `json:"stopReason"`
 		} `json:"nodes"`
 	}
-	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil || len(got.Nodes) != 2 {
-		t.Fatal(err)
+	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &got) != nil || len(got.Nodes) != 2 {
+		t.Fatalf("probe: %d %s", rec.Code, rec.Body.String())
 	}
-	if got.Nodes[0].Status != "completed" || got.Nodes[0].Text != "foundry text" {
-		t.Fatalf("foundry OCR: %+v", got.Nodes[0])
+	ocr, llm := got.Nodes[0], got.Nodes[1]
+	if ocr.Kind != "ocr" || ocr.Status != "completed" || ocr.Text != "foundry text" ||
+		llm.Kind != "llm" || llm.Status != "incomplete" || llm.Text != "partial result" || llm.StopReason != "length" {
+		t.Fatalf("probe nodes: %+v", got.Nodes)
 	}
 }
 

@@ -27,7 +27,6 @@
   --nav-link-gap: 11.5px;
   --brand-mark-size: 33px; /* 22px × 1.5 */
   --wordmark-size: 21.75px; /* 14.5px × 1.5 */
-  --rail-toggle-icon-size: 10.5px; /* half of 21px after tight viewBox */
   --profile-avatar-size: 30px; /* 26px × 1.15 */
   /* Label fade exits faster than the rail widens — motion-restraint exit beat. */
   --duration-sidebar-exit: var(--duration-press);
@@ -116,51 +115,61 @@
   position: relative;
   z-index: 1;
 }
-/* The rail toggle straddles the nav's edge: half in, half out. Absolute
-   positioning is what makes that hold in both widths — a margin can only push
-   a button past an edge, never centre it on one, and the collapsed rail needs
-   the same position as the open one. The slot is display:contents, so the
-   button itself is what carries these. */
-.brand > .btn-slot > .btn {
-  position: absolute;
-  inset-block-start: 50%;
-  inset-inline-end: 0;
-  translate: 0 -50%;
-  margin: 0;
-  /* Half a pill-width past the border, so the button sits on the edge rather
-     than against it. Only the width crosses the edge, so the touch override
-     below changes the width and this margin together. */
-  margin-inline-end: -12px;
-  inline-size: 24px;
-  /* `.btn.icon` sets width: 30px; beat it so flex centering matches the oval. */
-  width: 24px;
-  min-inline-size: 0;
-  /* An oval, not a circle: taller than wide, which is what makes it read as a
-     handle lying on the bar rather than a dot stuck to it. The full radius turns
-     the box into the smooth-ended oval. */
-  block-size: 30px;
-  border-radius: 999px;
-  background: var(--usurf);
-  gap: 0;
+/* Shared edge handle for the navigation rail and workbench panels. */
+.panel-knob {
+  position: relative;
+  display: grid;
+  place-items: center;
+  inline-size: 14px;
+  block-size: 24px;
   padding: 0;
-  justify-content: center;
-  align-items: center;
+  border: 1px solid var(--urunline);
+  border-radius: 7px;
+  background: var(--urun);
+  color: var(--ufg2);
+  box-shadow: 0 2px 8px oklch(0% 0 none / 0.25);
+  cursor: pointer;
 }
-/* A 24x30 pill is a pointer target, not a thumb target. The hit area is the
-   pseudo-element rather than the button box, so the oval can stay small without
-   the control becoming hard to hit — 40px in dense desktop UI. It extends
-   inward only: the outward half is already over the content pane, and the
-   brand row holds nothing else, so no two hit areas overlap. */
-.brand > .btn-slot > .btn::after {
+
+.panel-knob::after {
   content: '';
   position: absolute;
-  inset: -5px -8px;
+  inset: -9px -14px;
 }
-.brand > .btn-slot > .btn .rail-toggle-icon,
-.brand > .btn-slot > .btn svg {
-  inline-size: var(--rail-toggle-icon-size);
-  block-size: var(--rail-toggle-icon-size);
+
+.panel-knob-arrow {
+  display: grid;
+  rotate: 90deg;
 }
+
+.panel-knob:is([data-side='start'][aria-expanded='false'], [data-side='end'][aria-expanded='true']) .panel-knob-arrow {
+  rotate: -90deg;
+}
+
+.panel-knob:dir(rtl) .panel-knob-arrow {
+  scale: -1;
+}
+
+.panel-knob:active { background: var(--urunfield); }
+
+@media (hover: hover) and (pointer: fine) {
+  .panel-knob:hover {
+    color: var(--ufg);
+    border-color: var(--ufg3);
+  }
+}
+
+@media (pointer: coarse) {
+  .panel-knob::after { inset: -11px -16px; }
+}
+
+.brand > .brand-knob {
+  position: absolute;
+  inset-block-start: 50%;
+  inset-inline-end: -7px;
+  translate: 0 -50%;
+}
+
 .brand-mark {
   flex: none;
   inline-size: var(--brand-mark-size);
@@ -645,8 +654,12 @@
   box-shadow: var(--uheadshadow);
 }
 .topbar-end { display: flex; align-items: center; gap: 8px; margin-inline-start: auto; }
-/* Focus handle only — the Button inside it is the real control. */
-.btn-slot { display: contents; }
+.drawer-opener {
+  display: grid;
+  place-items: center;
+  inline-size: 44px;
+  block-size: 44px;
+}
 
 /* One way into navigation per layout, not two. Above the breakpoint the rail is
    always on screen and the brand-row button collapses it, so a top-bar opener
@@ -693,20 +706,7 @@
 @media (pointer: coarse) {
   .nav-link, .profile { block-size: 44px; }
   .nav-link { padding-inline: 12px; }
-  /* The top-bar toggle and the drawer's close control are the only way into and
-     out of navigation on a phone. The library ships .btn.icon at 30px, which is
-     a pointer target, not a thumb target. */
   .btn.icon { min-inline-size: 44px; block-size: 44px; }
-  /* On touch the pill keeps its oval proportions rather than growing to a
-     44x44 box, because the hit area is the pseudo-element, not the button.
-     Overhang is tied to the visible width or the pill drifts off the edge. */
-  .brand > .btn-slot > .btn {
-    inline-size: 30px;
-    block-size: 38px;
-    margin-inline-end: -15px;
-  }
-  /* 44x44 thumb target. */
-  .brand > .btn-slot > .btn::after { inset: -3px -7px; }
 }
 
 /* ── mobile drawer ──────────────────────────────────────────────────────── */
@@ -725,6 +725,7 @@
     transform: translateX(-100%);
   }
   .shell[data-drawer='open'] .sidebar { transform: translateX(0); }
+  .shell[data-drawer='closed'] .brand-knob { visibility: hidden; }
   @media (prefers-reduced-motion: no-preference) {
     .sidebar { transition: transform var(--duration-sidebar) var(--ease-out); }
   }
@@ -870,7 +871,6 @@
   padding: 0;
 }
 
-/* Straddles the config/split edge like the nav rail toggle. */
 .master-detail-layout > .master-detail-toggle {
   position: sticky;
   inset-block-start: 24px;
@@ -878,54 +878,14 @@
   grid-row: 1;
   justify-self: end;
   align-self: start;
-  translate: 50% 0;
-  margin: 0;
-  margin-inline-end: -12px;
-  inline-size: 24px;
-  width: 24px;
-  min-inline-size: 0;
-  block-size: 30px;
-  border: 1px solid var(--uline);
-  border-radius: 999px;
-  background: var(--usurf);
-  gap: 0;
-  padding: 0;
-  justify-content: center;
-  align-items: center;
-  cursor: pointer;
-  color: var(--ufg2);
+  margin-inline-end: -7px;
   z-index: 3;
-  pointer-events: auto;
-}
-
-.master-detail-layout > .master-detail-toggle:hover {
-  color: var(--ufg);
-  background: var(--upill);
-}
-
-.master-detail-layout > .master-detail-toggle:focus-visible {
-  outline: 2px solid var(--key);
-  outline-offset: 2px;
-}
-
-.master-detail-layout > .master-detail-toggle::after {
-  content: '';
-  position: absolute;
-  inset: -5px -8px;
 }
 
 .master-detail-layout[data-panel-collapsed='true'] > .master-detail-toggle {
-  grid-column: 1;
   justify-self: start;
-  translate: 0 0;
   margin-inline-end: 0;
   margin-inline-start: 4px;
-}
-
-.master-detail-layout > .master-detail-toggle .rail-toggle-icon,
-.master-detail-layout > .master-detail-toggle svg {
-  inline-size: var(--rail-toggle-icon-size);
-  block-size: var(--rail-toggle-icon-size);
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -967,23 +927,6 @@
 
   .master-detail-layout[data-panel-collapsed='true'] .master-detail-main {
     grid-column: 1;
-  }
-
-  .master-detail-layout[data-panel-collapsed='true'] > .master-detail-toggle {
-    grid-column: 1;
-    grid-row: 1;
-    justify-self: start;
-    align-self: start;
-    translate: -50% 0;
-  }
-
-  .master-detail-layout:not([data-panel-collapsed='true']) > .master-detail-toggle {
-    grid-column: 1;
-    grid-row: 1;
-    justify-self: end;
-    align-self: start;
-    translate: 50% 0;
-    margin-inline-end: -12px;
   }
 }
 

@@ -5,7 +5,7 @@ import {
   createWorkflow,
   draftFromSaved,
   listWorkflows,
-  nodeKindForProvider,
+  nodeKindForConnector,
   runWorkflowProbe,
   updateWorkflow,
   type SavedWorkflow,
@@ -89,10 +89,6 @@ function connectorById(id: string): SavedConnector | undefined {
   return workflowStore.connectors.find(connector => connector.id === id);
 }
 
-function providerForConnector(connectorId: string): string | undefined {
-  return connectorById(connectorId)?.providerType;
-}
-
 function cancelProbe(): void {
   probeOperation += 1;
   probeAbort?.abort();
@@ -123,7 +119,7 @@ function isWorkflowDraftDirty(): boolean {
 function defaultSelectedNode(nodes: WorkflowNodeDraft[]): string | null {
   const llm = nodes.find(node => {
     const connector = connectorById(node.connectorId);
-    return connector && nodeKindForProvider(connector.providerType) === 'llm';
+    return connector && nodeKindForConnector(connector) === 'llm';
   });
   return llm?.id ?? nodes[0]?.id ?? null;
 }
@@ -211,7 +207,7 @@ export function selectWorkflow(id: string): void {
 async function saveWorkflowDraft(): Promise<void> {
   const draft = workflowStore.draft;
   if (!draft || workflowStore.saving) return;
-  const validation = validateWorkflowGraph(draft.name, draft.nodes, providerForConnector);
+  const validation = validateWorkflowGraph(draft.name, draft.nodes, connectorById);
   if (validation.kind === 'invalid') {
     workflowStore.saveError = validation.message;
     workflowStore.saveNotice = '';

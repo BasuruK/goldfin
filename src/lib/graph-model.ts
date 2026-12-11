@@ -1,3 +1,5 @@
+import { connectorKind, type ConnectorWithKind } from './connector-kind.ts';
+
 /**
  * Graph model shared by every surface that draws or edits a Workflow graph.
  * A shared module sits below every surface and imports none.
@@ -42,28 +44,23 @@ export type GraphNodeCardData = {
 /** Longest Node Graph name the server accepts, in Unicode code points. */
 export const GRAPH_NAME_MAX_RUNES = 80;
 
-/** Role a Connector plays in a graph, derived from its provider type. */
+/** Role a Connector plays in a graph. */
 export type GraphNodeKind = 'document' | 'llm';
 
-export function nodeKindForProvider(providerType: string): GraphNodeKind | null {
-  if (providerType === 'openai' || providerType === 'openai_compatible') return 'llm';
-  if (
-    providerType === 'azure_document_intelligence'
-    || providerType === 'azure_foundry'
-    || providerType === 'web_request'
-  ) {
-    return 'document';
-  }
+export function nodeKindForConnector(connector: ConnectorWithKind | undefined): GraphNodeKind | null {
+  const kind = connectorKind(connector);
+  if (kind === 'llm') return 'llm';
+  if (kind === 'ocr' || kind === 'fused') return 'document';
   return null;
 }
 
-export function badgeForProvider(providerType: string | undefined): string {
-  if (!providerType) return 'Unset';
-  if (providerType === 'web_request') return 'REST';
-  const kind = nodeKindForProvider(providerType);
-  if (kind === 'llm') return 'LLM';
-  if (kind === 'document') return 'OCR';
-  return 'Unset';
+export function badgeForConnector(connector: ConnectorWithKind | undefined): string {
+  switch (connectorKind(connector)) {
+    case 'llm': return 'LLM';
+    case 'ocr': return 'OCR';
+    case 'fused': return 'REST';
+    default: return 'Unset';
+  }
 }
 
 export interface GraphEdge {
@@ -218,12 +215,12 @@ export function seedMissingPositions(nodes: readonly GraphNode[]): GraphNode[] {
 }
 
 /** One edge per input, in each node's input order. */
-export function graphEdges(nodes: readonly GraphNode[]): GraphEdge[] {
-  const byId = indexNodes(nodes);
+export function graphEdges(nodes: readonly Pick<GraphNode, 'id' | 'inputNodeIds'>[]): GraphEdge[] {
+  const ids = new Set(nodes.map(node => node.id));
   const edges: GraphEdge[] = [];
   for (const node of nodes) {
     for (const fromId of normalizeInputs(node.inputNodeIds)) {
-      if (!byId[fromId]) continue;
+      if (!ids.has(fromId)) continue;
       // The id encodes the endpoint pair, so two edges can never join into one id.
       edges.push({ id: JSON.stringify([fromId, node.id]), source: fromId, target: node.id });
     }

@@ -133,4 +133,4 @@ dist/             generated runnable showcase
 
 Components were compiled as in-memory candidates before source writes. Pure candidate assertions covered slider formatting, confirmation reset, suite validation, mosaic timing, tri-state selection, sorting, loading cancellation / stale callbacks, search normalization and budget bounds. Reusable Node regression files are supplied for future changes; their presence does not imply a post-write test run.
 
-Native presentation wrappers and direct Bits bindings are glue; they received compiler checks rather than tests that duplicate library behavior. Browser interaction, focus restoration, responsive rendering and visual parity have not been previewed or independently verified in this run. The Open Design workflow prohibits post-generation previews and tests; validate those during your application integration.
+Native presentation wrappers and direct Bits bindings are glue; they received compiler checks rather than tests that duplicate library behavior. Browser interaction, focus restoration, responsive rendering and visual parity have not been previewed or independently verified in this run.

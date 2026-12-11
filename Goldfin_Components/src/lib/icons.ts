@@ -6,6 +6,7 @@ export const GLYPHS = {
   chevron: 'chevron-down',
   close: 'xmark',
   copy: 'clipboard',
+  edit: 'pencil-1',
   error: 'xmark-circle',
   file: 'file-multiple',
   home: 'home-2',

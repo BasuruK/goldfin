@@ -194,20 +194,21 @@ test('the brand row carries the Goldfin mark and an edge-straddling collapse tog
   // not merely positive. A margin alone can push a button past an edge but
   // cannot centre it on one.
   expect(box.x + box.width - (nav.x + nav.width)).toBeGreaterThan(box.width / 2 - 2);
-  // And an oval, not a rounded square.
   const radius = await toggle.evaluate(node => getComputedStyle(node).borderRadius);
-  expect(radius).toBe('999px');
+  expect(radius).toBe('7px');
   expect(box.height).toBeGreaterThan(box.width);
 });
 
-test('the collapse pill keeps a 40px desktop hit area around its small visible oval', async ({ page }) => {
+test('the collapse handle keeps at least a 40px desktop hit area', async ({ page }) => {
   await page.goto('/');
 
   const pill = page.locator('#primary-nav').getByRole('button', { name: 'Collapse navigation' });
   const visible = await boxOf(pill);
   // Small enough to read as a handle on the bar rather than a second control.
   expect(visible.width).toBeLessThan(30);
-  expect(await hitArea(pill)).toEqual({ width: 40, height: 40 });
+  const target = await hitArea(pill);
+  expect(target.width).toBeGreaterThanOrEqual(40);
+  expect(target.height).toBeGreaterThanOrEqual(40);
 });
 
 test('the rail text exits on a transition rather than being removed from the DOM', async ({ page }) => {
@@ -222,7 +223,7 @@ test('the rail text exits on a transition rather than being removed from the DOM
      some frame in between is neither opaque nor gone. */
   const trace = await page.evaluate(async () => {
     const node = document.querySelector('.nav-label');
-    const toggle = document.querySelector('#primary-nav .brand > .btn-slot > .btn');
+    const toggle = document.querySelector('#primary-nav .brand button[aria-controls="primary-nav"]');
     if (!node || !(toggle instanceof HTMLElement)) throw new Error('nav label or brand toggle is missing');
     toggle.click();
     const seen: number[] = [];
@@ -300,16 +301,13 @@ test.describe('on a touch device', () => {
   test('the controls that open and close navigation meet the 44px touch target', async ({ page }) => {
     await page.goto('/');
 
-    const opener = await boxOf(page.getByRole('button', { name: 'Open navigation' }));
+    await expect(page.locator('#primary-nav .brand-knob')).toBeHidden();
+    const opener = await hitArea(page.getByRole('button', { name: 'Open navigation' }));
     expect(opener.width).toBeGreaterThanOrEqual(44);
     expect(opener.height).toBeGreaterThanOrEqual(44);
 
     await page.getByRole('button', { name: 'Open navigation' }).click();
 
-    // The brand toggle's hit area is its pseudo-element, not its box: the pill
-    // stays small so it reads as an oval, and the target is grown around it.
-    // boundingBox would report the oval and fail a control that is actually
-    // reachable, so the area is measured the way the browser uses it.
     const closer = await hitArea(page.getByRole('button', { name: 'Close navigation' }).first());
     expect(closer.width).toBeGreaterThanOrEqual(44);
     expect(closer.height).toBeGreaterThanOrEqual(44);

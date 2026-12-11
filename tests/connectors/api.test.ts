@@ -223,6 +223,7 @@ describe('listConnectors', () => {
   it('rejects a mis-typed optional field, model list or model entry', async () => {
     const bad = [
       { apiVersion: 7 },
+      { kind: 'fused' },
       { models: 'model-a' },
       { models: ['model-a'] },
       { models: [{ id: 7, enabled: true }] },

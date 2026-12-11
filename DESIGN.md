@@ -105,7 +105,7 @@ The original `goldfin-ds/components.html` is a historical reference snapshot, no
 
 Compact, dark-first, cool neutral tooling. Hierarchy comes from type, alignment, space and subdued surfaces. Primary actions and boolean controls use opposing light/dark tones. Semantic color communicates meaning in conjunction with text or an icon.
 
-Keep the user-approved oval slider grip, compact tables, divided dialog footers and animated mosaic headers. No avatars in the supplied table or timeline designs. Do not introduce new gradients, glass treatments, decorative cards or unregistered colors. Existing sea and mosaic effects are approved exceptions with defined component scope.
+Keep the user-approved oval slider grip, compact tables, divided dialog footers and animated mosaic headers. No avatars in the supplied table or timeline designs. Do not introduce new gradients, glass treatments, decorative cards or unregistered colors. Existing sea and mosaic effects, and the Node Graph folder card on `/graphs` (its folder-colour gradients, blurred front flap and glare), are approved exceptions with defined component scope.
 
 ## Main app shell
 
@@ -379,8 +379,6 @@ The main repository specifies SvelteKit with static output. Its future applicati
 3. Keep relevant helper tests with new logic. Native presentation/glue does not need tests that merely repeat upstream behavior.
 4. Update affected compositions and rebuild the consumer/showcase as required.
 5. Product integration owns browser, keyboard, theme and responsive verification before release.
-
-After transfer, treat the main repository's source as the active copy. The Open Design copy is a handoff snapshot; do not maintain both as silently synchronized sources.
 
 ## Verification status and remaining work
 

@@ -72,6 +72,7 @@ test('a Foundry draft sends its models without apiVersion or LLM API mode', () =
     request: {
       name: 'Foundry',
       providerType: 'azure_foundry',
+      kind: 'ocr',
       baseUrl: 'https://my-resource.services.ai.azure.com',
       apiVersion: undefined,
       llmApiMode: undefined,
