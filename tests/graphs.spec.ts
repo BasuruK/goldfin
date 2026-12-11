@@ -190,6 +190,18 @@ test('folds the nodes past the third into a stack on a folder with more than thr
   await expect(page.getByText('4 nodes')).toBeVisible();
 });
 
+test('wires the stack from the shown node that really connects to a folded one', async ({ page }) => {
+  const graphs = seedGraphs();
+  graphs[0]?.nodes.push(
+    { id: 'n3', name: 'Review', connectorId: 'llm', inputNodeIds: [] },
+    { id: 'n4', name: 'Export', connectorId: 'llm', inputNodeIds: ['n1'] }
+  );
+  await mockGraphApi(page, graphs);
+  await page.goto('/graphs/');
+  await expect(page.getByRole('img', { name: /OCR connects to the 1 more/ })).toBeVisible();
+  await expect(page.getByRole('img', { name: /(Extract|Review) connects to the 1 more/ })).toHaveCount(0);
+});
+
 test('the edit form saves a picked folder color and keeps it after a reload', async ({ page }) => {
   await mockGraphApi(page, seedGraphs());
   await page.goto('/graphs/');

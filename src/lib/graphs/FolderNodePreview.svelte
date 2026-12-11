@@ -107,16 +107,17 @@
       }
       return [{ id: edge.id, label: `${source.node.name} connects to ${target.node.name}`, path }];
     });
-    const last = positions[2];
-    // Only wire the stack when a shown node really connects to one folded into it.
-    const linksHidden = graphEdges(nodes).some(edge => byId.has(edge.source) !== byId.has(edge.target));
-    if (linksHidden && last) {
-      const start = rim(last, nodeWidth * zoom, nodeHeight, 0, 1);
+    // Wire each shown node that really connects to one folded into the stack, from that node.
+    const linked = new Set(graphEdges(nodes)
+      .filter(edge => byId.has(edge.source) !== byId.has(edge.target))
+      .map(edge => byId.get(edge.source) ?? byId.get(edge.target)));
+    for (const shown of positions.filter(position => linked.has(position))) {
+      const start = rim(shown, nodeWidth * zoom, nodeHeight, 0, 1);
       const end = rim(morePlace, moreWidth * zoom, moreHeight * zoom, 0, -1);
       const bend = (end.y - start.y) / 2;
       list.push({
-        id: 'more',
-        label: `Connects to the ${more} more`,
+        id: `more-${shown.node.id}`,
+        label: `${shown.node.name} connects to the ${more} more`,
         path: `M ${start.x} ${start.y} C ${start.x} ${start.y + bend}, ${end.x} ${end.y - bend}, ${end.x} ${end.y}`
       });
     }
