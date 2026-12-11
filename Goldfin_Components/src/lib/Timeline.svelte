@@ -2,7 +2,7 @@
   import type { Snippet } from 'svelte';
 
   let {
-    layout = 'vertical',
+    layout = 'horizontal',
     markers = 'solid',
     tone = undefined,
     leading = false,
