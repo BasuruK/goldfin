@@ -6,7 +6,7 @@
   height: 34px;
   padding: 0 14px;
   border: 1px solid var(--uline);
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   background: var(--usurf);
   color: var(--ufg);
   font: 600 13px var(--font-ui);
@@ -24,3 +24,8 @@
       transform var(--duration-press) var(--ease-out);
   }
 }
+
+.theme-pair { display: inline-flex; gap: 2px; padding: 2px; border-radius: var(--radius-control); background: var(--upill); }
+.theme-pair .theme-btn { justify-content: center; padding-inline: 8px; border: 0; border-radius: calc(var(--radius-control) - 2px); background: transparent; color: var(--ufg3); }
+.theme-pair .theme-btn[aria-pressed="true"] { background: var(--segment-selected); color: var(--ufg); }
+@media (pointer: coarse) { .theme-pair .theme-btn { min-inline-size: 44px; } }
