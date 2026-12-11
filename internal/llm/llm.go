@@ -148,16 +148,42 @@ func (e *Executor) Complete(ctx context.Context, cfg Config, input string) (Resu
 	if err != nil {
 		return Result{}, errors.New(errMalformedResponse)
 	}
+	// ADR 0005: nothing derived from the Credential reaches a client, even if the provider echoes it,
+	// so check decoded strings and keys, which also catches a \u-escaped copy.
+	var decoded any
+	if json.Unmarshal(raw, &decoded) != nil || containsCredential(decoded, cfg.Credential) {
+		return Result{}, errFailed
+	}
 	parse := parseChat
 	if cfg.APIMode == APIModeResponses {
 		parse = parseResponses
 	}
 	result, err := parse(raw, fullOutput)
-	// ADR 0005: nothing derived from the Credential reaches a client, even if the provider echoes it.
-	if err == nil && (strings.Contains(result.Content, cfg.Credential) || strings.Contains(result.FullOutput, cfg.Credential)) {
+	// Content joins several parts, so a Credential split across them only shows up here.
+	if err == nil && strings.Contains(result.Content, cfg.Credential) {
 		return Result{}, errFailed
 	}
 	return result, err
+}
+
+func containsCredential(value any, credential string) bool {
+	switch v := value.(type) {
+	case string:
+		return strings.Contains(v, credential)
+	case []any:
+		for _, item := range v {
+			if containsCredential(item, credential) {
+				return true
+			}
+		}
+	case map[string]any:
+		for key, item := range v {
+			if strings.Contains(key, credential) || containsCredential(item, credential) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func providerErrorCode(raw []byte) string {

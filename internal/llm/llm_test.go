@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -240,6 +241,11 @@ func TestAReplyEchoingTheCredentialIsRefusedInBothProtocols(t *testing.T) {
 		got, err := complete(mode, strings.Replace(body, "TEXT", credential, 1))
 		if err == nil || got != (llm.Result{}) || strings.Contains(err.Error(), credential) {
 			t.Fatalf("%s echoed Credential: got %+v, err %v", mode, got, err)
+		}
+		// A \u-escaped copy in metadata, outside the extracted text, is caught too.
+		escaped := strings.Replace(body, "{", `{"meta":"\u00`+fmt.Sprintf("%x", credential[0])+credential[1:]+`",`, 1)
+		if got, err := complete(mode, strings.Replace(escaped, "TEXT", "plain", 1)); err == nil || got != (llm.Result{}) {
+			t.Fatalf("%s escaped Credential: got %+v, err %v", mode, got, err)
 		}
 	}
 }
