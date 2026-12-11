@@ -16,7 +16,9 @@
 
   let createOpen = $state(false);
   // The folder whose sheets are spread, by pointer hover or keyboard focus.
-  let openGraphId = $state<string | null>(null);
+  // Hover and focus open a folder independently, so losing one keeps it open while the other holds.
+  let hoveredGraphId = $state<string | null>(null);
+  let focusedGraphId = $state<string | null>(null);
   let renameDraft = $state<{ id: string; name: string; color: string; saving: boolean; error: string } | null>(null);
   let renameInput = $state<HTMLInputElement>();
 
@@ -145,15 +147,15 @@
             class="folder-card"
             role="group"
             aria-label={graph.name}
-            onpointerenter={() => (openGraphId = graph.id)}
-            onpointerleave={() => (openGraphId = null)}
-            onfocusin={() => (openGraphId = graph.id)}
+            onpointerenter={() => (hoveredGraphId = graph.id)}
+            onpointerleave={() => (hoveredGraphId = null)}
+            onfocusin={() => (focusedGraphId = graph.id)}
             onfocusout={(event) => {
-              if (!event.currentTarget.contains(event.relatedTarget as Node | null)) openGraphId = null;
+              if (!event.currentTarget.contains(event.relatedTarget as Node | null)) focusedGraphId = null;
             }}
           >
             <a class="folder-link" href={`/graphs/editor/?id=${encodeURIComponent(graph.id)}`} aria-label={graph.name}></a>
-            <FolderNodePreview nodes={graph.nodes} open={openGraphId === graph.id} />
+            <FolderNodePreview nodes={graph.nodes} open={hoveredGraphId === graph.id || focusedGraphId === graph.id} />
             <div class="folder-front">
               <div class="folder-panel" aria-hidden="true">
                 <span class="folder-rim"></span>
@@ -453,17 +455,22 @@
 
   .folder-card:has(.folder-link:active) .folder-panel::before { background-color: var(--folder-base); }
 
+  /* DESIGN.md touch targets: 44px on coarse pointers. */
+  @media (pointer: coarse) {
+    .folder-edit::before { inset: -15px; }
+    .folder-rename .folder-color-input { inline-size: 44px; block-size: 44px; }
+  }
+
   @media (hover: hover) and (pointer: fine) {
     .folder-edit { opacity: 0; }
     .folder-card:hover .folder-edit,
     .folder-edit:focus-visible { opacity: 1; }
+    .folder-panel { transform: perspective(720px) rotateX(0deg); }
+    .folder-card:hover .folder-panel { transform: perspective(720px) rotateX(-41deg); }
   }
 
+  /* Only the motion waits on the preference; the open flap state does not. */
   @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
-    .folder-panel {
-      transform: perspective(720px) rotateX(0deg);
-      transition: transform var(--duration-menu) var(--ease-out);
-    }
-    .folder-card:hover .folder-panel { transform: perspective(720px) rotateX(-41deg); }
+    .folder-panel { transition: transform var(--duration-menu) var(--ease-out); }
   }
 </style>

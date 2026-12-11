@@ -71,6 +71,14 @@ describe('listWorkflows', () => {
     assert.equal(items.length, 1);
     assert.equal(items[0]?.name, 'Invoices');
   });
+
+  it('keeps a saved folder color and rejects one that is not a string', async () => {
+    const workflow = { id: 'w1', name: 'Invoices', createdAt: 'x', updatedAt: 'x', nodes: [] };
+    replyWith(200, { workflows: [{ ...workflow, color: '#7a3fc0' }] });
+    assert.equal((await listWorkflows())[0]?.color, '#7a3fc0');
+    replyWith(200, { workflows: [{ ...workflow, color: 42 }] });
+    await assert.rejects(listWorkflows());
+  });
 });
 
 describe('createWorkflow', () => {

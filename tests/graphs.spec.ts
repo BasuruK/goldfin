@@ -184,6 +184,9 @@ test('folds the nodes past the third into a stack on a folder with more than thr
   await expect(preview.getByText('Review', { exact: true })).toBeVisible();
   await expect(preview.getByText('+1 more', { exact: true })).toBeVisible();
   await expect(preview.getByText('Export', { exact: true })).toHaveCount(0);
+  // Export takes no input, so nothing wires the shown nodes to the stack.
+  await expect(page.getByRole('img', { name: /OCR connects to Extract/ })).toBeVisible();
+  await expect(page.getByRole('img', { name: /more/ })).toHaveCount(0);
   await expect(page.getByText('4 nodes')).toBeVisible();
 });
 

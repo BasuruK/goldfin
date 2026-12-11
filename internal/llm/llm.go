@@ -148,10 +148,16 @@ func (e *Executor) Complete(ctx context.Context, cfg Config, input string) (Resu
 	if err != nil {
 		return Result{}, errors.New(errMalformedResponse)
 	}
+	parse := parseChat
 	if cfg.APIMode == APIModeResponses {
-		return parseResponses(raw, fullOutput)
+		parse = parseResponses
 	}
-	return parseChat(raw, fullOutput)
+	result, err := parse(raw, fullOutput)
+	// ADR 0005: nothing derived from the Credential reaches a client, even if the provider echoes it.
+	if err == nil && (strings.Contains(result.Content, cfg.Credential) || strings.Contains(result.FullOutput, cfg.Credential)) {
+		return Result{}, errFailed
+	}
+	return result, err
 }
 
 func providerErrorCode(raw []byte) string {

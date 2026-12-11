@@ -102,7 +102,7 @@ function parseWorkflow(value: unknown): SavedWorkflow {
   if (typeof id !== 'string' || typeof name !== 'string' || typeof createdAt !== 'string' || typeof updatedAt !== 'string') {
     throw malformed();
   }
-  if (!Array.isArray(nodes)) throw malformed();
+  if (!Array.isArray(nodes) || (color !== undefined && typeof color !== 'string')) throw malformed();
   return {
     id,
     name,

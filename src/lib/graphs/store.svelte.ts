@@ -67,7 +67,10 @@ export async function createGraph(): Promise<string | null> {
 
 export async function updateGraph(id: string, patch: { name?: string; color?: string }): Promise<void> {
   const saved = await patchWorkflow(id, patch);
-  graphStore.graphs = graphStore.graphs.map(graph => graph.id === id ? saved : graph);
+  // A slow earlier save must not overwrite a later one that already landed.
+  graphStore.graphs = graphStore.graphs.map(graph =>
+    graph.id === id && Date.parse(saved.updatedAt) >= Date.parse(graph.updatedAt) ? saved : graph
+  );
 }
 
 export async function deleteGraph(id: string): Promise<void> {
