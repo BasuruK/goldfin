@@ -105,7 +105,7 @@ The original `goldfin-ds/components.html` is a historical reference snapshot, no
 
 Compact, dark-first, cool neutral tooling. Hierarchy comes from type, alignment, space and subdued surfaces. Primary actions and boolean controls use opposing light/dark tones. Semantic color communicates meaning in conjunction with text or an icon.
 
-Keep the user-approved oval slider grip, compact tables, divided dialog footers and animated mosaic headers. No avatars in the supplied table or timeline designs. Do not introduce new gradients, glass treatments, decorative cards or unregistered colors. Existing sea and mosaic effects are approved exceptions with defined component scope.
+Keep the user-approved oval slider grip, compact tables, divided dialog footers and animated mosaic headers. No avatars in the supplied table or timeline designs. Do not introduce new gradients, glass treatments, decorative cards or unregistered colors. Existing sea and mosaic effects, and the Node Graph folder card on `/graphs` (its folder-colour gradients, blurred front flap and glare), are approved exceptions with defined component scope.
 
 ## Main app shell
 
