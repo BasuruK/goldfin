@@ -1,2 +1,151 @@
 {
+  "Goldfin_Components/e2e/components.spec.ts": {
+    "@typescript-eslint/no-unnecessary-condition": {
+      "count": 1
+    },
+    "playwright/no-wait-for-timeout": {
+      "count": 2
+    }
+  },
+  "Goldfin_Components/e2e/design-system.spec.ts": {
+    "@typescript-eslint/no-unnecessary-condition": {
+      "count": 2
+    },
+    "@typescript-eslint/no-unnecessary-type-assertion": {
+      "count": 3
+    },
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    },
+    "playwright/no-wait-for-timeout": {
+      "count": 10
+    }
+  },
+  "Goldfin_Components/src/examples/LoadingGallery.svelte": {
+    "@typescript-eslint/no-unsafe-argument": {
+      "count": 3
+    },
+    "svelte/no-useless-children-snippet": {
+      "count": 1
+    }
+  },
+  "Goldfin_Components/src/examples/TableExamples.svelte": {
+    "@typescript-eslint/no-unsafe-member-access": {
+      "count": 17
+    },
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    }
+  },
+  "Goldfin_Components/src/lib/BudgetBar.svelte": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    }
+  },
+  "Goldfin_Components/src/lib/DialogHeader.svelte": {
+    "@typescript-eslint/naming-convention": {
+      "count": 3
+    }
+  },
+  "Goldfin_Components/src/lib/JSONViewer.svelte": {
+    "@typescript-eslint/no-unnecessary-condition": {
+      "count": 1
+    },
+    "@typescript-eslint/no-unused-expressions": {
+      "count": 2
+    },
+    "svelte/prefer-svelte-reactivity": {
+      "count": 2
+    }
+  },
+  "Goldfin_Components/src/lib/Mosaic.svelte": {
+    "@typescript-eslint/no-unnecessary-condition": {
+      "count": 1
+    },
+    "svelte/prefer-svelte-reactivity": {
+      "count": 1
+    },
+    "svelte/require-each-key": {
+      "count": 1
+    }
+  },
+  "Goldfin_Components/src/lib/RunButton.svelte": {
+    "complexity": {
+      "count": 1
+    },
+    "sonarjs/cognitive-complexity": {
+      "count": 1
+    }
+  },
+  "Goldfin_Components/src/lib/Select.svelte": {
+    "@typescript-eslint/no-unnecessary-type-assertion": {
+      "count": 1
+    }
+  },
+  "Goldfin_Components/src/lib/Skeleton.svelte": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    }
+  },
+  "Goldfin_Components/src/lib/copy.ts": {
+    "@typescript-eslint/no-unnecessary-condition": {
+      "count": 2
+    }
+  },
+  "Goldfin_Components/src/lib/format.ts": {
+    "@typescript-eslint/no-unnecessary-condition": {
+      "count": 1
+    }
+  },
+  "Goldfin_Components/src/lib/json.ts": {
+    "@typescript-eslint/no-unnecessary-condition": {
+      "count": 1
+    },
+    "complexity": {
+      "count": 1
+    },
+    "sonarjs/cognitive-complexity": {
+      "count": 1
+    }
+  },
+  "Goldfin_Components/src/lib/table.ts": {
+    "@typescript-eslint/no-base-to-string": {
+      "count": 2
+    }
+  },
+  "Goldfin_Components/src/lib/validation.ts": {
+    "@typescript-eslint/no-base-to-string": {
+      "count": 2
+    }
+  },
+  "Goldfin_Components/tests/copy.test.ts": {
+    "@typescript-eslint/prefer-promise-reject-errors": {
+      "count": 1
+    }
+  },
+  "Goldfin_Components/tests/json.test.ts": {
+    "@typescript-eslint/no-unnecessary-type-assertion": {
+      "count": 1
+    }
+  },
+  "src/lib/connector-kind.ts": {
+    "@typescript-eslint/switch-exhaustiveness-check": {
+      "count": 1
+    }
+  },
+  "src/lib/connectors/store.svelte.ts": {
+    "@typescript-eslint/switch-exhaustiveness-check": {
+      "count": 1
+    }
+  },
+  "src/lib/graph-model.ts": {
+    "@typescript-eslint/switch-exhaustiveness-check": {
+      "count": 1
+    }
+  },
+  "src/lib/workflows/probe-view.ts": {
+    "sonarjs/cognitive-complexity": {
+      "count": 1
+    }
+  }
 }

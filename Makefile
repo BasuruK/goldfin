@@ -44,6 +44,7 @@ lint-types:
 
 lint-ts:
 	pnpm lint:ts
+	pnpm --dir Goldfin_Components lint:css
 	pnpm lint:boundaries
 	pnpm knip
 
