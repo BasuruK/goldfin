@@ -2,6 +2,8 @@ version: "2"
 linters:
   default: none
   enable:
+    - depguard
+    - forbidigo
     - errcheck
     - govet
     - staticcheck
@@ -17,6 +19,39 @@ linters:
     revive:
       rules:
         - name: deep-exit
+    depguard:
+      rules:
+        workflow:
+          files: ["**/internal/workflow/*.go", "!$test"]
+          deny:
+            - pkg: github.com/BasuruK/goldfin/internal/
+              desc: Workflow validation takes its dependencies through Catalog.
+            - pkg: github.com/BasuruK/goldfin/db/
+              desc: Keep schema management outside Workflow validation.
+            - pkg: github.com/jackc/pgx
+              desc: Keep Postgres outside Workflow validation.
+            - pkg: net/http
+              desc: Keep HTTP in the API or Probe layer.
+            - pkg: database/sql
+              desc: Keep persistence outside Workflow validation.
+        providers:
+          files: ["**/internal/{azureocr,foundryocr,llm}/*.go", "!$test"]
+          deny:
+            - pkg: github.com/BasuruK/goldfin/internal/api
+              desc: Provider clients cannot depend on the API.
+            - pkg: github.com/BasuruK/goldfin/internal/handler
+              desc: Provider clients cannot depend on routing.
+            - pkg: github.com/BasuruK/goldfin/internal/probe
+              desc: Probes call provider clients.
+    forbidigo:
+      analyze-types: true
+      forbid:
+        - pattern: '^secretbox\.Box\.Decrypt$'
+          msg: Only a synchronous Probe may decrypt a Credential.
+  exclusions:
+    rules:
+      - path: '(^internal/probe/|_test\.go$)'
+        linters: [forbidigo]
 
 formatters:
   enable:
