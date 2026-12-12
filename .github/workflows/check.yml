@@ -59,6 +59,7 @@ jobs:
           go install golang.org/x/vuln/cmd/govulncheck@v1.9.0
           go install github.com/zricethezav/gitleaks/v8@v8.30.1
           python3 -m pip install zizmor==1.31.0
+      - run: sh tests/hooks/pre-commit.test.sh
       - run: make check
 
   e2e:
