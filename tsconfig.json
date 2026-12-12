@@ -5,7 +5,11 @@
     "checkJs": false,
     "strict": true,
     "noFallthroughCasesInSwitch": true,
+    "noImplicitOverride": true,
+    "noImplicitReturns": true,
     "noUncheckedIndexedAccess": true,
+    "noUncheckedSideEffectImports": true,
+    "noUnusedParameters": true,
     "paths": {
       "$goldfin": ["./Goldfin_Components/src"],
       "$goldfin/*": ["./Goldfin_Components/src/*"],
