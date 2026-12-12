@@ -1,3 +1,4 @@
+import type { GraphNodeTone } from '../graph-model.ts';
 import type { LlmUsage } from '../llm/api.ts';
 import type { WorkflowProbeNode } from './api.ts';
 import { draftFingerprint, type WorkflowDraft } from './draft.ts';
@@ -44,22 +45,6 @@ export function parseOutput(text: string): OutputParse {
   }
 }
 
-function estimateTokens(text: string): number {
-  return Math.round([...text].length / 4);
-}
-
-export function promptMeta(text: string, version: number | undefined, dirty: boolean): string {
-  const chars = [...text].length;
-  const tokens = estimateTokens(text);
-  const versionPart =
-    version === undefined
-      ? 'no version'
-      : dirty
-        ? `v${version} → v${version + 1} unsaved`
-        : `v${version}`;
-  return `${versionPart} · ${chars.toLocaleString('en-US')} chars · ≈${tokens.toLocaleString('en-US')} tokens`;
-}
-
 export function formatDuration(ms: number): string {
   if (ms < 1000) return `${Math.round(ms)} ms`;
   const s = ms / 1000;
@@ -102,7 +87,7 @@ export function stopReasonLabel(code: string): string {
   return code;
 }
 
-export type NodeOutcomeTone = 'ok' | 'warn' | 'bad' | 'muted';
+export type NodeOutcomeTone = GraphNodeTone;
 
 export function nodeOutcome(
   node: WorkflowProbeNode | undefined,

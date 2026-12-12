@@ -82,6 +82,6 @@ const caseColumns=[{key:'id',label:'ID',width:'16%'},{key:'name',label:'Test cas
 </script><Section title="Table" reference="Sortable · compact · no avatars" id="tables"><div class="table-stack">
 <Table rows={files} columns={fileColumns} label="Plain · file listing" variant="plain" caption="Sample files, sharing permissions, sizes and modification times">
 {#snippet cell(row, column)}{#if column.key === 'name'}<span class="table-name"><Icon name="file" size={20}/>{row.name}</span>{:else if column.key === 'sharing'}<Pill class="table-badge">{row.sharing}</Pill>{:else if column.key === 'size'}<span class="table-number">{row.sizeLabel}</span>{:else}<span class="table-muted">{row.modifiedLabel}</span>{/if}{/snippet}</Table>
-<Table rows={cases} columns={caseColumns} label="Contained · test cases" caption="Sample test cases and evaluation states">
+<Table rows={cases} columns={caseColumns} variant="contained" label="Contained · test cases" caption="Sample test cases and evaluation states">
 {#snippet cell(row, column)}{#if column.key === 'status'}<Pill variant={row.status === 'Passed' ? 'ok-pill' : row.status === 'Failed' ? 'missing' : row.status === 'Running' ? 'running-pill' : ''} class="table-badge">{row.status}</Pill>{:else if column.key === 'type'}<Pill class="table-badge">{row.type}</Pill>{:else}{row[column.key]}{/if}{/snippet}</Table>
 </div></Section>

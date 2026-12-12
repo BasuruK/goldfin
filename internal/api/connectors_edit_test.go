@@ -352,3 +352,56 @@ func TestAPIDeleteRemovesConnectorModels(t *testing.T) {
 		t.Fatalf("model rows left: %d", modelCount)
 	}
 }
+
+func TestAPIFoundryKindChangeRequiresAnUnusedConnector(t *testing.T) {
+	handler, _, _ := newAPI(t)
+	create := request(t, handler, http.MethodPost, "/api/v1/connectors", `{
+		"name":"Foundry","providerType":"azure_foundry","baseUrl":"https://foundry.example.test",
+		"credential":"fixture-key","credentialLabel":"Fixture","models":[{"id":"ocr-deployment","enabled":true}]
+	}`)
+	var created struct {
+		ID   string
+		Kind string
+	}
+	if create.Code != http.StatusCreated || json.Unmarshal(create.Body.Bytes(), &created) != nil || created.Kind != "ocr" {
+		t.Fatalf("create legacy Foundry Connector: %d %s", create.Code, create.Body.String())
+	}
+	workflow := request(t, handler, http.MethodPost, "/api/v1/workflows", `{
+		"name":"Invoices","nodes":[{"id":"ocr","name":"OCR","connectorId":"`+created.ID+`","modelId":"ocr-deployment","inputNodeIds":[]}]
+	}`)
+	var savedWorkflow struct{ ID string }
+	if workflow.Code != http.StatusCreated || json.Unmarshal(workflow.Body.Bytes(), &savedWorkflow) != nil {
+		t.Fatalf("save Workflow: %d %s", workflow.Code, workflow.Body.String())
+	}
+
+	path := "/api/v1/connectors/" + created.ID
+	const edit = `{"name":"Foundry","kind":"llm","baseUrl":"https://foundry.example.test/openai/v1","models":[{"id":"llm-deployment","enabled":true}]}`
+	conflict := request(t, handler, http.MethodPut, path, edit)
+	if conflict.Code != http.StatusConflict || !strings.Contains(conflict.Body.String(), "Invoices") {
+		t.Fatalf("edit used Connector: %d %s", conflict.Code, conflict.Body.String())
+	}
+	deleted := request(t, handler, http.MethodDelete, "/api/v1/workflows/"+savedWorkflow.ID, "")
+	if deleted.Code != http.StatusNoContent {
+		t.Fatalf("delete fixture Workflow: %d %s", deleted.Code, deleted.Body.String())
+	}
+	updated := request(t, handler, http.MethodPut, path, edit)
+	if updated.Code != http.StatusOK {
+		t.Fatalf("edit unused Connector: %d %s", updated.Code, updated.Body.String())
+	}
+
+	listed := request(t, handler, http.MethodGet, "/api/v1/connectors", "")
+	var list struct {
+		Connectors []struct {
+			connector
+			Kind string
+		}
+	}
+	if listed.Code != http.StatusOK || json.Unmarshal(listed.Body.Bytes(), &list) != nil || len(list.Connectors) != 1 {
+		t.Fatalf("list Connectors: %d %s", listed.Code, listed.Body.String())
+	}
+	foundry := list.Connectors[0]
+	if foundry.ID != created.ID || foundry.Kind != "llm" || foundry.LLMApiMode != "chat_completions" ||
+		foundry.CredentialLabel != "Fixture" || len(foundry.Models) != 1 || foundry.Models[0].ID != "llm-deployment" {
+		t.Fatalf("saved Connector: %+v", foundry)
+	}
+}

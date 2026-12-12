@@ -118,13 +118,27 @@ test.describe('master-detail column order', () => {
     });
     await page.route('**/api/v1/workflows', async route => {
       if (route.request().method() === 'GET') {
-        return route.fulfill({ json: { workflows: [] } });
+        return route.fulfill({
+          json: {
+            workflows: [
+              {
+                id: 'w1',
+                name: 'Invoices',
+                nodes: [
+                  { id: 'n1', name: 'OCR', connectorId: 'ocr-1', inputNodeIds: [] },
+                  { id: 'n2', name: 'Extract', connectorId: 'llm-1', inputNodeIds: ['n1'] }
+                ],
+                createdAt: '2026-01-01T00:00:00Z',
+                updatedAt: '2026-01-01T00:00:00Z'
+              }
+            ]
+          }
+        });
       }
       return route.fulfill({ status: 405, json: { message: 'Method not allowed.' } });
     });
-    await page.goto('/workflows/');
-    await page.locator('.workflows-toolbar').getByRole('button', { name: 'New workflow', exact: true }).click();
-    const node = page.getByRole('heading', { name: 'Graph', exact: true });
+    await page.goto('/workflows/?graph=w1');
+    const node = page.getByRole('heading', { name: 'Invoices', level: 2 });
     const result = page.getByRole('heading', { name: 'Result', exact: true });
     const probe = page.getByRole('heading', { name: 'Probe', exact: true });
     const nodeBox = await boxOf(node);
@@ -155,13 +169,25 @@ test.describe('master-detail mobile stack', () => {
       await mockOcrApi(page);
       await page.route('**/api/v1/workflows', async route => {
         if (route.request().method() === 'GET') {
-          return route.fulfill({ json: { workflows: [] } });
+          return route.fulfill({
+            json: {
+              workflows: [
+                {
+                  id: 'w1',
+                  name: 'Invoices',
+                  nodes: [{ id: 'n1', name: 'OCR', connectorId: 'ocr-1', inputNodeIds: [] }],
+                  createdAt: '2026-01-01T00:00:00Z',
+                  updatedAt: '2026-01-01T00:00:00Z'
+                }
+              ]
+            }
+          });
         }
         return route.fulfill({ status: 405, json: { message: 'Method not allowed.' } });
       });
-      await page.goto(path);
+      await page.goto(path === '/workflows/' ? '/workflows/?graph=w1' : path);
       if (path === '/workflows/') {
-        await page.locator('.workflows-toolbar').getByRole('button', { name: 'New workflow', exact: true }).click();
+        await expect(page.getByRole('heading', { name: 'Invoices', level: 2 })).toBeVisible();
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
         return;
       }

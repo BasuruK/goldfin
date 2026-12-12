@@ -3,6 +3,7 @@ package api_test
 import (
 	"encoding/json"
 	"net/http"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -14,11 +15,16 @@ type wfNode struct {
 	ModelID      string   `json:"modelId,omitempty"`
 	PromptID     string   `json:"promptId,omitempty"`
 	InputNodeIDs []string `json:"inputNodeIds"`
+	Position     *struct {
+		X float64 `json:"x"`
+		Y float64 `json:"y"`
+	} `json:"position"`
 }
 
 type workflowItem struct {
 	ID        string   `json:"id"`
 	Name      string   `json:"name"`
+	Color     string   `json:"color"`
 	Nodes     []wfNode `json:"nodes"`
 	CreatedAt string   `json:"createdAt"`
 	UpdatedAt string   `json:"updatedAt"`
@@ -80,6 +86,64 @@ func TestAPICreatesWorkflow(t *testing.T) {
 	}
 	if got.Nodes[0].InputNodeIDs == nil {
 		t.Fatal("inputNodeIds must not be null in API response")
+	}
+}
+
+func TestAPIRenamesWorkflowWithoutReplacingNodes(t *testing.T) {
+	handler, _, _ := newAPI(t)
+	ocrID, llmID, promptID := seedOCRAndLLM(t, handler)
+	body := strings.Replace(validWorkflowBody(ocrID, llmID, promptID), `"inputNodeIds":[]`, `"inputNodeIds":[],"position":{"x":25,"y":90}`, 1)
+	created := request(t, handler, http.MethodPost, "/api/v1/workflows", body)
+	var before workflowItem
+	if created.Code != http.StatusCreated || json.Unmarshal(created.Body.Bytes(), &before) != nil {
+		t.Fatalf("create: %d %s", created.Code, created.Body.String())
+	}
+	path := "/api/v1/workflows/" + before.ID
+	renamed := request(t, handler, http.MethodPatch, path, `{"name":"  Paid invoices  "}`)
+	var after workflowItem
+	if renamed.Code != http.StatusOK || json.Unmarshal(renamed.Body.Bytes(), &after) != nil {
+		t.Fatalf("rename: %d %s", renamed.Code, renamed.Body.String())
+	}
+	if after.ID != before.ID || after.Name != "Paid invoices" || !reflect.DeepEqual(after.Nodes, before.Nodes) {
+		t.Fatalf("rename changed more than the name: before=%+v after=%+v", before, after)
+	}
+
+	invalid := request(t, handler, http.MethodPatch, path, `{"name":"Discard","nodes":[]}`)
+	if invalid.Code != http.StatusBadRequest {
+		t.Fatalf("rename with nodes: %d %s", invalid.Code, invalid.Body.String())
+	}
+	saved := request(t, handler, http.MethodGet, path, "")
+	var reloaded workflowItem
+	if saved.Code != http.StatusOK || json.Unmarshal(saved.Body.Bytes(), &reloaded) != nil || !reflect.DeepEqual(after, reloaded) {
+		t.Fatalf("reload: %d %s", saved.Code, saved.Body.String())
+	}
+}
+
+func TestAPIRecolorsWorkflowWithoutRenaming(t *testing.T) {
+	handler, _, _ := newAPI(t)
+	ocrID, llmID, promptID := seedOCRAndLLM(t, handler)
+	created := request(t, handler, http.MethodPost, "/api/v1/workflows", validWorkflowBody(ocrID, llmID, promptID))
+	var before workflowItem
+	if created.Code != http.StatusCreated || json.Unmarshal(created.Body.Bytes(), &before) != nil || before.Color != "" {
+		t.Fatalf("create: %d %s", created.Code, created.Body.String())
+	}
+	path := "/api/v1/workflows/" + before.ID
+	recolored := request(t, handler, http.MethodPatch, path, `{"color":"#7a3fc0"}`)
+	var after workflowItem
+	if recolored.Code != http.StatusOK || json.Unmarshal(recolored.Body.Bytes(), &after) != nil {
+		t.Fatalf("recolor: %d %s", recolored.Code, recolored.Body.String())
+	}
+	if after.Color != "#7a3fc0" || after.Name != before.Name || !reflect.DeepEqual(after.Nodes, before.Nodes) {
+		t.Fatalf("recolor changed more than the color: before=%+v after=%+v", before, after)
+	}
+	for _, body := range []string{`{"color":"pink"}`, `{"color":"#FFF"}`, `{"color":"#7A3FC0"}`, `{"color":""}`, `{}`} {
+		if got := request(t, handler, http.MethodPatch, path, body); got.Code != http.StatusBadRequest {
+			t.Fatalf("%s: %d %s", body, got.Code, got.Body.String())
+		}
+	}
+	renamed := request(t, handler, http.MethodPatch, path, `{"name":"Kept color"}`)
+	if renamed.Code != http.StatusOK || !strings.Contains(renamed.Body.String(), `"color":"#7a3fc0"`) {
+		t.Fatalf("rename dropped the color: %d %s", renamed.Code, renamed.Body.String())
 	}
 }
 
@@ -235,11 +299,105 @@ func TestAPIWorkflowNotFound(t *testing.T) {
 	}
 }
 
-func TestAPIPutRejectsEmptyNodesNotFound(t *testing.T) {
+func TestAPIPutRejectsInvalidBodyBeforeNotFound(t *testing.T) {
 	handler, _, _ := newAPI(t)
-	rec := request(t, handler, http.MethodPut, "/api/v1/workflows/missing", `{"name":"W","nodes":[]}`)
+	rec := request(t, handler, http.MethodPut, "/api/v1/workflows/missing", `{"name":"  ","nodes":[]}`)
 	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "Invalid Workflow.") {
 		t.Fatalf("put invalid before 404: %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestAPIPutEmptyGraphOnMissingWorkflowIsNotFound(t *testing.T) {
+	handler, _, _ := newAPI(t)
+	rec := request(t, handler, http.MethodPut, "/api/v1/workflows/missing", `{"name":"W","nodes":[]}`)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("put empty graph on missing id: %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestAPICreatesEmptyWorkflow(t *testing.T) {
+	handler, _, _ := newAPI(t)
+	created := request(t, handler, http.MethodPost, "/api/v1/workflows", `{"name":"Empty","nodes":[]}`)
+	if created.Code != http.StatusCreated {
+		t.Fatalf("create empty: %d %s", created.Code, created.Body.String())
+	}
+	if !strings.Contains(created.Body.String(), `"nodes":[]`) {
+		t.Fatalf("empty nodes must be an array: %s", created.Body.String())
+	}
+}
+
+func TestAPIRoundTripsNodePositions(t *testing.T) {
+	handler, _, _ := newAPI(t)
+	ocrID, llmID, promptID := seedOCRAndLLM(t, handler)
+	body := `{"name":"Positioned","nodes":[
+		{"id":"n1","name":"OCR","connectorId":"` + ocrID + `","position":{"x":40,"y":120}},
+		{"id":"n2","name":"Extract","connectorId":"` + llmID + `","modelId":"gpt-4o","promptId":"` + promptID + `","inputNodeIds":["n1"],"position":{"x":320.5,"y":-8}}
+	]}`
+	created := request(t, handler, http.MethodPost, "/api/v1/workflows", body)
+	if created.Code != http.StatusCreated {
+		t.Fatalf("create: %d %s", created.Code, created.Body.String())
+	}
+	var saved workflowItem
+	if err := json.Unmarshal(created.Body.Bytes(), &saved); err != nil {
+		t.Fatal(err)
+	}
+	if saved.Nodes[0].Position == nil || saved.Nodes[0].Position.X != 40 || saved.Nodes[0].Position.Y != 120 {
+		t.Fatalf("first position: %+v", saved.Nodes[0].Position)
+	}
+	if saved.Nodes[1].Position == nil || saved.Nodes[1].Position.X != 320.5 || saved.Nodes[1].Position.Y != -8 {
+		t.Fatalf("second position: %+v", saved.Nodes[1].Position)
+	}
+	loaded := request(t, handler, http.MethodGet, "/api/v1/workflows/"+saved.ID, "")
+	var got workflowItem
+	if err := json.Unmarshal(loaded.Body.Bytes(), &got); err != nil || loaded.Code != http.StatusOK {
+		t.Fatalf("get: %d %s", loaded.Code, loaded.Body.String())
+	}
+	if got.Nodes[1].Position == nil || got.Nodes[1].Position.X != 320.5 || got.Nodes[1].Position.Y != -8 {
+		t.Fatalf("loaded position: %+v", got.Nodes[1].Position)
+	}
+	updated := request(t, handler, http.MethodPut, "/api/v1/workflows/"+saved.ID, body)
+	var afterPut workflowItem
+	if err := json.Unmarshal(updated.Body.Bytes(), &afterPut); err != nil || updated.Code != http.StatusOK {
+		t.Fatalf("put: %d %s", updated.Code, updated.Body.String())
+	}
+	if afterPut.Nodes[0].Position == nil || afterPut.Nodes[0].Position.X != 40 {
+		t.Fatalf("position after put: %+v", afterPut.Nodes[0].Position)
+	}
+}
+
+func TestAPIOmitsAbsentPositions(t *testing.T) {
+	handler, _, _ := newAPI(t)
+	ocrID, llmID, promptID := seedOCRAndLLM(t, handler)
+	created := request(t, handler, http.MethodPost, "/api/v1/workflows", validWorkflowBody(ocrID, llmID, promptID))
+	if created.Code != http.StatusCreated {
+		t.Fatalf("create: %d %s", created.Code, created.Body.String())
+	}
+	if strings.Contains(created.Body.String(), "position") {
+		t.Fatalf("absent position must not be written: %s", created.Body.String())
+	}
+}
+
+func TestAPIRejectsBadPositions(t *testing.T) {
+	handler, _, _ := newAPI(t)
+	ocrID, _, _ := seedOCRAndLLM(t, handler)
+	for _, tc := range []struct{ name, position string }{
+		{"only_x", `{"x":1}`},
+		{"only_y", `{"y":1}`},
+		{"unknown_key", `{"x":1,"y":2,"z":3}`},
+		{"not_numbers", `{"x":"1","y":2}`},
+		{"null_x", `{"x":null,"y":2}`},
+		{"null_y", `{"x":1,"y":null}`},
+		{"null_both", `{"x":null,"y":null}`},
+		{"not_an_object", `[]`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			body := `{"name":"W","nodes":[{"id":"n1","name":"OCR","connectorId":"` + ocrID + `","position":` + tc.position + `}]}`
+			rec := request(t, handler, http.MethodPost, "/api/v1/workflows", body)
+			var got map[string]string
+			if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil || rec.Code != http.StatusBadRequest || got["message"] != "Invalid Workflow." {
+				t.Fatalf("got %d %s", rec.Code, rec.Body.String())
+			}
+		})
 	}
 }
 

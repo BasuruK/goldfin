@@ -15,6 +15,7 @@ import (
 	"unicode"
 
 	"github.com/BasuruK/goldfin/internal/secretbox"
+	"github.com/BasuruK/goldfin/internal/workflow"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -57,6 +58,7 @@ type connectorModelRequest struct {
 type connectorRequest struct {
 	Name            string
 	ProviderType    string
+	Kind            string
 	BaseURL         string
 	APIVersion      string
 	Credential      string
@@ -75,6 +77,7 @@ type connectorResponse struct {
 	ID              string                   `json:"id"`
 	Name            string                   `json:"name"`
 	ProviderType    string                   `json:"providerType"`
+	Kind            string                   `json:"kind,omitempty"`
 	BaseURL         string                   `json:"baseUrl"`
 	APIVersion      string                   `json:"apiVersion,omitempty"`
 	LLMApiMode      string                   `json:"llmApiMode,omitempty"`
@@ -113,6 +116,7 @@ func (s *server) createConnector(w http.ResponseWriter, r *http.Request) {
 	out := connectorResponse{
 		Name:         in.Name,
 		ProviderType: in.ProviderType,
+		Kind:         in.Kind,
 		BaseURL:      in.BaseURL,
 		APIVersion:   in.APIVersion,
 		LLMApiMode:   in.LLMApiMode,
@@ -191,6 +195,9 @@ func (s *server) listConnectors(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"message": "Could not load Connectors."})
 			return
 		}
+		if c.ProviderType == "azure_foundry" {
+			c.Kind = (workflow.ConnectorInfo{ProviderType: c.ProviderType, LLMApiMode: c.LLMApiMode}).Kind()
+		}
 		out = append(out, c)
 		ids = append(ids, c.ID)
 	}
@@ -241,7 +248,7 @@ func decodeConnectorBody(body []byte, edit *connectorEditContext) (connectorRequ
 		return connectorRequest{}, invalid
 	}
 	allowed := map[string]struct{}{
-		"name": {}, "providerType": {}, "baseUrl": {}, "apiVersion": {},
+		"name": {}, "providerType": {}, "kind": {}, "baseUrl": {}, "apiVersion": {},
 		"credential": {}, "credentialLabel": {}, "llmApiMode": {}, "models": {},
 	}
 	for key := range raw {
@@ -270,6 +277,10 @@ func decodeConnectorBody(body []byte, edit *connectorEditContext) (connectorRequ
 		return connectorRequest{}, invalid
 	}
 	in.ProviderType, errField = readString("providerType")
+	if errField != nil {
+		return connectorRequest{}, invalid
+	}
+	in.Kind, errField = readString("kind")
 	if errField != nil {
 		return connectorRequest{}, invalid
 	}
@@ -319,6 +330,10 @@ func decodeConnectorBody(body []byte, edit *connectorEditContext) (connectorRequ
 		strings.ContainsRune(in.APIVersion, 0) {
 		return connectorRequest{}, invalid
 	}
+	if _, provided := raw["kind"]; provided && (in.ProviderType != "azure_foundry" ||
+		(in.Kind != workflow.KindOCR && in.Kind != workflow.KindLLM)) {
+		return connectorRequest{}, invalid
+	}
 	urlCred := credentialForURLCheck(in.Credential, edit)
 	switch in.ProviderType {
 	case "web_request":
@@ -364,8 +379,17 @@ func decodeConnectorBody(body []byte, edit *connectorEditContext) (connectorRequ
 			return connectorRequest{}, invalid
 		}
 	case "azure_foundry":
-		if in.APIVersion != "" || in.LLMApiMode != "" {
+		if in.Kind == "" {
+			in.Kind = workflow.KindOCR
+			if edit != nil {
+				in.Kind = edit.existingKind
+			}
+		}
+		if in.APIVersion != "" || (in.LLMApiMode != "" && (in.Kind != workflow.KindLLM || in.LLMApiMode != llmModeChat)) {
 			return connectorRequest{}, invalid
+		}
+		if in.Kind == workflow.KindLLM {
+			in.LLMApiMode = llmModeChat
 		}
 		if storedCredentialRequired(in, edit) || !credentialFieldsValid(in, edit) {
 			return connectorRequest{}, invalid

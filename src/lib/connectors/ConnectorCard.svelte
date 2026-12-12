@@ -1,6 +1,6 @@
 <script lang="ts">
   import { Button, ConfirmDialog, Icon } from '$goldfin/lib/index.js';
-  import { providerByType } from './providers.js';
+  import { AZURE_FOUNDRY_PROVIDER_TYPE, providerByType } from './providers.js';
   import type { SavedConnector } from './api.js';
   import { openEditDialog, removeConnector } from './store.svelte.js';
 
@@ -68,6 +68,12 @@
       <dt>Provider</dt>
       <dd>{provider.label}</dd>
     </div>
+    {#if connector.providerType === AZURE_FOUNDRY_PROVIDER_TYPE}
+      <div>
+        <dt>Kind</dt>
+        <dd>{connector.kind === 'llm' ? 'LLM' : 'OCR'}</dd>
+      </div>
+    {/if}
     <div>
       <dt>Credential</dt>
       <dd>{connector.credentialLabel ?? 'None'}</dd>

@@ -39,7 +39,7 @@
 
 <li class="timeline-item" data-state={state} aria-current={state === 'current' ? 'step' : undefined}>
   {#if dateColumn}<span class="timeline-time timeline-date">{time}</span>{/if}
-  <TimelineMarker {icon} />
+  <TimelineMarker icon={state === 'complete' ? 'check' : icon} />
   <div class="timeline-body od-field">
     {#if !dateColumn && time}
       {#if datetime}

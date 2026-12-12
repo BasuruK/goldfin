@@ -11,6 +11,7 @@
   } from '$goldfin/lib/index.js';
   import MarkdownField from '#lib/MarkdownField.svelte';
   import ConnectorDialog from '#lib/connectors/ConnectorDialog.svelte';
+  import ConnectorToast from '#lib/connectors/ConnectorToast.svelte';
   import { AZURE_FOUNDRY_PROVIDER_TYPE, providerByType } from '#lib/connectors/api.ts';
   import { connectorStore, openAddDialog } from '#lib/connectors/store.svelte.js';
   import { enabledModelIds } from '#lib/llm/api.ts';
@@ -362,10 +363,6 @@
           </p>
         </header>
 
-        {#if connectorStore.saveNotice}
-          <p class="note" role="status">{connectorStore.saveNotice}</p>
-        {/if}
-
         <Section title="Extraction" id="playground-extraction">
           <div class="playground-extraction">
             <dl class="playground-stats">
@@ -459,6 +456,7 @@
 </div>
 
 <ConnectorDialog />
+<ConnectorToast />
 
 <style>
   .playground-page {

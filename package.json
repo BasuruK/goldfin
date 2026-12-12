@@ -43,6 +43,7 @@
   },
   "homepage": "https://github.com/BasuruK/goldfin#readme",
   "dependencies": {
+    "@xyflow/svelte": "^2.0.3",
     "bits-ui": "2.19.5",
     "isomorphic-dompurify": "^4.9.0",
     "lineicons": "^1.3.2",

@@ -2,9 +2,9 @@
   import type { Snippet } from 'svelte';
   import { page } from '$app/state';
   import { Avatar } from 'bits-ui';
-  import { Button, Icon, ThemeToggle } from '$goldfin/lib/index.js';
+  import { Icon, ThemeToggle } from '$goldfin/lib/index.js';
   import { menuFadeMs } from '#lib/motion.js';
-  import RailToggleIcon from '#lib/RailToggleIcon.svelte';
+  import PanelKnob from '#lib/PanelKnob.svelte';
   import IntegrationsIcon from '#lib/IntegrationsIcon.svelte';
   import {
     NAV,
@@ -72,19 +72,14 @@
       <span class="wordmark">Goldfin</span>
       <!-- The rail toggle lives with the rail it controls. On a phone the nav is
            a drawer, so the same control closes it and the top bar opens it. -->
-      <span class="btn-slot">
-        <Button class="icon" aria-expanded={shell.mobile ? shell.drawerOpen : expanded} aria-controls="primary-nav"
-                aria-label={shell.mobile
-                  ? 'Close navigation'
-                  : expanded ? 'Collapse navigation' : 'Expand navigation'}
-                onclick={toggleSidebar}>
-          {#if shell.mobile}
-            <Icon name="close" />
-          {:else}
-            <RailToggleIcon mirrored={!expanded} />
-          {/if}
-        </Button>
-      </span>
+      <PanelKnob
+        class="brand-knob"
+        side="start"
+        expanded={shell.mobile ? shell.drawerOpen : expanded}
+        controls="primary-nav"
+        label={shell.mobile ? 'Close navigation' : expanded ? 'Collapse navigation' : 'Expand navigation'}
+        onclick={toggleSidebar}
+      />
     </div>
 
     <div class="nav-groups">
@@ -176,11 +171,9 @@
     <header class="topbar">
       <!-- Desktop collapses the rail from inside the rail, so this control is the
            drawer's opener only and stays out of the way above the breakpoint. -->
-      <span class="btn-slot drawer-opener" bind:this={handles.sidebarToggle}>
-        <Button class="icon" aria-expanded={shell.drawerOpen} aria-controls="primary-nav"
-                aria-label="Open navigation" onclick={toggleSidebar}>
-          <Icon name="panel" />
-        </Button>
+      <span class="drawer-opener" bind:this={handles.sidebarToggle}>
+        <PanelKnob side="start" expanded={shell.drawerOpen} controls="primary-nav"
+                   label="Open navigation" onclick={toggleSidebar} />
       </span>
       <div class="topbar-end"><ThemeToggle bind:theme={shell.theme} /></div>
     </header>

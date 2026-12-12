@@ -19,6 +19,7 @@ async function openWebRequestDraft(page: Page) {
 test('a successful Save lists the Connector and it survives a reload', async ({ page }) => {
   const api = await mockConnectorApi(page);
   await page.goto('/connectors/');
+  await page.clock.install();
   const dialog = await openWebRequestDraft(page);
   await dialog.getByLabel('Name', { exact: true }).fill('Gateway');
   await dialog.getByLabel('Base URL', { exact: true }).fill('https://example.com/extract');
@@ -26,7 +27,9 @@ test('a successful Save lists the Connector and it survives a reload', async ({ 
   await dialog.getByLabel('Credential label', { exact: true }).fill('Prod key');
   await dialog.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(dialog).toBeHidden();
-  await expect(page.getByText('Gateway is saved.', { exact: true })).toBeVisible();
+  const toast = page.getByRole('status').filter({ hasText: 'Gateway is saved.' });
+  await expect(toast).toBeVisible();
+  await expect(toast).toHaveCSS('position', 'fixed');
   expect(api.posts).toEqual([{
     name: 'Gateway',
     providerType: 'web_request',
@@ -36,6 +39,8 @@ test('a successful Save lists the Connector and it survives a reload', async ({ 
   }]);
   await expect(page.getByRole('heading', { name: 'Gateway', exact: true })).toBeVisible();
   await expect(page.getByText('Prod key', { exact: true })).toBeVisible();
+  await page.clock.fastForward(8_000);
+  await expect(toast).toHaveCount(0);
   await page.reload();
   await expect(page.getByRole('heading', { name: 'Gateway', exact: true })).toBeVisible();
 });
@@ -99,31 +104,40 @@ test('Cancel discards the draft without saving', async ({ page }) => {
   await expect(reopened.getByLabel('Name', { exact: true })).toHaveValue('Web Request');
 });
 
-test('Azure Foundry shows the model panel without an LLM API mode and saves its models', async ({ page }) => {
+test('Azure Foundry saves an LLM Connector and restores its kind for editing', async ({ page }) => {
   const api = await mockConnectorApi(page);
   await page.goto('/connectors/');
   await page.getByRole('button', { name: 'Add connector', exact: true }).click();
   const dialog = page.getByRole('dialog');
   await selectProvider(dialog, 'Azure Foundry');
+  const kind = dialog.getByLabel('Connector kind', { exact: true });
+  await expect(kind).toHaveText('OCR');
+  await kind.click();
+  await page.getByRole('option', { name: 'LLM', exact: true }).click();
   await expect(dialog.getByRole('heading', { name: 'Models', exact: true })).toBeVisible();
   await expect(dialog.getByLabel('LLM API mode', { exact: true })).toHaveCount(0);
   await dialog.getByLabel('Name', { exact: true }).fill('Foundry prod');
-  await dialog.getByLabel('Base URL', { exact: true }).fill('https://my-resource.services.ai.azure.com');
+  await dialog.getByLabel('Base URL', { exact: true }).fill('https://my-resource.services.ai.azure.com/openai/v1');
   await dialog.getByLabel('API Key', { exact: true }).fill('secret-token');
   await dialog.getByLabel('Credential label', { exact: true }).fill('Prod key');
-  await dialog.getByLabel('Model ID', { exact: true }).fill('mistral-document-ai-2505');
+  await dialog.getByLabel('Model ID', { exact: true }).fill('gpt-prod');
   await dialog.getByLabel('Model ID', { exact: true }).press('Enter');
-  await dialog.getByRole('switch', { name: 'mistral-document-ai-2505', exact: true }).click();
+  await dialog.getByRole('switch', { name: 'gpt-prod', exact: true }).click();
   await dialog.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(dialog).toBeHidden();
   expect(api.posts).toEqual([{
     name: 'Foundry prod',
     providerType: 'azure_foundry',
-    baseUrl: 'https://my-resource.services.ai.azure.com',
+    kind: 'llm',
+    baseUrl: 'https://my-resource.services.ai.azure.com/openai/v1',
     credential: 'secret-token',
     credentialLabel: 'Prod key',
-    models: [{ id: 'mistral-document-ai-2505', enabled: true }]
+    models: [{ id: 'gpt-prod', enabled: true }]
   }]);
+  const card = page.getByRole('article').filter({ hasText: 'Foundry prod' });
+  await expect(card.getByText('LLM', { exact: true })).toBeVisible();
+  await card.getByRole('button', { name: 'Edit Foundry prod' }).click();
+  await expect(kind).toHaveText('LLM');
 });
 
 test('LLM save posts every manual model id with its enabled state', async ({ page }) => {
@@ -191,8 +205,12 @@ for (const viewport of [{ width: 1280, height: 800 }, { width: 375, height: 720 
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await mockConnectorApi(page);
     await page.goto('/connectors/');
-    const dialog = await openWebRequestDraft(page);
-    await dialog.getByLabel('Name', { exact: true }).fill('Gateway');
+    await page.getByRole('button', { name: 'Add connector', exact: true }).click();
+    const dialog = page.getByRole('dialog');
+    await selectProvider(dialog, 'Azure Foundry');
+    const kind = dialog.getByLabel('Connector kind', { exact: true });
+    await kind.focus();
+    await expect(kind).toBeFocused();
     const save = dialog.getByRole('button', { name: 'Save', exact: true });
     await save.focus();
     await expect(save).toBeFocused();

@@ -28,7 +28,7 @@
     items,
     disabled = false,
     invalid = false,
-    card = false,
+    card = true,
     ...rest
   }: Props = $props();
 </script>

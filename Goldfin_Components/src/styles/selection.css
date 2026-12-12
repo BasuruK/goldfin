@@ -6,7 +6,7 @@
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
   align-items: start;
-  gap: 2px 9px;
+  gap: 4px 8px;
   cursor: pointer;
 }
 
@@ -20,7 +20,7 @@
 .ctl-list {
   display: flex;
   flex-direction: column;
-  gap: 13px;
+  gap: 1rem;
 }
 
 .ctl[data-disabled="true"] {
@@ -126,6 +126,28 @@
 
 .gf-radio-cards .ctl {
   border: 1px solid var(--uline);
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   padding: 12px;
 }
+
+.gf-check-cards > .ctl, .gf-radio-cards .ctl {
+  padding: 8px;
+  border: 1px solid var(--uline);
+  border-radius: var(--radius-control);
+  background: var(--usurf);
+}
+.gf-check-cards > .ctl[data-checked], .gf-radio-cards .ctl[data-checked] {
+  background: var(--uhl);
+  border-color: var(--key);
+}
+.gf-check-cards > .ctl .field-content::after,
+.gf-radio-cards .field-content::after { content: ''; position: absolute; inset: 0; }
+.gf-check-cards > .ctl .gf-control, .gf-radio-cards .gf-control { position: relative; z-index: 1; }
+.gf-check-cards, .gf-radio-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
+  gap: 8px;
+}
+.ctl[data-type="switch"]:not(.switch-card) { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+.ctl[data-type="switch"]:not(.switch-card) > .field-content { grid-area: 1 / 1; }
+.ctl[data-type="switch"]:not(.switch-card) > .gf-switch { grid-area: 1 / 2; }

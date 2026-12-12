@@ -31,6 +31,27 @@ test('the segmented control indicator fills the taller touch segment', async ({ 
   expect(thumb).toBe(button);
 });
 
+test('tabs fit a narrow row while keeping their 44px touch targets', async ({ page }) => {
+  const list = page.getByRole('tablist', { name: 'Result view' });
+  const layout = await list.evaluate((el) => {
+    el.style.inlineSize = '48px';
+    return {
+      overflow: el.scrollWidth - el.clientWidth,
+      tabs: Array.from(el.querySelectorAll('[role="tab"]'), (tab) => {
+        const { top, width, height } = tab.getBoundingClientRect();
+        return { top, width, height };
+      }),
+    };
+  });
+  expect(layout.overflow).toBe(0);
+  expect(layout.tabs).toHaveLength(2);
+  expect(new Set(layout.tabs.map(({ top }) => top)).size).toBe(2);
+  for (const { width, height } of layout.tabs) {
+    expect(width).toBeGreaterThanOrEqual(44);
+    expect(height).toBeGreaterThanOrEqual(44);
+  }
+});
+
 test('coarse-pointer controls are not stacked on top of each other', async ({ page }) => {
   const sort = page.locator('.table-sort').first();
   // elementFromPoint answers in viewport coordinates. The showcase puts this sort control

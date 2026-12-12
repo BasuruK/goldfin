@@ -1,16 +1,17 @@
 <script lang="ts">
+  import PanelKnob from '#lib/PanelKnob.svelte';
+  import { goto } from '$app/navigation';
+  import { page } from '$app/state';
   import { onDestroy, onMount } from 'svelte';
   import {
     Button,
     Chip,
-    ConfirmDialog,
     CopyButton,
     FieldGroup,
     FileDrop,
     Icon,
     Input,
     JSONViewer,
-    LoadingButton,
     LoadingStatus,
     Pill,
     ReadRow,
@@ -22,36 +23,26 @@
   } from '$goldfin/lib/index.js';
   import MarkdownField from '#lib/MarkdownField.svelte';
   import { DOCUMENT_ACCEPT, validateDocument } from '#lib/ocr/documents.js';
-  import DagView from '#lib/workflows/DagView.svelte';
-  import { dagGeometry } from '#lib/workflows/graph-geometry.ts';
-  import WorkflowNodeEditor from '#lib/workflows/WorkflowNodeEditor.svelte';
+  import GraphCanvas from '#lib/GraphCanvas.svelte';
   import ProbeWaterfall from '#lib/workflows/ProbeWaterfall.svelte';
   import {
-  badgeForProvider,
+  badgeForConnector,
   connectorShowsModels,
-  nodeKindForProvider,
+  nodeKindForConnector,
   type WorkflowNodeDraft
 } from '#lib/workflows/api.ts';
   import { layeredLayout } from '#lib/workflows/graph.ts';
   import { validateWorkflowGraph } from '#lib/workflows/graph.ts';
   import {
-    addWorkflowNode,
-    deleteSelectedWorkflow,
-    dirtyPromptIds,
     disposeWorkflowsPage,
-    isAnyPromptDirty,
     isPromptDirty,
-    isWorkflowDraftDirty,
     loadWorkflowPage,
     nodeLabel,
     probeStale,
     saveAndRunProbe,
-    saveWorkflowDraft,
     selectNode,
     selectWorkflow,
     setModelPrice,
-    setWorkflowName,
-    startNewWorkflow,
     stopWorkflowProbe,
     workflowStore,
     workflowSelectItems
@@ -72,7 +63,6 @@
   } from '#lib/workflows/probe-view.ts';
 
   let workbenchEl = $state<HTMLDivElement | null>(null);
-  let dagOuterEl = $state<HTMLDivElement | null>(null);
   let probeOpen = $state(true);
   let runButton = $state<{ trigger: () => void } | null>(null);
   let jsonViewer = $state<{ collapseAll: () => void; expandAll: () => void } | null>(null);
@@ -82,8 +72,27 @@
   let elapsedTimer: ReturnType<typeof setInterval> | undefined;
 
   onMount(() => {
-    void loadWorkflowPage();
+    void loadWorkflowPage(page.url.searchParams.get('graph'));
   });
+
+  $effect(() => {
+    const graphId = page.url.searchParams.get('graph');
+    if (workflowStore.listState !== 'loaded') return;
+    if (graphId && workflowStore.workflows.some(workflow => workflow.id === graphId)) {
+      if (workflowStore.selection !== graphId) selectWorkflow(graphId);
+      return;
+    }
+    const id = workflowStore.selection;
+    if (!id) return;
+    if (page.url.searchParams.get('graph') === id) return;
+    void goto(`/workflows/?graph=${encodeURIComponent(id)}`, { replaceState: true });
+  });
+
+  function chooseWorkflow(id: string): void {
+    selectWorkflow(id);
+    const url = id ? `/workflows/?graph=${encodeURIComponent(id)}` : '/workflows/';
+    void goto(url, { replaceState: true });
+  }
 
   let probeInitialSynced = false;
   $effect(() => {
@@ -118,8 +127,8 @@
 
   const selectItems = $derived(workflowSelectItems());
 
-  function providerType(connectorId: string): string | undefined {
-    return workflowStore.connectors.find(connector => connector.id === connectorId)?.providerType;
+  function connectorById(connectorId: string) {
+    return workflowStore.connectors.find(connector => connector.id === connectorId);
   }
 
   const documentValidation = $derived(
@@ -129,30 +138,15 @@
   const graphValidation = $derived.by(() => {
     const draft = workflowStore.draft;
     if (!draft) return null;
-    const v = validateWorkflowGraph(draft.name, draft.nodes, providerType);
+    if (draft.nodes.length === 0) return 'Add a node before running a Probe.';
+    const v = validateWorkflowGraph(draft.name, draft.nodes, connectorById);
     return v.kind === 'invalid' ? v.message : null;
-  });
-
-  const dagGeo = $derived(
-    workflowStore.draft && workflowStore.draft.nodes.length > 0
-      ? dagGeometry(workflowStore.draft.nodes)
-      : null
-  );
-
-  $effect(() => {
-    const id = workflowStore.selectedNodeId;
-    const el = dagOuterEl;
-    if (!id || !el) return;
-    el.querySelector<HTMLElement>('.dag-node[aria-pressed="true"]')?.scrollIntoView({
-      block: 'nearest',
-      inline: 'nearest'
-    });
   });
 
   const runPlan = $derived(
     saveAndRunPlan({
-      workflowDirty: isWorkflowDraftDirty(),
-      promptDirtyIds: dirtyPromptIds(),
+      workflowDirty: false,
+      promptDirtyIds: [],
       documentMissing: !workflowStore.probeDocument,
       documentInvalid: documentValidation,
       graphInvalid: graphValidation,
@@ -160,17 +154,7 @@
     })
   );
 
-  const runDisabled = $derived(workflowStore.saving || runPlan.blocked !== null);
-
-  const saveEnabled = $derived.by(() => {
-    const draft = workflowStore.draft;
-    if (!draft || workflowStore.saving || workflowStore.probeBusy) return false;
-    return !draft.workflowId || isWorkflowDraftDirty() || isAnyPromptDirty();
-  });
-
-  const showUnsaved = $derived(
-    isWorkflowDraftDirty() || isAnyPromptDirty() || Boolean(workflowStore.draft && !workflowStore.draft.workflowId)
-  );
+  const runDisabled = $derived(runPlan.blocked !== null);
 
   const elapsedMs = $derived.by(() => {
     void tickNow;
@@ -262,8 +246,8 @@
   function nodePriceKeys(): Record<string, string> {
     const keys: Record<string, string> = {};
     for (const node of workflowStore.draft?.nodes ?? []) {
-      const provider = providerType(node.connectorId);
-      if (!provider || nodeKindForProvider(provider) !== 'llm') continue;
+      const connector = connectorById(node.connectorId);
+      if (nodeKindForConnector(connector) !== 'llm') continue;
       if (!node.connectorId || !node.modelId) continue;
       keys[node.id] = pricingKey(node.connectorId, node.modelId);
     }
@@ -287,8 +271,8 @@
       .map(id => draft.nodes.find(node => node.id === id))
       .filter((node): node is NonNullable<typeof node> => Boolean(node))
       .map(node => {
-        const provider = providerType(node.connectorId);
-        const kind = provider ? (nodeKindForProvider(provider) === 'llm' ? 'llm' : 'ocr') : 'ocr';
+        const connector = connectorById(node.connectorId);
+        const kind = nodeKindForConnector(connector) === 'llm' ? 'llm' : 'ocr';
         return { id: node.id, name: node.name.trim() || node.id, kind };
       });
   });
@@ -336,8 +320,8 @@
   function inputCopyText(): string {
     const node = selectedNode;
     if (!node) return '';
-    const provider = providerType(node.connectorId);
-    const kind = provider ? nodeKindForProvider(provider) : null;
+    const connector = connectorById(node.connectorId);
+    const kind = nodeKindForConnector(connector);
     if (kind !== 'llm') {
       const file = workflowStore.probeDocument;
       return file ? `${file.name} · ${(file.size / 1024).toFixed(1)} KB` : '';
@@ -361,12 +345,12 @@
   }
 
   function whatRunsValue(node: WorkflowNodeDraft): string {
-    const provider = providerType(node.connectorId);
-    const badge = badgeForProvider(provider);
-    if (nodeKindForProvider(provider ?? '') === 'llm') {
+    const connector = connectorById(node.connectorId);
+    const badge = badgeForConnector(connector);
+    if (nodeKindForConnector(connector) === 'llm') {
       return `${node.modelId || '—'} ${llmRunsLabel(node)}`.trim();
     }
-    if (connectorShowsModels(provider ?? '') && node.modelId) return node.modelId;
+    if (connectorShowsModels(connector?.providerType ?? '') && node.modelId) return node.modelId;
     return badge;
   }
 
@@ -449,9 +433,6 @@
     setModelPrice(key, 'output', '');
   }
 
-  async function handleSave(): Promise<void> {
-    await saveWorkflowDraft();
-  }
 </script>
 
 <svelte:head>
@@ -469,56 +450,18 @@
         <div class="wf-saved">
           <Select
             type="single"
-            label="Saved workflow"
+            label="Node Graph"
             items={selectItems}
-            placeholder="Choose a Workflow"
-            bind:value={() => workflowStore.selection ?? '', (value: string) => selectWorkflow(value)}
-            disabled={workflowStore.saving || workflowStore.probeBusy || workflowStore.deleteBusy}
+            placeholder="Choose a Node Graph"
+            bind:value={() => workflowStore.selection ?? '', chooseWorkflow}
+            disabled={workflowStore.probeBusy}
           />
         </div>
       {/if}
-      <Button
-        type="button"
-        variant="neutral"
-        disabled={workflowStore.saving || workflowStore.probeBusy || workflowStore.deleteBusy}
-        onclick={() => startNewWorkflow()}
-      >
-        <Icon name="branch" size={16} />
-        New workflow
-      </Button>
     {/if}
     <span class="wf-bar-spacer"></span>
     {#if workflowStore.listState === 'loaded' && workflowStore.draft}
       <Chip role="status" aria-live="polite" tone={statusChip.tone}>{statusChip.text}</Chip>
-      {#if showUnsaved}
-        <Pill class="wf-unsaved">Unsaved changes</Pill>
-      {/if}
-      {#if workflowStore.saveNotice}
-        <span class="wf-save-notice" role="status">{workflowStore.saveNotice}</span>
-      {/if}
-      {#if workflowStore.saveError}
-        <span class="wf-save-notice error" role="alert">{workflowStore.saveError}</span>
-      {/if}
-      <LoadingButton
-        variant="primary"
-        busy={workflowStore.saving}
-        idle="Save"
-        working="Saving…"
-        disabled={!saveEnabled}
-        onclick={() => void handleSave()}
-      />
-      {#if workflowStore.selection}
-        <ConfirmDialog
-          iconTrigger
-          tone="bad"
-          icon="trash"
-          trigger="Delete workflow"
-          title="Delete this Workflow?"
-          description="This removes the saved Workflow. Connectors and Prompts stay."
-          action="Delete"
-          onConfirm={() => deleteSelectedWorkflow()}
-        />
-      {/if}
     {/if}
   </header>
 
@@ -533,7 +476,7 @@
     </div>
   {:else if !workflowStore.draft}
     <div class="wf-loading">
-      <p class="note">Choose a saved Workflow from the bar or start a new one.</p>
+      <p class="note">Create a Node Graph in <a href="/graphs/">Node Graphs</a>, then pick it here to run a Probe.</p>
     </div>
   {:else}
     <div
@@ -544,48 +487,27 @@
     >
       <section class="wf-col wf-col-node" aria-label="Node column">
         <header class="wf-col-head">
-          <h2 class="wf-col-title">Graph</h2>
+          <h2 class="wf-col-title">{workflowStore.draft.name}</h2>
           <span class="wf-meta">{workflowStore.draft.nodes.length} nodes</span>
           <span class="wf-col-spacer"></span>
-          <Button
-            type="button"
-            size="small"
-            disabled={workflowStore.saving || workflowStore.probeBusy}
-            onclick={() => addWorkflowNode()}
-          >
-            Add node
-          </Button>
+          <a class="wf-edit-graph" href="/graphs/editor/?id={encodeURIComponent(workflowStore.draft.workflowId ?? '')}">
+            Edit in Node Graphs
+          </a>
         </header>
         <div class="wf-col-body wf-node-body">
-          <div class="wf-name-row">
-            <Input
-              label="Workflow name"
-              maxlength={80}
-              required
-              bind:value={() => workflowStore.draft?.name ?? '', setWorkflowName}
-              disabled={workflowStore.saving || workflowStore.probeBusy}
-            />
-          </div>
-          <div
-            class="dag-outer"
-            bind:this={dagOuterEl}
-            style:--dag-h={dagGeo ? `${dagGeo.height}px` : '0px'}
-          >
-            <DagView
+          <div class="graph-outer">
+            <GraphCanvas
               nodes={workflowStore.draft.nodes}
-              {providerType}
+              {connectorById}
               selectedId={workflowStore.selectedNodeId}
               outcomes={dagOutcomes}
               sinkIds={workflowStore.probeSinkIds}
               onselect={selectNode}
+              label="Workflow graph preview"
             />
           </div>
-          {#if selectedNode}
-            <div class="wf-editor-wrap">
-              <WorkflowNodeEditor node={selectedNode} />
-            </div>
-          {:else if workflowStore.draft.nodes.length > 0}
-            <p class="note">Select a node in the graph.</p>
+          {#if workflowStore.draft.nodes.length > 0 && !selectedNode}
+            <p class="note">Select a node to see what it extracted.</p>
           {/if}
         </div>
       </section>
@@ -732,14 +654,14 @@
           {:else if workflowStore.resultTab === 'input'}
             <div class="wf-viewer-box wf-result-inner wf-input-pane" class:dimmed={workflowStore.probeBusy}>
               {#if selectedNode}
-                {@const provider = providerType(selectedNode.connectorId)}
-                {@const kind = provider ? nodeKindForProvider(provider) : null}
+                {@const connector = connectorById(selectedNode.connectorId)}
+                {@const kind = nodeKindForConnector(connector)}
                 {#if kind === 'llm'}
                   {#each selectedNode.inputNodeIds as fromId (fromId)}
                     {@const upstream = probeByNodeId[fromId]}
                     <section class="wf-input-section">
                       <h3 class="wf-input-head">
-                        <span class="wf-kind">{badgeForProvider(providerType(workflowStore.draft?.nodes.find(n => n.id === fromId)?.connectorId ?? ''))}</span>
+                        <span class="wf-kind">{badgeForConnector(connectorById(workflowStore.draft?.nodes.find(n => n.id === fromId)?.connectorId ?? ''))}</span>
                         {nodeLabel(fromId)}
                       </h3>
                       {#if upstream?.text}
@@ -840,7 +762,7 @@
               {@const node = workflowStore.draft?.nodes.find(n => n.id === nodeId)}
               {#if node}
                 <ReadRow
-                  label={`${badgeForProvider(providerType(node.connectorId))} · ${node.name.trim() || node.id}`}
+                  label={`${badgeForConnector(connectorById(node.connectorId))} · ${node.name.trim() || node.id}`}
                   value={whatRunsValue(node)}
                 />
               {/if}
@@ -940,17 +862,14 @@
         </footer>
       </aside>
 
-      <button
-        type="button"
-        class="wf-knob"
-        class:closed={!probeOpen}
-        aria-expanded={probeOpen}
-        aria-controls="wf-probe-panel"
-        aria-label={probeOpen ? 'Hide Probe panel' : 'Show Probe panel'}
+      <PanelKnob
+        class={probeOpen ? 'wf-knob' : 'wf-knob closed'}
+        side="end"
+        expanded={probeOpen}
+        controls="wf-probe-panel"
+        label={probeOpen ? 'Hide Probe panel' : 'Show Probe panel'}
         onclick={toggleProbePanel}
-      >
-        <Icon name="chevron" size={10} />
-      </button>
+      />
     </div>
   {/if}
   {#if workflowStore.saveError}
@@ -1088,26 +1007,23 @@
     padding-block-end: 16px;
     min-block-size: 0;
   }
-  .wf-name-row {
-    padding: 12px 16px 0;
+  .wf-edit-graph {
+    font: 500 12px var(--font-ui);
+    color: var(--ufg2);
+    text-decoration: none;
   }
-  .wf-editor-wrap {
-    padding: 0 16px 16px;
-    flex: 1 1 auto;
-    min-block-size: 0;
-    display: flex;
-    flex-direction: column;
+  .wf-edit-graph:hover {
+    color: var(--ufg);
+    text-decoration: underline;
   }
-  .dag-outer {
+  .graph-outer {
     margin: 12px 16px;
     flex: 0 0 auto;
-    max-block-size: min(36dvh, 360px);
-    overflow: auto;
-    overscroll-behavior: contain;
+    block-size: min(36dvh, 360px);
+    overflow: hidden;
     border-radius: 8px;
     background: var(--upwell);
     box-shadow: var(--upwellshadow);
-    padding: 16px;
   }
   .wf-col-result {
     background: var(--uresult);
@@ -1354,52 +1270,16 @@
   .wf-swatch[data-failed='true'] {
     background: var(--bad);
   }
-  .wf-knob {
+  .wf-workbench :global(.wf-knob) {
     position: absolute;
     inset-block-start: 50%;
     inset-inline-end: calc(var(--wf-run-w, 300px));
     translate: 50% -50%;
     z-index: 3;
-    inline-size: 14px;
-    block-size: 24px;
-    border: 1px solid var(--urunline);
-    border-radius: 7px;
-    background: var(--urun);
-    color: var(--ufg2);
-    box-shadow: 0 2px 8px oklch(0% 0 none / 0.25);
-    display: grid;
-    place-items: center;
-    cursor: pointer;
-    padding: 0;
   }
-  .wf-knob.closed {
+  .wf-workbench :global(.wf-knob.closed) {
     inset-inline-end: 0;
     translate: 0 -50%;
-  }
-  .wf-knob::after {
-    content: '';
-    position: absolute;
-    inset: min(0px, calc((100% - 44px) / 2));
-  }
-  .wf-knob :global(.wf-knob-icon),
-  .wf-knob :global(.lni) {
-    transform: rotate(-90deg);
-  }
-  .wf-knob.closed :global(.lni) {
-    transform: rotate(90deg);
-  }
-  @media (hover: hover) and (pointer: fine) {
-    .wf-knob:hover {
-      color: var(--ufg);
-      border-color: var(--ufg3);
-    }
-  }
-  @media (prefers-reduced-motion: no-preference) {
-    .wf-knob {
-      transition:
-        color var(--duration-press) ease,
-        border-color var(--duration-press) ease;
-    }
   }
   .wf-probe-banner {
     margin: 0;
@@ -1448,11 +1328,11 @@
           visibility var(--duration-panel) allow-discrete;
       }
     }
-    .wf-knob {
+    .wf-workbench :global(.wf-knob) {
       inset-inline-end: 0;
       translate: 0 -50%;
     }
-    .wf-knob:not(.closed) {
+    .wf-workbench :global(.wf-knob:not(.closed)) {
       inset-inline-end: min(300px, 100%);
       translate: 50% -50%;
     }
@@ -1485,7 +1365,7 @@
       visibility: visible;
       inline-size: auto;
     }
-    .wf-knob {
+    .wf-workbench :global(.wf-knob) {
       display: none;
     }
     .wf-probe-foot {

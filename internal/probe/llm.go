@@ -12,6 +12,7 @@ import (
 
 	"github.com/BasuruK/goldfin/internal/llm"
 	"github.com/BasuruK/goldfin/internal/secretbox"
+	"github.com/BasuruK/goldfin/internal/workflow"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -148,16 +149,17 @@ var errDisabledModel = errors.New("model not enabled")
 var errUnknownPrompt = errors.New("unknown Prompt")
 
 func (h *llmHandler) resolve(ctx context.Context, connectorID, modelID string, promptID *string) (llm.Config, *promptVersionResponse, error) {
-	var providerType, baseURL, apiMode string
+	var connector workflow.ConnectorInfo
+	var baseURL string
 	var ciphertext []byte
 	err := h.pool.QueryRow(ctx, `
 		SELECT provider_type, base_url, COALESCE(llm_api_mode, ''), credential_ciphertext
 		FROM connectors WHERE id = $1`, connectorID,
-	).Scan(&providerType, &baseURL, &apiMode, &ciphertext)
+	).Scan(&connector.ProviderType, &baseURL, &connector.LLMApiMode, &ciphertext)
 	if err != nil {
 		return llm.Config{}, nil, err
 	}
-	if !isLLMProvider(providerType) || apiMode == "" || len(ciphertext) == 0 {
+	if connector.Kind() != workflow.KindLLM || connector.LLMApiMode == "" || len(ciphertext) == 0 {
 		return llm.Config{}, nil, errWrongConnector
 	}
 	var enabled bool
@@ -180,7 +182,7 @@ func (h *llmHandler) resolve(ctx context.Context, connectorID, modelID string, p
 	}
 	cfg := llm.Config{
 		BaseURL:    baseURL,
-		APIMode:    apiMode,
+		APIMode:    connector.LLMApiMode,
 		Model:      modelID,
 		Credential: string(plain),
 	}
@@ -221,15 +223,6 @@ func (h *llmHandler) loadLatestPromptVersion(ctx context.Context, promptID strin
 		return nil, err
 	}
 	return &v, nil
-}
-
-func isLLMProvider(providerType string) bool {
-	switch providerType {
-	case "openai", "openai_compatible":
-		return true
-	default:
-		return false
-	}
 }
 
 func rejectLLMBody(w http.ResponseWriter, err error) {

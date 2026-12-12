@@ -1,19 +1,16 @@
 .budget-bar {
-  display: flex;
-  block-size: 8px;
-  margin-block-start: 4px;
-  border-radius: 4px;
-  background: var(--urunline);
-  overflow: clip;
+  display: grid;
+  grid-template-columns: repeat(16, minmax(0, 1fr));
+  gap: 3px;
 }
-
+.budget-bar > span { aspect-ratio: 1; border-radius: 2px; background: var(--urunline); }
 .budget-bar .p { background: var(--key); }
-.budget-bar .c { background: var(--num); }
+.budget-bar .c { background: var(--data-secondary); }
 
 .legend {
   display: grid;
   grid-template-columns: auto 1fr;
-  gap: 6px 10px;
+  gap: 8px 12px;
   margin-block-start: 10px;
   font-size: 13.5px;
 }
@@ -34,6 +31,7 @@
 .legend .v {
   text-align: end;
   font: 400 13px var(--font-mono);
+  font-variant-numeric: tabular-nums;
   color: var(--ufg);
 }
 
@@ -42,5 +40,5 @@
 /* Legend swatches take their colour from a class so the bar and the legend
    cannot disagree about it. */
 .legend .sw-key  { background: var(--key); }
-.legend .sw-num  { background: var(--num); }
+.legend .sw-num  { background: var(--data-secondary); }
 .legend .sw-rest { background: var(--urunline); }

@@ -2,6 +2,7 @@
  * Workflow API client (ADR 0014). Saves are synchronous; Probe runs may take minutes.
  */
 
+import type { GraphNode, GraphPosition } from '../graph-model.ts';
 import { parseUsage, type LlmUsage } from '../llm/api.ts';
 import { ApiError, fetchApiRequest, isJsonRecord, malformed, requestJson, requestNoContent } from '../request-core.ts';
 
@@ -13,16 +14,8 @@ const PROBE_REJECTED = 'Invalid Workflow Probe request.';
 const PROBE_PER_NODE_MS = 5 * 60 * 1000 + 3 * 60 * 1000 + 1_000;
 const PROBE_BASE_MS = 35_000;
 
-export type NodeKind = 'document' | 'llm';
-
-export interface WorkflowNodeDraft {
-  id: string;
-  name: string;
-  connectorId: string;
-  modelId: string;
-  promptId: string;
-  inputNodeIds: string[];
-}
+/** A node being edited: the shared graph node, so every surface agrees on its shape. */
+export type WorkflowNodeDraft = GraphNode;
 
 interface SavedWorkflowNode {
   id: string;
@@ -31,11 +24,14 @@ interface SavedWorkflowNode {
   modelId?: string;
   promptId?: string;
   inputNodeIds: string[];
+  position?: GraphPosition;
 }
 
 export interface SavedWorkflow {
   id: string;
   name: string;
+  /** The folder colour the operator picked; absent means the list position picks it. */
+  color?: string;
   nodes: SavedWorkflowNode[];
   createdAt: string;
   updatedAt: string;
@@ -60,26 +56,9 @@ export interface WorkflowProbeResult {
   nodes: WorkflowProbeNode[];
 }
 
-export function badgeForProvider(providerType: string | undefined): string {
-  if (!providerType) return 'Unset';
-  if (providerType === 'web_request') return 'REST';
-  const kind = nodeKindForProvider(providerType);
-  if (kind === 'llm') return 'LLM';
-  if (kind === 'document') return 'OCR';
-  return 'Unset';
-}
-
-export function nodeKindForProvider(providerType: string): NodeKind | null {
-  if (providerType === 'openai' || providerType === 'openai_compatible') return 'llm';
-  if (
-    providerType === 'azure_document_intelligence'
-    || providerType === 'azure_foundry'
-    || providerType === 'web_request'
-  ) {
-    return 'document';
-  }
-  return null;
-}
+export { badgeForConnector, nodeKindForConnector } from '../graph-model.ts';
+export { draftFingerprint, isAutoDefaultNodeName, type WorkflowDraft } from './draft.ts';
+export { sinkNodeIds, validateWorkflowGraph } from './graph.ts';
 
 export function connectorShowsModels(providerType: string): boolean {
   return providerType === 'openai' || providerType === 'openai_compatible' || providerType === 'azure_foundry';
@@ -95,26 +74,43 @@ function optionalId(value: unknown): string | undefined {
   return typeof value === 'string' && value ? value : undefined;
 }
 
+function parsePosition(value: unknown): GraphPosition | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (!isJsonRecord(value)) throw malformed();
+  const { x, y } = value;
+  if (typeof x !== 'number' || typeof y !== 'number' || !Number.isFinite(x) || !Number.isFinite(y)) throw malformed();
+  return { x, y };
+}
+
 function parseNode(value: unknown): SavedWorkflowNode {
   if (!isJsonRecord(value)) throw malformed();
-  const { id, name, connectorId, modelId, promptId, inputNodeIds } = value;
+  const { id, name, connectorId, modelId, promptId, inputNodeIds, position } = value;
   if (typeof id !== 'string' || typeof name !== 'string' || typeof connectorId !== 'string') throw malformed();
   const node: SavedWorkflowNode = { id, name, connectorId, inputNodeIds: parseInputIds(inputNodeIds) };
   const model = optionalId(modelId);
   const prompt = optionalId(promptId);
+  const placed = parsePosition(position);
   if (model) node.modelId = model;
   if (prompt) node.promptId = prompt;
+  if (placed) node.position = placed;
   return node;
 }
 
 function parseWorkflow(value: unknown): SavedWorkflow {
   if (!isJsonRecord(value)) throw malformed();
-  const { id, name, nodes, createdAt, updatedAt } = value;
+  const { id, name, color, nodes, createdAt, updatedAt } = value;
   if (typeof id !== 'string' || typeof name !== 'string' || typeof createdAt !== 'string' || typeof updatedAt !== 'string') {
     throw malformed();
   }
-  if (!Array.isArray(nodes)) throw malformed();
-  return { id, name, createdAt, updatedAt, nodes: nodes.map(parseNode) };
+  if (!Array.isArray(nodes) || (color !== undefined && typeof color !== 'string')) throw malformed();
+  return {
+    id,
+    name,
+    ...(typeof color === 'string' ? { color } : {}),
+    createdAt,
+    updatedAt,
+    nodes: nodes.map(parseNode)
+  };
 }
 
 function probeNodeCore(value: Record<string, unknown>): WorkflowProbeNode {
@@ -164,7 +160,8 @@ function workflowBody(name: string, nodes: readonly WorkflowNodeDraft[]): string
       connectorId: node.connectorId,
       ...(node.modelId.trim() ? { modelId: node.modelId.trim() } : {}),
       ...(node.promptId.trim() ? { promptId: node.promptId.trim() } : {}),
-      inputNodeIds: node.inputNodeIds
+      inputNodeIds: node.inputNodeIds,
+      ...(node.position ? { position: node.position } : {})
     }))
   };
   return JSON.stringify(payload);
@@ -182,7 +179,8 @@ export function draftFromSaved(workflow: SavedWorkflow): WorkflowNodeDraft[] {
     connectorId: node.connectorId,
     modelId: node.modelId ?? '',
     promptId: node.promptId ?? '',
-    inputNodeIds: [...node.inputNodeIds]
+    inputNodeIds: [...node.inputNodeIds],
+    ...(node.position ? { position: { x: node.position.x, y: node.position.y } } : {})
   }));
 }
 
@@ -211,6 +209,11 @@ export async function listWorkflows(): Promise<SavedWorkflow[]> {
   return workflows.map(parseWorkflow);
 }
 
+export async function getWorkflow(id: string): Promise<SavedWorkflow> {
+  const record = await requestJson(`${WORKFLOWS_PATH}/${encodeURIComponent(id)}`, REJECTED);
+  return parseWorkflow(record);
+}
+
 export async function createWorkflow(name: string, nodes: readonly WorkflowNodeDraft[]): Promise<SavedWorkflow> {
   const record = await requestJson(WORKFLOWS_PATH, REJECTED, {
     method: 'POST',
@@ -229,6 +232,16 @@ export async function updateWorkflow(
     method: 'PUT',
     headers: { 'Content-Type': 'application/json; charset=utf-8' },
     body: workflowBody(name, nodes)
+  });
+  return parseWorkflow(record);
+}
+
+/** Renames or recolours a saved Workflow; a field left out keeps its saved value. */
+export async function patchWorkflow(id: string, patch: { name?: string; color?: string }): Promise<SavedWorkflow> {
+  const record = await requestJson(`${WORKFLOWS_PATH}/${encodeURIComponent(id)}`, REJECTED, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json; charset=utf-8' },
+    body: JSON.stringify(patch)
   });
   return parseWorkflow(record);
 }

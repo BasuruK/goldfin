@@ -15,9 +15,9 @@ prototype does not make, or makes differently.
   Cycles are refused. The prototype still executes only one linear path (OCR → LLM → … → Preview, one input per
   node), so building the graph executor is v1 work, not something already done.
 - **Connector kinds in v1**: OCR (Azure Document Intelligence `prebuilt-read`, Mistral OCR on Foundry), LLM (OpenAI
-  Responses, OpenAI-compatible Chat Completions), and the generic **REST connector** (method, URL, headers, body
+  Responses, OpenAI-compatible and Foundry Chat Completions), and the generic **REST connector** (method, URL, headers, body
   template with `{{credential}}`, response path). A REST node takes the Document, as an OCR node does, unless its
-  definition says otherwise.
+  definition says otherwise. Each Azure Foundry Connector has one kind, OCR or LLM.
 - **One Document per execution.** Many Documents is the v2 Dataset.
 - **Prompt versions, no execution history.** Saving a Prompt appends an immutable Prompt version. An execution's
   output is shown and then discarded; it is a Probe, not a Run.

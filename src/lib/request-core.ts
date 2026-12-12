@@ -110,6 +110,11 @@ export class ApiError extends Error {
   }
 }
 
+/** The mapped message for an API failure, or the caller's fallback for anything else. */
+export function messageFor(error: unknown, fallback: string): string {
+  return error instanceof ApiError ? error.message : fallback;
+}
+
 const API_REQUEST_TIMEOUT_MS = 10_000;
 
 const API_MESSAGES = {

@@ -1,2 +1,2 @@
-export { detectCycle, layeredLayout } from './graph-cycle.ts';
+export { layeredLayout } from '../graph-model.ts';
 export { sinkNodeIds, validateWorkflowGraph } from './graph-validate.ts';

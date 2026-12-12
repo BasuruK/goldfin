@@ -21,5 +21,11 @@
   .loading-search,
   .timeline-details summary { min-height: 44px; }
 
+  .btn.icon,
+  .seg-btn,
+  .tab { min-inline-size: 44px; }
+
+  .modal-foot .btn { min-block-size: 44px; }
+
   .run-btn { height: 44px; }
 }

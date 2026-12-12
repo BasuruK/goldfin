@@ -46,6 +46,7 @@ function pickCredentialSetAt(body: Record<string, unknown>, existing?: string) {
 function connectorFromBody(id: string, body: Record<string, unknown>, existing?: SavedConnector): SavedConnector {
   return {
     id,
+    kind: pickString(body, 'kind', existing?.kind) as SavedConnector['kind'],
     name: textAt(body, 'name', existing?.name),
     providerType: textAt(body, 'providerType', existing?.providerType),
     baseUrl: textAt(body, 'baseUrl', existing?.baseUrl),

@@ -105,7 +105,7 @@ For a table, sort keys must contain the appropriate raw values: numeric bytes / 
 
 ## Design and behavior
 
-- The repository root `DESIGN.md` is the design authority: IBM Plex Sans / Urbanist / IBM Plex Mono, dark-first cool neutrals, matching light tokens, compact tables and two-tone controls. It supersedes the original HTML reference and the older Inter / white / blue memory.
+- The repository root `DESIGN.md` is the design authority: system sans and IBM Plex Mono, dark-first graphite surfaces, matching light tokens, compact tables and two-tone controls. It supersedes the original HTML reference and the older Inter / white / blue memory.
 - `src/goldfin.css` contains the existing token and component styles plus the Bits-element mappings. Theme overrides live on `body[data-theme="light"]`, so portaled menus and dialogs inherit them. Tokens remain centralized; no Tailwind or additional styling framework.
 - Fonts use the original Google Fonts stylesheet with CSS fallbacks. Network access is needed for those web fonts; provide your own hosted copies if the deployment requires offline fonts.
 - The slider uses Bits UI thumb / range elements instead of native range pseudo-elements, retaining the oval grip and small / disabled variants.
@@ -133,4 +133,4 @@ dist/             generated runnable showcase
 
 Components were compiled as in-memory candidates before source writes. Pure candidate assertions covered slider formatting, confirmation reset, suite validation, mosaic timing, tri-state selection, sorting, loading cancellation / stale callbacks, search normalization and budget bounds. Reusable Node regression files are supplied for future changes; their presence does not imply a post-write test run.
 
-Native presentation wrappers and direct Bits bindings are glue; they received compiler checks rather than tests that duplicate library behavior. Browser interaction, focus restoration, responsive rendering and visual parity have not been previewed or independently verified in this run. The Open Design workflow prohibits post-generation previews and tests; validate those during your application integration.
+Native presentation wrappers and direct Bits bindings are glue; they received compiler checks rather than tests that duplicate library behavior. Browser interaction, focus restoration, responsive rendering and visual parity have not been previewed or independently verified in this run.

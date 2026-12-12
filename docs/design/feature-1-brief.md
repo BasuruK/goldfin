@@ -1,6 +1,6 @@
 # Feature 1: App shell and the Connector screen
 
-**Status:** design not started. This is the input to OpenDesign.
+**Status:** design not started.
 **Decided:** [ADR 0010](../../docs/adr/0010-go-api-postgres-three-containers.md) and the glossary in
 `GLOSSARY.md`. Everything below is settled: design *to* it, do not redesign it.
 

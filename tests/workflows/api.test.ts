@@ -2,11 +2,12 @@ import assert from 'node:assert/strict';
 import { afterEach, describe, it, mock } from 'node:test';
 import { ApiError } from '../../src/lib/request-core.ts';
 import {
-  badgeForProvider,
+  badgeForConnector,
   createWorkflow,
   deleteWorkflow,
+  draftFromSaved,
   listWorkflows,
-  nodeKindForProvider,
+  nodeKindForConnector,
   runWorkflowProbe,
   type WorkflowNodeDraft
 } from '../../src/lib/workflows/api.ts';
@@ -36,20 +37,20 @@ function replyWith(status: number, body: unknown) {
 
 afterEach(() => mock.restoreAll());
 
-describe('badgeForProvider', () => {
+describe('badgeForConnector', () => {
   it('maps connector provider types to badges', () => {
-    assert.equal(badgeForProvider('openai'), 'LLM');
-    assert.equal(badgeForProvider('azure_document_intelligence'), 'OCR');
-    assert.equal(badgeForProvider('web_request'), 'REST');
-    assert.equal(badgeForProvider(undefined), 'Unset');
+    assert.equal(badgeForConnector({ providerType: 'openai' }), 'LLM');
+    assert.equal(badgeForConnector({ providerType: 'azure_document_intelligence' }), 'OCR');
+    assert.equal(badgeForConnector({ providerType: 'web_request' }), 'REST');
+    assert.equal(badgeForConnector(undefined), 'Unset');
   });
 });
 
-describe('nodeKindForProvider', () => {
+describe('nodeKindForConnector', () => {
   it('maps OCR and LLM provider kinds', () => {
-    assert.equal(nodeKindForProvider('azure_document_intelligence'), 'document');
-    assert.equal(nodeKindForProvider('openai'), 'llm');
-    assert.equal(nodeKindForProvider('unknown'), null);
+    assert.equal(nodeKindForConnector({ providerType: 'azure_document_intelligence' }), 'document');
+    assert.equal(nodeKindForConnector({ providerType: 'openai' }), 'llm');
+    assert.equal(nodeKindForConnector({ providerType: 'unknown' }), null);
   });
 });
 
@@ -70,6 +71,14 @@ describe('listWorkflows', () => {
     assert.equal(items.length, 1);
     assert.equal(items[0]?.name, 'Invoices');
   });
+
+  it('keeps a saved folder color and rejects one that is not a string', async () => {
+    const workflow = { id: 'w1', name: 'Invoices', createdAt: 'x', updatedAt: 'x', nodes: [] };
+    replyWith(200, { workflows: [{ ...workflow, color: '#7a3fc0' }] });
+    assert.equal((await listWorkflows())[0]?.color, '#7a3fc0');
+    replyWith(200, { workflows: [{ ...workflow, color: 42 }] });
+    await assert.rejects(listWorkflows());
+  });
 });
 
 describe('createWorkflow', () => {
@@ -89,6 +98,34 @@ describe('createWorkflow', () => {
     const saved = await createWorkflow(' Invoices ', [NODE]);
     assert.equal(saved.id, 'w1');
     assert.equal(fetchMock.mock.calls.length, 1);
+  });
+});
+
+describe('draftFromSaved', () => {
+  const saved = {
+    id: 'w1',
+    name: 'Invoices',
+    createdAt: '2026-01-01T00:00:00Z',
+    updatedAt: '2026-01-01T00:00:00Z',
+    nodes: [
+      { id: 'n1', name: 'OCR', connectorId: 'c1', inputNodeIds: [], position: { x: 40, y: 120 } },
+      { id: 'n2', name: 'Extract', connectorId: 'c2', modelId: 'gpt-4o', promptId: 'p1', inputNodeIds: ['n1'] }
+    ]
+  };
+
+  it('converts saved nodes into drafts, keeping a stored position and adding no position key', () => {
+    assert.deepEqual(draftFromSaved(saved), [
+      {
+        id: 'n1',
+        name: 'OCR',
+        connectorId: 'c1',
+        modelId: '',
+        promptId: '',
+        inputNodeIds: [],
+        position: { x: 40, y: 120 }
+      },
+      { id: 'n2', name: 'Extract', connectorId: 'c2', modelId: 'gpt-4o', promptId: 'p1', inputNodeIds: ['n1'] }
+    ]);
   });
 });
 

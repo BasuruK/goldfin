@@ -74,6 +74,7 @@ export const NAV: NavGroup[] = [
     items: [
       { href: '/playground/', label: 'Playground', icon: 'file' },
       { href: '/workflows/', label: 'Workflows', icon: 'link' },
+      { href: '/graphs/', label: 'Node Graphs', icon: 'branch' },
       { href: '/prompts/', label: 'Prompts', icon: 'branch' },
       { href: '/connectors/', label: 'Connectors', icon: 'plug' }
     ]

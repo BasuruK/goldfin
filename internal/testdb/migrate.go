@@ -16,7 +16,7 @@ func MigrateUp(t *testing.T, ctx context.Context, db *sql.DB) {
 	t.Helper()
 	migrateMu.Lock()
 	defer migrateMu.Unlock()
-	migrator, err := migrations.NewProvider(db)
+	migrator, err := migrations.NewSchemaProvider(db)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -219,6 +220,38 @@ func TestA401WithExpiredSecretKeyCodeDoesNotLeakProviderMessage(t *testing.T) {
 	}
 	if got := llm.ConnectorHTTPMessage(statusErr); got != "LLM Connector API key has expired. Update it in Connectors." {
 		t.Fatalf("message: %q", got)
+	}
+}
+
+func TestAReplyEchoingTheCredentialIsRefusedInBothProtocols(t *testing.T) {
+	bodies := map[string]string{
+		llm.APIModeChat:      `{"choices":[{"message":{"content":"key TEXT"},"finish_reason":"stop"}]}`,
+		llm.APIModeResponses: `{"status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"key TEXT"}]}]}`,
+	}
+	complete := func(mode, body string) (llm.Result, error) {
+		executor := llm.New(roundTripFunc(func(*http.Request) (*http.Response, error) {
+			return response(http.StatusOK, []byte(body)), nil
+		}))
+		return executor.Complete(t.Context(), cfg(mode), "in")
+	}
+	for mode, body := range bodies {
+		if got, err := complete(mode, strings.Replace(body, "TEXT", "plain", 1)); err != nil || got.Content != "key plain" {
+			t.Fatalf("%s clean reply: got %+v, err %v", mode, got, err)
+		}
+		got, err := complete(mode, strings.Replace(body, "TEXT", credential, 1))
+		if err == nil || got != (llm.Result{}) || strings.Contains(err.Error(), credential) {
+			t.Fatalf("%s echoed Credential: got %+v, err %v", mode, got, err)
+		}
+		// A \u-escaped copy in metadata, outside the extracted text, is caught too.
+		escaped := strings.Replace(body, "{", `{"meta":"\u00`+fmt.Sprintf("%x", credential[0])+credential[1:]+`",`, 1)
+		if got, err := complete(mode, strings.Replace(escaped, "TEXT", "plain", 1)); err == nil || got != (llm.Result{}) {
+			t.Fatalf("%s escaped Credential: got %+v, err %v", mode, got, err)
+		}
+		// A duplicate key keeps only its last value when decoded, but FullOutput keeps both.
+		duplicate := strings.Replace(escaped, `",`, `","meta":"clean",`, 1)
+		if got, err := complete(mode, strings.Replace(duplicate, "TEXT", "plain", 1)); err == nil || got != (llm.Result{}) {
+			t.Fatalf("%s duplicate-key Credential: got %+v, err %v", mode, got, err)
+		}
 	}
 }
 

@@ -37,7 +37,9 @@ test('editing a Connector without changing the Credential keeps the label and om
   await dialog.getByLabel('Base URL', { exact: true }).fill('https://renamed.example/extract');
   await dialog.getByRole('button', { name: 'Save changes', exact: true }).click();
   await expect(dialog).toBeHidden();
-  await expect(page.getByText('Renamed gateway is updated.', { exact: true })).toBeVisible();
+  const toast = page.getByRole('status').filter({ hasText: 'Renamed gateway is updated.' });
+  await expect(toast).toBeVisible();
+  await expect(toast).toHaveCSS('position', 'fixed');
   expect(api.puts).toEqual([
     {
       id: 'c9',

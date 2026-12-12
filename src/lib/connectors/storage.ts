@@ -1,3 +1,4 @@
+import type { FoundryConnectorKind } from '../connector-kind.ts';
 import { DEFAULT_PROVIDER_TYPE, type ProviderType, defaultLlmApiMode, type LlmApiMode } from './providers.ts';
 
 /**
@@ -17,6 +18,7 @@ export interface ConnectorModel {
 export interface ConnectorRecord {
   id: string;
   providerType: ProviderType;
+  kind: FoundryConnectorKind;
   name: string;
   baseUrl: string;
   apiKey: string;
@@ -41,6 +43,7 @@ export function createEmptyConnector(providerType: ProviderType = DEFAULT_PROVID
   return {
     id: crypto.randomUUID(),
     providerType,
+    kind: 'ocr',
     name: '',
     baseUrl: '',
     apiKey: '',

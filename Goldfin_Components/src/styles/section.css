@@ -8,18 +8,18 @@
 .section-head {
   display: flex;
   align-items: baseline;
-  gap: 12px;
+  flex-wrap: wrap;
+  gap: 4px 12px;
   margin-block-end: 16px;
-
-  @media (max-width: 767px) {
-    flex-wrap: wrap;
-    gap: 8px;
-  }
+  padding-block-end: 8px;
+  border-block-end: 1px solid var(--uline);
 }
 
 .section-title {
+  margin: 0;
+  line-height: 1.35;
   font-size: 15px;
-  font-weight: 700;
+  font-weight: 600;
   color: var(--ufg);
 }
 
@@ -28,8 +28,5 @@
   font-size: 11px;
   color: var(--ufg3);
   letter-spacing: .04em;
-
-  @media (max-width: 767px) {
-    overflow-wrap: anywhere;
-  }
+  overflow-wrap: anywhere;
 }
