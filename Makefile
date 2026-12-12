@@ -29,6 +29,7 @@ help:
 	@echo "  make dev      make up, then Vite and api auto-rebuild in one terminal"
 	@echo "  make down     Stop all services"
 	@echo "  make migrate  Apply migrations"
+	@echo "  make mutation  changed Go and TypeScript lines vs origin/main (MUTATION_BASE= for full)"
 	@echo "  make logs     Follow api logs"
 
 lint: lint-go lint-types lint-ts
@@ -100,3 +101,18 @@ migrate:
 logs: MAKEFLAGS += -Onone
 logs:
 	$(COMPOSE) logs -f api
+
+# An explicitly empty base selects the scheduled full run.
+MUTATION_BASE ?= origin/main
+
+.PHONY: mutation mutation-go mutation-web
+mutation: mutation-go mutation-web
+
+mutation-go:
+	mkdir -p reports/mutation-go
+	gomutants --workers=2 --cache=off --output reports/mutation-go/results.json \
+		$(if $(MUTATION_BASE),--changed-since "$(MUTATION_BASE)" --threshold-efficacy 80 --annotations=github) \
+		./internal/... ./cmd/...
+
+mutation-web:
+	$(if $(MUTATION_BASE),pnpm exec node scripts/mutation-ts.mjs --base "$$(git merge-base HEAD "$(MUTATION_BASE)")",pnpm mutation)
