@@ -83,7 +83,12 @@ jobs:
         with:
           node-version: 26
           cache: pnpm
-          cache-dependency-path: Goldfin_Components/pnpm-lock.yaml
+          cache-dependency-path: |
+            pnpm-lock.yaml
+            Goldfin_Components/pnpm-lock.yaml
+      # Vite resolves the parent tsconfig through the root SvelteKit installation.
+      - run: pnpm install --frozen-lockfile
+        working-directory: .
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec playwright install --with-deps chromium
       - run: pnpm test:e2e

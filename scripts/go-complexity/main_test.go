@@ -54,6 +54,22 @@ func TestAcceptsLowerDebtExactLimitsAndComplexTests(t *testing.T) {
 	}
 }
 
+func TestRepeatedInitAllowances(t *testing.T) {
+	initFunc := func(n int) string {
+		return "func init() {\n" + strings.Repeat("if true { return }\n", n) + "}\n"
+	}
+	const header = "package fixture\n"
+	repo := fixture(t, header+initFunc(12))
+	writeFile(t, repo.dir, "fixture.go", header+initFunc(12)+initFunc(12))
+	if got, err := repo.check(t); err == nil || strings.Count(got, "init is 13") != 1 {
+		t.Errorf("expected only the extra init to fail, got %v\n%s", err, got)
+	}
+	writeFile(t, repo.dir, "fixture.go", header+initFunc(11))
+	if got, err := repo.check(t); err != nil {
+		t.Errorf("expected an improved init to pass, got %v\n%s", err, got)
+	}
+}
+
 type fixtureRepo struct {
 	dir  string
 	base string

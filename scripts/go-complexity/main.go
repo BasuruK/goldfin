@@ -15,6 +15,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -82,20 +83,26 @@ func check(ctx context.Context, ref string) (bool, error) {
 		return false, fmt.Errorf("analyze working tree: %w", err)
 	}
 
-	allowed := make(map[functionMetric]int, len(previous))
+	// Multiple init or blank declarations can share a name. Spend the
+	// smallest sufficient allowance once, regardless of declaration order.
+	allowed := make(map[functionMetric][]int, len(previous))
 	for _, entry := range previous {
-		allowed[entry.metric] = entry.score
+		allowed[entry.metric] = append(allowed[entry.metric], entry.score)
+	}
+	for _, scores := range allowed {
+		slices.Sort(scores)
 	}
 	passed := true
 	for _, entry := range current {
-		oldScore := allowed[entry.metric]
-		if entry.score <= oldScore {
+		scores := allowed[entry.metric]
+		if i, _ := slices.BinarySearch(scores, entry.score); i < len(scores) {
+			allowed[entry.metric] = slices.Delete(scores, i, i+1)
 			continue
 		}
 		passed = false
 		fmt.Printf("%s:%d: %s: %s", entry.metric.path, entry.issue.Pos.Line, entry.metric.linter, entry.issue.Text)
-		if oldScore > 0 {
-			fmt.Printf(" (base score: %d)", oldScore)
+		if len(scores) > 0 {
+			fmt.Printf(" (base score: %d)", scores[len(scores)-1])
 		}
 		fmt.Println()
 	}
@@ -212,11 +219,6 @@ func declarationName(files *token.FileSet, fn *ast.FuncDecl) (string, error) {
 	if fn.Recv != nil {
 		err := format.Node(&printed, files, fn.Recv.List[0].Type)
 		return printed.String() + "." + fn.Name.Name, err
-	}
-	if fn.Name.Name == "init" || fn.Name.Name == "_" {
-		// These names can recur in one file. Carry over only the same body.
-		err := format.Node(&printed, token.NewFileSet(), fn.Body)
-		return fn.Name.Name + printed.String(), err
 	}
 	return fn.Name.Name, nil
 }
