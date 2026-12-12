@@ -13,7 +13,23 @@ linters:
     - gocritic
     - revive
     - contextcheck
+    - errorlint
+    - nilerr
+    - rowserrcheck
+    - sqlclosecheck
+    - unparam
+    - unconvert
+    - misspell
+    - nolintlint
   settings:
+    # Enforced against the Git base by scripts/go-complexity.
+    cyclop:
+      max-complexity: 10
+    gocognit:
+      min-complexity: 15
+    nolintlint:
+      require-explanation: true
+      require-specific: true
     revive:
       rules:
         - name: deep-exit

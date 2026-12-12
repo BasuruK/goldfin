@@ -11,7 +11,7 @@
 
 .DEFAULT_GOAL := help
 
-.PHONY: help check lint lint-go lint-types lint-ts up run watch dev down migrate logs
+.PHONY: help check test-go lint lint-go lint-types lint-ts up run watch dev down migrate logs
 
 COMPOSE := portless compose
 
@@ -21,8 +21,9 @@ MAKEFLAGS += --jobs=3 --output-sync=target
 help:
 	@echo "Goldfin local dev"
 	@echo ""
-	@echo "  make check    vet, lint, vulnerabilities, workflows, Go/unit tests, svelte-check, knip"
-	@echo "  make lint     build, vet, golangci-lint, svelte-check, eslint, dependency-cruiser, knip (pre-push hook)"
+	@echo "  make check    lint, security scans, Go race tests with coverage, web unit tests"
+	@echo "  make test-go  Go race tests and coverage reports in reports/go/"
+	@echo "  make lint     build, vet, golangci-lint, Go complexity, svelte-check, eslint, component CSS, dependency-cruiser, knip (pre-push hook)"
 	@echo "  make up       Start postgres, migrate, api; wait until api is healthy"
 	@echo "  make run      Vite on the host via portless (after make up)"
 	@echo "  make watch    Rebuild api on Go changes (foreground; run make up after)"
@@ -37,6 +38,7 @@ lint-go:
 	go build ./...
 	go vet ./...
 	golangci-lint run
+	go run ./scripts/go-complexity "$${COMPLEXITY_BASE:-$$(git merge-base HEAD origin/main)}"
 
 lint-types:
 	pnpm check
@@ -44,14 +46,21 @@ lint-types:
 
 lint-ts:
 	pnpm lint:ts
+	pnpm --dir Goldfin_Components lint:css
 	pnpm lint:boundaries
 	pnpm knip
+
+test-go:
+	mkdir -p reports/go
+	go test -race -shuffle=on -count=1 -covermode=atomic -coverprofile=reports/go/coverage.out ./...
+	go tool cover -func=reports/go/coverage.out
+	go tool cover -html=reports/go/coverage.out -o reports/go/coverage.html
 
 check: lint
 	govulncheck ./...
 	zizmor .github/workflows
 	gitleaks detect --no-banner --redact
-	go test ./...
+	$(MAKE) test-go
 	pnpm test:unit
 	pnpm --dir Goldfin_Components test
 
