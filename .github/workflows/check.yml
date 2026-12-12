@@ -54,6 +54,10 @@ jobs:
         with:
           version: v2.14.0
           install-only: true
+      - run: go mod tidy -diff
+      - run: go mod verify
+      - name: Fuzz Workflow validation
+        run: go test ./internal/workflow -run '^$' -fuzz '^FuzzValidateWorkflow$' -fuzztime 10s
       - name: Install security scanners
         run: |
           go install golang.org/x/vuln/cmd/govulncheck@v1.9.0
