@@ -1,4 +1,6 @@
 #!/bin/sh
-# Runs CI's lint gate before a push leaves the machine. `pnpm install` points git here
-# (core.hooksPath). Bypass once with `git push --no-verify`.
-exec make lint
+# Runs the local lint and unit gates before a push leaves the machine.
+set -e
+make lint
+pnpm test:unit
+pnpm --dir Goldfin_Components test

@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+set -eu
+
+if ! command -v gitleaks >/dev/null 2>&1; then
+  go_bin=$(go env GOBIN)
+  if [ -z "$go_bin" ]; then
+    go_path=$(go env GOPATH)
+    go_bin=${go_path%%:*}/bin
+  fi
+  PATH="$go_bin:$PATH"
+  export PATH
+fi
+# Whitespace diagnostics can print the offending line. Scan for secrets first.
+gitleaks git --pre-commit --staged --redact --no-banner
+git diff --cached --check
+
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT HUP INT TERM
+git diff --cached --name-only --diff-filter=ACMR -z -- '*.go' > "$tmp/files"
+while IFS= read -r -d '' file; do
+  git show ":$file" > "$tmp/staged"
+  gofmt < "$tmp/staged" > "$tmp/formatted"
+  if ! cmp -s "$tmp/staged" "$tmp/formatted"; then
+    printf "gofmt required for staged file: %s\n" "$file" >&2
+    exit 1
+  fi
+done < "$tmp/files"
