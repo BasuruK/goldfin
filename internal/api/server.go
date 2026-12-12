@@ -243,167 +243,114 @@ func (s *server) listConnectors(w http.ResponseWriter, r *http.Request) {
 
 func decodeConnectorBody(body []byte, edit *connectorEditContext) (connectorRequest, error) {
 	invalid := errors.New("invalid Connector")
-	var raw map[string]json.RawMessage
-	if err := json.Unmarshal(body, &raw); err != nil {
+	in, ok := parseConnectorFields(body)
+	if !ok {
 		return connectorRequest{}, invalid
 	}
-	allowed := map[string]struct{}{
-		"name": {}, "providerType": {}, "kind": {}, "baseUrl": {}, "apiVersion": {},
-		"credential": {}, "credentialLabel": {}, "llmApiMode": {}, "models": {},
-	}
-	for key := range raw {
-		if _, ok := allowed[key]; !ok {
-			return connectorRequest{}, invalid
-		}
-	}
-	readString := func(key string) (string, error) {
-		value, ok := raw[key]
-		if !ok {
-			return "", nil
-		}
-		if string(value) == "null" {
-			return "", invalid
-		}
-		var text string
-		if err := json.Unmarshal(value, &text); err != nil {
-			return "", invalid
-		}
-		return text, nil
-	}
-	var in connectorRequest
-	var errField error
-	in.Name, errField = readString("name")
-	if errField != nil {
-		return connectorRequest{}, invalid
-	}
-	in.ProviderType, errField = readString("providerType")
-	if errField != nil {
-		return connectorRequest{}, invalid
-	}
-	in.Kind, errField = readString("kind")
-	if errField != nil {
-		return connectorRequest{}, invalid
-	}
-	in.BaseURL, errField = readString("baseUrl")
-	if errField != nil {
-		return connectorRequest{}, invalid
-	}
-	in.APIVersion, errField = readString("apiVersion")
-	if errField != nil {
-		return connectorRequest{}, invalid
-	}
-	in.Credential, errField = readString("credential")
-	if errField != nil {
-		return connectorRequest{}, invalid
-	}
-	in.CredentialLabel, errField = readString("credentialLabel")
-	if errField != nil {
-		return connectorRequest{}, invalid
-	}
-	in.LLMApiMode, errField = readString("llmApiMode")
-	if errField != nil {
-		return connectorRequest{}, invalid
-	}
-	if modelsRaw, ok := raw["models"]; ok {
-		var parseErr error
-		if in.Models, parseErr = parseModels(modelsRaw); parseErr != nil {
-			return connectorRequest{}, invalid
-		}
-	}
-	in.Name = strings.TrimSpace(in.Name)
-	in.ProviderType = strings.TrimSpace(in.ProviderType)
 	if edit != nil && in.ProviderType == "" {
 		in.ProviderType = edit.existingProvider
 	}
-	if edit != nil && in.ProviderType != "" && in.ProviderType != edit.existingProvider {
+	if !connectorFieldsValid(in, edit) || !applyConnectorProviderRules(&in, edit) {
 		return connectorRequest{}, invalid
 	}
-	in.BaseURL = strings.TrimSpace(in.BaseURL)
-	in.APIVersion = strings.TrimSpace(in.APIVersion)
-	if in.Credential != "" {
-		in.Credential = strings.TrimSpace(in.Credential)
-	}
-	in.CredentialLabel = strings.TrimSpace(in.CredentialLabel)
-	in.LLMApiMode = strings.TrimSpace(in.LLMApiMode)
-	if in.Name == "" || strings.ContainsFunc(in.Credential, unicode.IsControl) ||
-		strings.ContainsRune(in.Name, 0) || strings.ContainsRune(in.CredentialLabel, 0) ||
-		strings.ContainsRune(in.APIVersion, 0) {
+	allowHTTPWithoutCredential := in.ProviderType == "web_request"
+	if (!allowHTTPWithoutCredential && storedCredentialRequired(in, edit)) || !credentialFieldsValid(in, edit) {
 		return connectorRequest{}, invalid
 	}
-	if _, provided := raw["kind"]; provided && (in.ProviderType != "azure_foundry" ||
-		(in.Kind != workflow.KindOCR && in.Kind != workflow.KindLLM)) {
-		return connectorRequest{}, invalid
-	}
-	urlCred := credentialForURLCheck(in.Credential, edit)
-	switch in.ProviderType {
-	case "web_request":
-		if in.APIVersion != "" || in.LLMApiMode != "" || len(in.Models) > 0 {
-			return connectorRequest{}, invalid
-		}
-		if !credentialFieldsValid(in, edit) {
-			return connectorRequest{}, invalid
-		}
-		if err := validateBaseURL(in.BaseURL, urlCred, true); err != nil {
-			return connectorRequest{}, invalid
-		}
-	case "azure_document_intelligence":
-		if in.LLMApiMode != "" || len(in.Models) > 0 {
-			return connectorRequest{}, invalid
-		}
-		if in.APIVersion == "" {
-			in.APIVersion = defaultAzureAPIVersion
-		}
-		if storedCredentialRequired(in, edit) || !credentialFieldsValid(in, edit) {
-			return connectorRequest{}, invalid
-		}
-		if err := validateBaseURL(in.BaseURL, urlCred, false); err != nil {
-			return connectorRequest{}, invalid
-		}
-	case "openai", "openai_compatible":
-		if in.APIVersion != "" {
-			return connectorRequest{}, invalid
-		}
-		if storedCredentialRequired(in, edit) || !credentialFieldsValid(in, edit) {
-			return connectorRequest{}, invalid
-		}
-		if in.LLMApiMode == "" {
-			in.LLMApiMode = defaultLLMApiMode(in.ProviderType)
-		}
-		if in.LLMApiMode != llmModeResponses && in.LLMApiMode != llmModeChat {
-			return connectorRequest{}, invalid
-		}
-		if err := validateLLMModels(in.Models); err != nil {
-			return connectorRequest{}, invalid
-		}
-		if err := validateBaseURL(in.BaseURL, urlCred, false); err != nil {
-			return connectorRequest{}, invalid
-		}
-	case "azure_foundry":
-		if in.Kind == "" {
-			in.Kind = workflow.KindOCR
-			if edit != nil {
-				in.Kind = edit.existingKind
-			}
-		}
-		if in.APIVersion != "" || (in.LLMApiMode != "" && (in.Kind != workflow.KindLLM || in.LLMApiMode != llmModeChat)) {
-			return connectorRequest{}, invalid
-		}
-		if in.Kind == workflow.KindLLM {
-			in.LLMApiMode = llmModeChat
-		}
-		if storedCredentialRequired(in, edit) || !credentialFieldsValid(in, edit) {
-			return connectorRequest{}, invalid
-		}
-		if err := validateLLMModels(in.Models); err != nil {
-			return connectorRequest{}, invalid
-		}
-		if err := validateBaseURL(in.BaseURL, urlCred, false); err != nil {
-			return connectorRequest{}, invalid
-		}
-	default:
+	if err := validateBaseURL(in.BaseURL, credentialForURLCheck(in.Credential, edit), allowHTTPWithoutCredential); err != nil {
 		return connectorRequest{}, invalid
 	}
 	return in, nil
+}
+
+func parseConnectorFields(body []byte) (connectorRequest, bool) {
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(body, &raw); err != nil {
+		return connectorRequest{}, false
+	}
+	var in connectorRequest
+	fields := map[string]*string{
+		"name": &in.Name, "providerType": &in.ProviderType, "kind": &in.Kind, "baseUrl": &in.BaseURL,
+		"apiVersion": &in.APIVersion, "credential": &in.Credential, "credentialLabel": &in.CredentialLabel,
+		"llmApiMode": &in.LLMApiMode,
+	}
+	for key, value := range raw {
+		if key == "models" {
+			var err error
+			if in.Models, err = parseModels(value); err != nil {
+				return connectorRequest{}, false
+			}
+			continue
+		}
+		field := fields[key]
+		if field == nil || string(value) == "null" || json.Unmarshal(value, field) != nil {
+			return connectorRequest{}, false
+		}
+		if key != "kind" {
+			*field = strings.TrimSpace(*field)
+		} else if in.Kind == "" {
+			return connectorRequest{}, false
+		}
+	}
+	return in, true
+}
+
+func connectorFieldsValid(in connectorRequest, edit *connectorEditContext) bool {
+	return in.Name != "" && !strings.ContainsFunc(in.Credential, unicode.IsControl) &&
+		!strings.ContainsRune(in.Name, 0) && !strings.ContainsRune(in.CredentialLabel, 0) &&
+		!strings.ContainsRune(in.APIVersion, 0) &&
+		(edit == nil || in.ProviderType == edit.existingProvider) &&
+		(in.Kind == "" || in.ProviderType == "azure_foundry")
+}
+
+func applyConnectorProviderRules(in *connectorRequest, edit *connectorEditContext) bool {
+	if hasManualModels(in.ProviderType) {
+		return applyConnectorModelRules(in, edit)
+	}
+	switch in.ProviderType {
+	case "web_request":
+		if in.APIVersion != "" {
+			return false
+		}
+	case "azure_document_intelligence":
+		if in.APIVersion == "" {
+			in.APIVersion = defaultAzureAPIVersion
+		}
+	default:
+		return false
+	}
+	return in.LLMApiMode == "" && len(in.Models) == 0
+}
+
+func applyConnectorModelRules(in *connectorRequest, edit *connectorEditContext) bool {
+	if in.APIVersion != "" || validateLLMModels(in.Models) != nil {
+		return false
+	}
+	if in.ProviderType == "azure_foundry" {
+		return applyFoundryConnectorRules(in, edit)
+	}
+	if in.LLMApiMode == "" {
+		in.LLMApiMode = defaultLLMApiMode(in.ProviderType)
+	}
+	return in.LLMApiMode == llmModeResponses || in.LLMApiMode == llmModeChat
+}
+
+func applyFoundryConnectorRules(in *connectorRequest, edit *connectorEditContext) bool {
+	if in.Kind == "" {
+		in.Kind = workflow.KindOCR
+		if edit != nil {
+			in.Kind = edit.existingKind
+		}
+	} else if in.Kind != workflow.KindOCR && in.Kind != workflow.KindLLM {
+		return false
+	}
+	if in.LLMApiMode != "" && (in.Kind != workflow.KindLLM || in.LLMApiMode != llmModeChat) {
+		return false
+	}
+	if in.Kind == workflow.KindLLM {
+		in.LLMApiMode = llmModeChat
+	}
+	return true
 }
 
 func parseModels(raw json.RawMessage) ([]connectorModelRequest, error) {
