@@ -1,0 +1,167 @@
+{
+  "../src/app.css": {
+    "declaration-property-value-disallowed-list": {
+      "count": 9
+    },
+    "no-duplicate-selectors": {
+      "count": 2
+    },
+    "property-no-deprecated": {
+      "count": 1
+    },
+    "selector-max-compound-selectors": {
+      "count": 1
+    },
+    "selector-max-id": {
+      "count": 3
+    },
+    "selector-max-specificity": {
+      "count": 8
+    }
+  },
+  "../src/lib/GraphNodeCard.svelte": {
+    "declaration-property-value-disallowed-list": {
+      "count": 2
+    }
+  },
+  "../src/lib/MarkdownField.svelte": {
+    "declaration-no-important": {
+      "count": 1
+    },
+    "declaration-property-value-disallowed-list": {
+      "count": 1
+    },
+    "declaration-property-value-keyword-no-deprecated": {
+      "count": 1
+    },
+    "property-no-deprecated": {
+      "count": 1
+    }
+  },
+  "../src/lib/connectors/ConnectorDialog.svelte": {
+    "declaration-property-value-disallowed-list": {
+      "count": 1
+    },
+    "property-no-deprecated": {
+      "count": 1
+    }
+  },
+  "../src/lib/connectors/ModelPanel.svelte": {
+    "selector-max-compound-selectors": {
+      "count": 1
+    }
+  },
+  "../src/routes/graphs/+page.svelte": {
+    "length-zero-no-unit": {
+      "count": 1
+    },
+    "selector-max-specificity": {
+      "count": 1
+    }
+  },
+  "../src/routes/workflows/+page.svelte": {
+    "goldfin/hover-in-hover-media": {
+      "count": 1
+    },
+    "declaration-property-value-disallowed-list": {
+      "count": 2
+    },
+    "length-zero-no-unit": {
+      "count": 1
+    },
+    "property-no-deprecated": {
+      "count": 1
+    }
+  },
+  "../src/routes/graphs/editor/+page.svelte": {
+    "goldfin/hover-in-hover-media": {
+      "count": 1
+    },
+    "declaration-property-value-disallowed-list": {
+      "count": 2
+    },
+    "property-no-deprecated": {
+      "count": 1
+    }
+  },
+  "src/styles/button.css": {
+    "selector-max-specificity": {
+      "count": 2
+    }
+  },
+  "src/styles/copy-button.css": {
+    "selector-max-specificity": {
+      "count": 2
+    }
+  },
+  "src/styles/dialog.css": {
+    "declaration-no-important": {
+      "count": 1
+    }
+  },
+  "src/styles/field.css": {
+    "selector-max-specificity": {
+      "count": 1
+    }
+  },
+  "src/styles/loading.css": {
+    "declaration-no-important": {
+      "count": 2
+    },
+    "selector-max-specificity": {
+      "count": 1
+    }
+  },
+  "src/styles/selection.css": {
+    "selector-max-specificity": {
+      "count": 4
+    }
+  },
+  "src/styles/showcase.css": {
+    "selector-max-id": {
+      "count": 1
+    },
+    "selector-max-specificity": {
+      "count": 1
+    }
+  },
+  "src/styles/slider.css": {
+    "length-zero-no-unit": {
+      "count": 1
+    },
+    "selector-max-specificity": {
+      "count": 2
+    }
+  },
+  "src/styles/table.css": {
+    "selector-max-compound-selectors": {
+      "count": 5
+    },
+    "selector-max-specificity": {
+      "count": 5
+    }
+  },
+  "src/styles/theme-toggle.css": {
+    "selector-max-specificity": {
+      "count": 1
+    }
+  },
+  "src/styles/timeline.css": {
+    "selector-max-compound-selectors": {
+      "count": 1
+    },
+    "selector-max-specificity": {
+      "count": 16
+    }
+  },
+  "src/lib/SegmentedControl.svelte": {
+    "selector-max-specificity": {
+      "count": 1
+    }
+  },
+  "src/lib/SegmentedItem.svelte": {
+    "selector-max-specificity": {
+      "count": 1
+    }
+  }
+}

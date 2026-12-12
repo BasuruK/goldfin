@@ -6,9 +6,9 @@
   "scripts": {
     "dev": "vite --host 127.0.0.1",
     "build": "vite build",
-    "check": "svelte-check --tsconfig ./tsconfig.json",
+    "check": "svelte-check --fail-on-warnings --tsconfig ./tsconfig.json",
     "test": "node --experimental-strip-types --test tests/*.test.ts",
-    "lint:css": "stylelint \"src/**/*.css\"",
+    "lint:css": "stylelint --config stylelint.config.js --report-needless-disables --report-descriptionless-disables --report-invalid-scope-disables \"src/**/*.{css,svelte}\" \"../src/**/*.{css,svelte}\"",
     "test:e2e": "playwright test"
   },
   "dependencies": {
@@ -20,6 +20,7 @@
     "@playwright/test": "1.63.0",
     "@sveltejs/vite-plugin-svelte": "7.3.1",
     "@types/node": "^26.6.6",
+    "postcss-html": "2.0.1",
     "stylelint": "17.16.0",
     "stylelint-config-recommended": "18.0.0",
     "svelte-check": "^4.7.6",
