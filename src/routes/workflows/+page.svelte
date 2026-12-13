@@ -2,6 +2,7 @@
   import { Dialog } from 'bits-ui';
   import PanelResize from '#lib/PanelResize.svelte';
   import ProbeTimeline from '#lib/workflows/ProbeTimeline.svelte';
+  import ProbeWaterfall from '#lib/workflows/ProbeWaterfall.svelte';
   import PanelKnob from '#lib/PanelKnob.svelte';
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
@@ -325,6 +326,19 @@
   }
 
   const distinctPriceKeys = $derived([...new Set(Object.values(priceKeysRecord))]);
+
+  const waterfallNodes = $derived.by(() => {
+    const draft = workflowStore.draft;
+    if (!draft) return [];
+    return executionIds
+      .map((id) => draft.nodes.find((node) => node.id === id))
+      .filter((node): node is NonNullable<typeof node> => Boolean(node))
+      .map((node) => {
+        const connector = connectorById(node.connectorId);
+        const kind = node.operation ?? (nodeKindForConnector(connector) === 'llm' ? 'llm' : 'ocr');
+        return { id: node.id, name: node.name.trim() || node.id, kind };
+      });
+  });
 
   const lastProbeSummary = $derived.by(() => {
     const nodes = workflowStore.probeResult?.nodes ?? [];
@@ -710,6 +724,11 @@
             aside={workflowStore.probeResult ? `${finishedClock} · ${wallLabel}` : 'No Probe yet'}
           >
             {#if workflowStore.probeResult}
+              <ProbeWaterfall
+                nodes={waterfallNodes}
+                probeNodes={workflowStore.probeResult.nodes}
+                onselect={selectNode}
+              />
               <div class="wf-legend">
                 {#each workflowStore.probeResult.nodes as item (item.nodeId)}
                   <ReadRow label={item.nodeName} value={formatDuration(item.durationMs)}>
