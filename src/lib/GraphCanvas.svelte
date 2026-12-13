@@ -77,7 +77,7 @@
 
   const flowNodes = $derived.by<CanvasNode[]>(() => {
     const placed = seedMissingPositions(nodes);
-    return placed.flatMap(node => {
+    return placed.flatMap((node) => {
       const position = node.position;
       if (!position) return [];
       return [
@@ -90,6 +90,7 @@
           sourcePosition: Position.Bottom,
           targetPosition: Position.Top,
           data: {
+            detail: '',
             nodeId: node.id,
             name: node.name.trim() || 'Unnamed',
             badge: badgeFor(node.connectorId),
@@ -107,7 +108,10 @@
   const flowEdges = $derived<Edge[]>(graphEdges(nodes));
 
   const fitViewKey = $derived(
-    nodes.map(node => node.id).join(',') + graphEdges(nodes).map(edge => edge.id).join(',')
+    nodes.map((node) => node.id).join(',') +
+      graphEdges(nodes)
+        .map((edge) => edge.id)
+        .join(',')
   );
 
   type FlowConnection = Connection | Edge;
@@ -154,14 +158,15 @@
     for (const edge of removedEdges) {
       if (edge.source && edge.target) ondisconnect?.(edge.source, edge.target);
     }
-    const ids = removedNodes.map(node => node.id).filter(id => id !== '');
+    const ids = removedNodes.map((node) => node.id).filter((id) => id !== '');
     if (ids.length > 0) onremovenodes?.(ids);
   }
-
 </script>
 
 {#if nodes.length === 0}
-  <p class="graph-empty">{editable ? 'Add a node to start the Node Graph.' : 'This graph has no nodes yet.'}</p>
+  <p class="graph-empty">
+    {editable ? 'Add a node to start the Node Graph.' : 'This graph has no nodes yet.'}
+  </p>
 {:else}
   <div class="graph-canvas" class:editable role="group" aria-label={label}>
     {#if editable && connectionHint}

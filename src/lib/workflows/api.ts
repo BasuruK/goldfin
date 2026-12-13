@@ -2,9 +2,22 @@
  * Workflow API client (ADR 0014). Saves are synchronous; Probe runs may take minutes.
  */
 
-import { isSide, type GraphNode, type GraphPosition, type NodeSettings, type Ports } from '../graph-model.ts';
+import {
+  isSide,
+  type GraphNode,
+  type GraphPosition,
+  type NodeSettings,
+  type Ports
+} from '../graph-model.ts';
 import { parseUsage, type LlmUsage } from '../llm/api.ts';
-import { ApiError, fetchApiRequest, isJsonRecord, malformed, requestJson, requestNoContent } from '../request-core.ts';
+import {
+  ApiError,
+  fetchApiRequest,
+  isJsonRecord,
+  malformed,
+  requestJson,
+  requestNoContent
+} from '../request-core.ts';
 
 const WORKFLOWS_PATH = '/api/v1/workflows';
 const REJECTED = 'The Workflow was rejected.';
@@ -61,12 +74,16 @@ export { draftFingerprint, isAutoDefaultNodeName, type WorkflowDraft } from './d
 export { sinkNodeIds, validateWorkflowGraph } from './graph.ts';
 
 export function connectorShowsModels(providerType: string): boolean {
-  return providerType === 'openai' || providerType === 'openai_compatible' || providerType === 'azure_foundry';
+  return (
+    providerType === 'openai' ||
+    providerType === 'openai_compatible' ||
+    providerType === 'azure_foundry'
+  );
 }
 
 function parseInputIds(value: unknown): string[] {
   if (value === undefined) return [];
-  if (!Array.isArray(value) || !value.every(item => typeof item === 'string')) throw malformed();
+  if (!Array.isArray(value) || !value.every((item) => typeof item === 'string')) throw malformed();
   return value;
 }
 
@@ -78,16 +95,19 @@ function parsePosition(value: unknown): GraphPosition | undefined {
   if (value === undefined || value === null) return undefined;
   if (!isJsonRecord(value)) throw malformed();
   const { x, y } = value;
-  if (typeof x !== 'number' || typeof y !== 'number' || !Number.isFinite(x) || !Number.isFinite(y)) throw malformed();
+  if (typeof x !== 'number' || typeof y !== 'number' || !Number.isFinite(x) || !Number.isFinite(y))
+    throw malformed();
   return { x, y };
 }
 
 function parsePorts(raw: unknown): Record<string, Ports> {
   if (!isJsonRecord(raw)) throw malformed();
-  return Object.fromEntries(Object.entries(raw).map(([key, pair]) => {
-    if (!isJsonRecord(pair) || !isSide(pair.source) || !isSide(pair.target)) throw malformed();
-    return [key, { source: pair.source, target: pair.target }];
-  }));
+  return Object.fromEntries(
+    Object.entries(raw).map(([key, pair]) => {
+      if (!isJsonRecord(pair) || !isSide(pair.source) || !isSide(pair.target)) throw malformed();
+      return [key, { source: pair.source, target: pair.target }];
+    })
+  );
 }
 
 function parseFormat(value: unknown) {
@@ -120,8 +140,15 @@ function parseDisplayId(value: unknown): number {
 function parseNode(value: unknown): SavedWorkflowNode {
   if (!isJsonRecord(value)) throw malformed();
   const { id, name, connectorId, modelId, promptId, inputNodeIds, position } = value;
-  if (typeof id !== 'string' || typeof name !== 'string' || typeof connectorId !== 'string') throw malformed();
-  const node: SavedWorkflowNode = { ...parseSettings(value), id, name, connectorId, inputNodeIds: parseInputIds(inputNodeIds) };
+  if (typeof id !== 'string' || typeof name !== 'string' || typeof connectorId !== 'string')
+    throw malformed();
+  const node: SavedWorkflowNode = {
+    ...parseSettings(value),
+    id,
+    name,
+    connectorId,
+    inputNodeIds: parseInputIds(inputNodeIds)
+  };
   const model = optionalId(modelId);
   const prompt = optionalId(promptId);
   const placed = parsePosition(position);
@@ -134,10 +161,16 @@ function parseNode(value: unknown): SavedWorkflowNode {
 function parseWorkflow(value: unknown): SavedWorkflow {
   if (!isJsonRecord(value)) throw malformed();
   const { id, name, color, nodes, createdAt, updatedAt } = value;
-  if (typeof id !== 'string' || typeof name !== 'string' || typeof createdAt !== 'string' || typeof updatedAt !== 'string') {
+  if (
+    typeof id !== 'string' ||
+    typeof name !== 'string' ||
+    typeof createdAt !== 'string' ||
+    typeof updatedAt !== 'string'
+  ) {
     throw malformed();
   }
-  if (!Array.isArray(nodes) || (color !== undefined && typeof color !== 'string')) throw malformed();
+  if (!Array.isArray(nodes) || (color !== undefined && typeof color !== 'string'))
+    throw malformed();
   return {
     id,
     name,
@@ -151,16 +184,17 @@ function parseWorkflow(value: unknown): SavedWorkflow {
 function probeNodeCore(value: Record<string, unknown>): WorkflowProbeNode {
   const { nodeId, nodeName, kind, status, durationMs } = value;
   if (
-    typeof nodeId !== 'string'
-    || typeof nodeName !== 'string'
-    || typeof kind !== 'string'
-    || typeof durationMs !== 'number'
-    || !Number.isFinite(durationMs)
+    typeof nodeId !== 'string' ||
+    typeof nodeName !== 'string' ||
+    typeof kind !== 'string' ||
+    typeof durationMs !== 'number' ||
+    !Number.isFinite(durationMs)
   ) {
     throw malformed();
   }
   const normalized = status;
-  if (normalized !== 'completed' && normalized !== 'incomplete' && normalized !== 'failed') throw malformed();
+  if (normalized !== 'completed' && normalized !== 'incomplete' && normalized !== 'failed')
+    throw malformed();
   return { nodeId, nodeName, kind, status: normalized, durationMs };
 }
 
@@ -189,7 +223,7 @@ function parseProbeNode(value: unknown): WorkflowProbeNode {
 function workflowBody(name: string, nodes: readonly WorkflowNodeDraft[]): string {
   const payload = {
     name: name.trim(),
-    nodes: nodes.map(node => ({
+    nodes: nodes.map((node) => ({
       operation: node.operation,
       format: node.format,
       displayId: node.displayId,
@@ -213,7 +247,7 @@ function probeTimeoutMs(nodeCount: number): number {
 }
 
 export function draftFromSaved(workflow: SavedWorkflow): WorkflowNodeDraft[] {
-  return workflow.nodes.map(node => ({
+  return workflow.nodes.map((node) => ({
     ...node,
     name: node.name,
     connectorId: node.connectorId,
@@ -224,7 +258,10 @@ export function draftFromSaved(workflow: SavedWorkflow): WorkflowNodeDraft[] {
   }));
 }
 
-export function createBlankNode(existingNames: readonly string[], connectorName: string): WorkflowNodeDraft {
+export function createBlankNode(
+  existingNames: readonly string[],
+  connectorName: string
+): WorkflowNodeDraft {
   const taken = new Set(existingNames);
   const base = connectorName.trim() || 'Node';
   let name = base;
@@ -254,7 +291,10 @@ export async function getWorkflow(id: string): Promise<SavedWorkflow> {
   return parseWorkflow(record);
 }
 
-export async function createWorkflow(name: string, nodes: readonly WorkflowNodeDraft[]): Promise<SavedWorkflow> {
+export async function createWorkflow(
+  name: string,
+  nodes: readonly WorkflowNodeDraft[]
+): Promise<SavedWorkflow> {
   const record = await requestJson(WORKFLOWS_PATH, REJECTED, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json; charset=utf-8' },
@@ -277,7 +317,10 @@ export async function updateWorkflow(
 }
 
 /** Renames or recolours a saved Workflow; a field left out keeps its saved value. */
-export async function patchWorkflow(id: string, patch: { name?: string; color?: string }): Promise<SavedWorkflow> {
+export async function patchWorkflow(
+  id: string,
+  patch: { name?: string; color?: string }
+): Promise<SavedWorkflow> {
   const record = await requestJson(`${WORKFLOWS_PATH}/${encodeURIComponent(id)}`, REJECTED, {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json; charset=utf-8' },
@@ -287,7 +330,9 @@ export async function patchWorkflow(id: string, patch: { name?: string; color?: 
 }
 
 export async function deleteWorkflow(id: string): Promise<void> {
-  await requestNoContent(`${WORKFLOWS_PATH}/${encodeURIComponent(id)}`, REJECTED, { method: 'DELETE' });
+  await requestNoContent(`${WORKFLOWS_PATH}/${encodeURIComponent(id)}`, REJECTED, {
+    method: 'DELETE'
+  });
 }
 
 export async function runWorkflowProbe(
@@ -310,16 +355,23 @@ export async function runWorkflowProbe(
       rejected: PROBE_REJECTED
     },
     createError: (kind, message) =>
-      new ApiError(kind === 'canceled' ? 'malformed' : kind === 'provider' ? 'unavailable' : kind, message),
+      new ApiError(
+        kind === 'canceled' ? 'malformed' : kind === 'provider' ? 'unavailable' : kind,
+        message
+      ),
     httpTimeoutStatuses: true,
-    statusMessage: status => {
+    statusMessage: (status) => {
       if (status === 408 || status === 504) return 'The Workflow Probe timed out.';
       if (status >= 500) return 'Goldfin is unavailable right now. Try again.';
       if (status === 413) return 'Request is too large.';
       return PROBE_REJECTED;
     }
   });
-  if (!isJsonRecord(record) || typeof record.workflowId !== 'string' || !Array.isArray(record.nodes)) {
+  if (
+    !isJsonRecord(record) ||
+    typeof record.workflowId !== 'string' ||
+    !Array.isArray(record.nodes)
+  ) {
     throw malformed();
   }
   return { workflowId: record.workflowId, nodes: record.nodes.map(parseProbeNode) };
