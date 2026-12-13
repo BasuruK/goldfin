@@ -6,6 +6,7 @@ test('Integrations opens and closes through intermediate sizes and keyboard acti
   await page.goto('/');
   const group = page.getByRole('button', { name: 'Integrations', exact: true });
   await expect(group).toBeVisible();
+  await group.press('Enter');
   const frames = await page.evaluate(async () => {
     const trigger = document.querySelector('[title="Integrations"]');
     const reveal = document.querySelector('#integrations-links')?.closest('.nav-reveal');

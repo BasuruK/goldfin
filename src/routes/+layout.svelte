@@ -1,21 +1,20 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
   import { page } from '$app/state';
-  import { Avatar } from 'bits-ui';
   import { Icon, ThemeToggle } from '$goldfin/lib/index.js';
   import { menuFadeMs } from '#lib/motion.js';
   import PanelKnob from '#lib/PanelKnob.svelte';
   import IntegrationsIcon from '#lib/IntegrationsIcon.svelte';
   import {
     NAV,
-    isGroupedNavPath,
+    initials,
     closeLayers,
     focusSidebar,
     handles,
     shell,
     syncShell,
     toggleProfile,
-    toggleIntegrations,
+    toggleGroup,
     toggleSidebar,
     trackViewport
   } from '#lib/shell.svelte.js';
@@ -25,17 +24,16 @@
   let { children }: { children: Snippet } = $props();
 
   const expanded = $derived(shell.sidebarMode === 'expanded');
-  const integrationsOpen = $derived(shell.integrationsOpen && (expanded || shell.mobile));
-
   const isActive = (href: string) =>
     href === '/' ? page.url.pathname === '/' : page.url.pathname.startsWith(href);
 
   $effect(() => trackViewport());
   $effect(() => syncShell());
   $effect(() => {
-    if (isGroupedNavPath(page.url.pathname)) {
-      shell.integrationsAnimate = false;
-      shell.integrationsOpen = true;
+    const active = NAV.find(group => group.label && group.items.some(item => isActive(item.href)));
+    if (active?.label) {
+      shell.animatedGroup = null;
+      shell.groups[active.label] = true;
     }
   });
 
@@ -84,22 +82,26 @@
 
     <div class="nav-groups">
       {#each NAV as group (group)}
+        {@const label = group.label}
+        {@const open = !label || (shell.groups[label] !== false && (expanded || shell.mobile))}
+        {@const linksId = label ? label.toLowerCase() + '-links' : undefined}
         <div class="nav-group">
-          {#if group.label}
+          {#if label}
             <button class="nav-link nav-disclosure" type="button" title={group.label}
-                    aria-expanded={integrationsOpen}
-                    aria-controls="integrations-links" onclick={toggleIntegrations}>
-              <IntegrationsIcon /><span class="nav-label">{group.label}</span>
-              <span class="nav-chevron" data-open={integrationsOpen} data-animate={shell.integrationsAnimate} aria-hidden="true"><Icon name="chevron" size={14} /></span>
+                    aria-expanded={open}
+                    aria-controls={linksId} onclick={event => toggleGroup(label, event)}>
+              {#if group.icon}<Icon name={group.icon} />{:else}<IntegrationsIcon />{/if}
+              <span class="nav-label">{label}</span>
+              <span class="nav-chevron" data-open={open} data-animate={shell.animatedGroup === label} aria-hidden="true"><Icon name="chevron" size={14} /></span>
             </button>
           {/if}
-          <div class="nav-reveal" data-open={!group.label || integrationsOpen}
-               data-animate={!!group.label && shell.integrationsAnimate}
-               aria-hidden={!!group.label && !integrationsOpen}
-               inert={!!group.label && !integrationsOpen}>
+          <div class="nav-reveal" data-open={open}
+               data-animate={!!group.label && shell.animatedGroup === label}
+               aria-hidden={!open}
+               inert={!open}>
             <div class="nav-reveal-clip">
           <ul class="nav-list" class:nav-sublist={!!group.label}
-              id={group.label ? 'integrations-links' : undefined}>
+              id={linksId}>
             {#each group.items as item (item.href)}
               <li>
                 <a class="nav-link" href={item.href} title={item.label} onclick={() => closeLayers()}
@@ -141,16 +143,18 @@
           </div>
         </div>
       </div>
-      <button class="profile" bind:this={handles.profileButton} aria-expanded={shell.profileOpen}
+      <button class="profile" aria-label={shell.profile.name} bind:this={handles.profileButton} aria-expanded={shell.profileOpen}
               aria-controls={shell.profileOpen ? 'profile-menu' : undefined} onclick={toggleProfile}>
         <span class="profile-avatar" aria-hidden="true">
-          <Avatar.Root class="profile-avatar-root">
-            <Avatar.Fallback class="profile-avatar-fallback">AF</Avatar.Fallback>
-          </Avatar.Root>
+          {#if shell.profile.photo}
+            <img class="profile-avatar-root" src={shell.profile.photo} alt="" onerror={() => { shell.profile.photo = ''; }} />
+          {:else}
+            <span class="profile-avatar-root profile-avatar-fallback">{initials(shell.profile.name)}</span>
+          {/if}
         </span>
         <span class="profile-meta">
-          <span class="profile-name">Ada Fields</span>
-          <span class="profile-role">SAMPLE</span>
+          <span class="profile-name" title={shell.profile.name}>{shell.profile.name}</span>
+          <span class="profile-role">Personal</span>
         </span>
         <span class="chev"><Icon name="chevron" /></span>
       </button>

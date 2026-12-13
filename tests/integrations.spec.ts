@@ -5,6 +5,8 @@ test('Integrations expands without navigation and opens Connectors from the rail
   await page.goto('/');
   const group = page.getByRole('button', { name: 'Integrations', exact: true });
   const connectorLink = page.getByRole('link', { name: 'Connectors', exact: true });
+  await expect(group).toHaveAttribute('aria-expanded', 'true');
+  await group.press('Enter');
   await expect(group).toHaveAttribute('aria-expanded', 'false');
   await group.focus();
   await page.keyboard.press('Enter');

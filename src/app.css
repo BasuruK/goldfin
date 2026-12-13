@@ -442,6 +442,9 @@
   min-inline-size: 0;
 }
 .profile-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font: 600 13px var(--font-ui);
   color: var(--ufg);
 }

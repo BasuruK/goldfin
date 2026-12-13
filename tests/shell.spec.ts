@@ -112,8 +112,7 @@ test('Settings carries no theme control', async ({ page }) => {
   await expect(page.getByRole('radio', { name: 'Dark' })).toHaveCount(0);
   await expect(page.getByRole('radio', { name: 'Light' })).toHaveCount(0);
   await expect(page.getByText('Theme', { exact: true })).toHaveCount(0);
-  // The sidebar setting is untouched.
-  await expect(page.getByRole('radio', { name: 'Expanded' })).toHaveCount(1);
+  await expect(page.getByLabel('Display name')).toBeVisible();
 });
 
 test('the collapsed rail centres every icon on the rail', async ({ page }) => {
@@ -265,11 +264,28 @@ test('the collapse toggle straddles the edge in the collapsed rail too', async (
   expect(box.x + box.width - (nav.x + nav.width)).toBeGreaterThan(box.width / 2 - 2);
 });
 
-test('Integrations disclosure opens on Playground', async ({ page }) => {
+test('work links follow Home and are available while Integrations is closed', async ({ page }) => {
   await page.goto('/playground/');
-  const group = page.getByRole('button', { name: 'Integrations', exact: true });
-  await expect(group).toHaveAttribute('aria-expanded', 'true');
-  await expect(page.getByRole('link', { name: 'Playground', exact: true })).toBeVisible();
+  const nav = page.getByRole('navigation', { name: 'Primary' });
+  const group = nav.getByRole('button', { name: 'Integrations', exact: true });
+  for (const label of ['Build', 'Context', 'Evaluations', 'Integrations']) {
+    await expect(nav.getByRole('button', { name: label })).toHaveAttribute('aria-expanded', 'true');
+  }
+  await group.click();
+  await expect(nav.getByRole('link')).toHaveText(['Home', 'Workflows', 'Node Graphs', 'Prompts', 'Playground', 'Test Data', 'Tests & Evals']);
+  await expect(nav.locator('#context-links').getByRole('link')).toHaveText(['Prompts', 'Playground']);
+  await expect(nav.getByRole('link', { name: 'Playground', exact: true })).toHaveAttribute('aria-current', 'page');
+});
+
+test('Evaluations links open their own pages and mark the current link', async ({ page }) => {
+  await page.goto('/');
+  const links = page.locator('#evaluations-links');
+  for (const name of ['Test Data', 'Tests & Evals']) {
+    const link = links.getByRole('link', { name, exact: true });
+    await link.click();
+    await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
+    await expect(link).toHaveAttribute('aria-current', 'page');
+  }
 });
 
 test('Connectors is grouped under the Integrations disclosure', async ({ page }) => {
@@ -277,8 +293,7 @@ test('Connectors is grouped under the Integrations disclosure', async ({ page })
 
   const group = page.getByRole('button', { name: 'Integrations', exact: true });
   await expect(group).toBeVisible();
-  await group.click();
-  await expect(page.locator('#integrations-links').getByRole('link', { name: 'Connectors' })).toBeVisible();
+  await expect(page.locator('#integrations-links').getByRole('link')).toHaveText(['Connectors']);
 });
 
 test('a collapsed rail keeps the Integrations control without showing child links', async ({ page }) => {
@@ -328,3 +343,24 @@ async function hitArea(locator: Locator): Promise<{ width: number; height: numbe
     };
   });
 }
+
+test('profile persists a long name and a picture and supports removal', async ({ page }) => {
+  await page.goto('/settings/');
+  const name = 'Aleksandra Wiśniewska-Kowalczyk de la Cruz';
+  await page.getByLabel('Display name').fill(name);
+  const file = page.locator('input[type=file]');
+  await file.setInputFiles({ name: 'broken.png', mimeType: 'image/png', buffer: Buffer.from('broken') });
+  await expect(page.getByRole('alert')).toContainText('Could not read');
+  await file.setInputFiles({ name: 'avatar.png', mimeType: 'image/png', buffer: await page.locator('.avatar').screenshot() });
+  await page.getByRole('button', { name: 'Save profile' }).click();
+  await page.reload();
+  await expect(page.locator('.profile-name')).toHaveText(name);
+  await expect(page.locator('.profile img')).toBeVisible();
+  await page.getByRole('button', { name: 'Remove' }).click();
+  await page.getByLabel('Display name').fill('李');
+  await page.getByRole('button', { name: 'Save profile' }).click();
+  await expect(page.locator('.profile-avatar')).toHaveText('李');
+  await page.setViewportSize({ width: 320, height: 700 });
+  await expect(page.getByRole('button', { name: 'Save profile' })).toBeInViewport();
+  expect(await page.locator('main').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+});
