@@ -29,16 +29,24 @@ function promptVersion(version: number, content: string): PromptVersion {
 }
 
 /** Serves list, create, edit and delete from in-memory Prompts; returns every write it received. */
-async function mockPromptApi(page: Page, saved: Prompt[] = [], options: { failFirstCreate?: boolean } = {}) {
+async function mockPromptApi(
+  page: Page,
+  saved: Prompt[] = [],
+  options: { failFirstCreate?: boolean } = {}
+) {
   const prompts = structuredClone(saved);
   let failCreate = options.failFirstCreate === true;
   const writes: { method: string; path: string; body: unknown }[] = [];
   const record = (request: Request) => {
-    const body = JSON.parse(request.postData() ?? 'null') as { name?: string; color?: string; content: string };
+    const body = JSON.parse(request.postData() ?? 'null') as {
+      name?: string;
+      color?: string;
+      content: string;
+    };
     writes.push({ method: request.method(), path: new URL(request.url()).pathname, body });
     return body;
   };
-  await page.route('**/api/v1/prompts', async route => {
+  await page.route('**/api/v1/prompts', async (route) => {
     if (route.request().method() === 'GET') return route.fulfill({ json: { prompts } });
     const body = record(route.request());
     if (failCreate) {
@@ -54,9 +62,9 @@ async function mockPromptApi(page: Page, saved: Prompt[] = [], options: { failFi
     prompts.push(prompt);
     return route.fulfill({ status: 201, json: prompt });
   });
-  await page.route('**/api/v1/prompts/*', async route => {
+  await page.route('**/api/v1/prompts/*', async (route) => {
     const body = record(route.request());
-    const target = prompts.find(p => route.request().url().endsWith(`/${p.id}`));
+    const target = prompts.find((p) => route.request().url().endsWith(`/${p.id}`));
     if (!target) return route.fulfill({ status: 404, json: { message: 'Prompt not found.' } });
     if (route.request().method() === 'DELETE') {
       prompts.splice(prompts.indexOf(target), 1);
@@ -85,7 +93,11 @@ test('a new Prompt asks for a name and opens the saved entry', async ({ page }) 
   await page.reload();
   await expect(page.getByLabel('System instructions')).toHaveValue('Extract the total.');
   expect(writes).toEqual([
-    { method: 'POST', path: '/api/v1/prompts', body: { name: 'Invoices', content: 'Extract the total.' } }
+    {
+      method: 'POST',
+      path: '/api/v1/prompts',
+      body: { name: 'Invoices', content: 'Extract the total.' }
+    }
   ]);
 });
 
@@ -102,7 +114,9 @@ test('editing creates a separate Prompt and leaves the original untouched', asyn
   await page.getByRole('button', { name: 'Save as new prompt' }).click();
   await page.getByRole('button', { name: 'Create prompt' }).click();
   await expect(page).toHaveURL(/editor\/\?id=p2/);
-  expect(writes).toEqual([{ method: 'POST', path: '/api/v1/prompts', body: { name: 'Invoices_v2', content: 'Updated.' } }]);
+  expect(writes).toEqual([
+    { method: 'POST', path: '/api/v1/prompts', body: { name: 'Invoices_v2', content: 'Updated.' } }
+  ]);
   await page.getByRole('link', { name: /Prompt library/ }).click();
   await expect(page.getByRole('link', { name: 'Invoices_v2' })).toBeVisible();
   await selectSaved(page, 'Invoices');
@@ -120,12 +134,22 @@ test('a failed copy retains the custom name and draft for retry', async ({ page 
   await expect(page.getByLabel('Prompt name')).toHaveValue('Receipts');
   await page.getByRole('button', { name: 'Create prompt' }).click();
   await expect(page).toHaveURL(/editor\/\?id=p2/);
-  expect(writes).toEqual(Array(2).fill({ method: 'POST', path: '/api/v1/prompts', body: { name: 'Receipts', content: 'Updated.' } }));
+  expect(writes).toEqual(
+    Array(2).fill({
+      method: 'POST',
+      path: '/api/v1/prompts',
+      body: { name: 'Receipts', content: 'Updated.' }
+    })
+  );
 });
 
 test('library filters names and instructions and links to the latest version', async ({ page }) => {
-  await mockPromptApi(page, [invoices, { ...invoices, id: 'p2', name: 'Receipts', latestVersion: promptVersion(1, 'List tax codes.') },
-    { ...invoices, id: 'p3', name: 'Purchase orders' }, { ...invoices, id: 'p4', name: 'Delivery notes' }]);
+  await mockPromptApi(page, [
+    invoices,
+    { ...invoices, id: 'p2', name: 'Receipts', latestVersion: promptVersion(1, 'List tax codes.') },
+    { ...invoices, id: 'p3', name: 'Purchase orders' },
+    { ...invoices, id: 'p4', name: 'Delivery notes' }
+  ]);
   await page.goto('/prompts/');
   const cards = page.getByRole('list', { name: 'Prompt library' }).getByRole('link');
   await expect(cards).toHaveCount(4);
@@ -142,7 +166,7 @@ test('library filters names and instructions and links to the latest version', a
   await page.reload();
   await expect(page.getByLabel('System instructions')).toHaveValue('List tax codes.');
   await page.getByLabel('System instructions').fill('Unsaved draft');
-  page.once('dialog', dialog => dialog.dismiss());
+  page.once('dialog', (dialog) => dialog.dismiss());
   await page.getByRole('link', { name: /Prompt library/ }).click();
   await expect(page.getByLabel('System instructions')).toHaveValue('Unsaved draft');
 });
@@ -163,15 +187,25 @@ test('long names fit on mobile and a prompt without versions opens blank', async
   await expect(page.getByLabel('System instructions')).toHaveValue('Extract the total.');
   await page.getByRole('link', { name: /Prompt library/ }).click();
   await expect(page.getByRole('link', { name })).toBeVisible();
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(
+    true
+  );
   await selectSaved(page, name);
   await expect(page.getByRole('heading', { name })).toBeVisible();
   await expect(page.getByLabel('System instructions')).toHaveValue('');
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(
+    true
+  );
 });
 
-test('compact prompt cards preview, cancel and persist name and color without a version', async ({ page }) => {
-  const writes = await mockPromptApi(page, [invoices, { ...invoices, id: 'p2', name: 'Master' }, { ...invoices, id: 'p3', name: 'Supplier instructions' }]);
+test('compact prompt cards preview, cancel and persist name and color without a version', async ({
+  page
+}) => {
+  const writes = await mockPromptApi(page, [
+    invoices,
+    { ...invoices, id: 'p2', name: 'Master' },
+    { ...invoices, id: 'p3', name: 'Supplier instructions' }
+  ]);
   await page.goto('/prompts/');
   const link = page.getByRole('link', { name: 'Invoices', exact: true });
   const card = page.locator('.card').filter({ has: link });
@@ -183,7 +217,8 @@ test('compact prompt cards preview, cancel and persist name and color without a 
   const text = (await link.boundingBox())!;
   const art = (await card.locator('.art').boundingBox())!;
   const tile = (await card.boundingBox())!;
-  for (const item of [art, text]) expect(item.x + item.width / 2).toBeCloseTo(tile.x + tile.width / 2, 0);
+  for (const item of [art, text])
+    expect(item.x + item.width / 2).toBeCloseTo(tile.x + tile.width / 2, 0);
   const pencil = (await edit.boundingBox())!;
   const trash = (await page.getByRole('button', { name: 'Delete Invoices' }).boundingBox())!;
   expect(pencil.x - text.x - text.width).toBeCloseTo(2, 0);
@@ -206,7 +241,9 @@ test('compact prompt cards preview, cancel and persist name and color without a 
   expect(bounds.y + bounds.height).toBeLessThan((await card.boundingBox())!.y);
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByRole('link', { name: 'Receipts' })).toBeVisible();
-  expect(writes).toEqual([{ method: 'PATCH', path: '/api/v1/prompts/p1', body: { name: 'Receipts', color: '#008855' } }]);
+  expect(writes).toEqual([
+    { method: 'PATCH', path: '/api/v1/prompts/p1', body: { name: 'Receipts', color: '#008855' } }
+  ]);
   await page.reload();
   await expect(page.getByRole('link', { name: 'Receipts' })).toHaveCSS('--ink', '#008855');
   await page.setViewportSize({ width: 375, height: 800 });
@@ -222,7 +259,6 @@ test('compact prompt cards preview, cancel and persist name and color without a 
   await selectSaved(page, 'Receipts');
   await expect(page.getByLabel('System instructions')).toHaveValue('Extract the total.');
 });
-
 
 test('deletion requires confirmation and removes only the selected prompt', async ({ page }) => {
   const writes = await mockPromptApi(page, [invoices, { ...invoices, id: 'p2', name: 'Receipts' }]);
@@ -243,11 +279,16 @@ test('deletion requires confirmation and removes only the selected prompt', asyn
   await expect(remove).toHaveCount(0);
 });
 
-test('an in-use prompt stays in the library and the dialog names the Workflow', async ({ page }) => {
+test('an in-use prompt stays in the library and the dialog names the Workflow', async ({
+  page
+}) => {
   await mockPromptApi(page, [invoices]);
-  await page.route('**/api/v1/prompts/p1', route => route.fulfill({
-    status: 409, json: { message: 'Remove this Prompt from these Workflows before deleting it: Master1' }
-  }));
+  await page.route('**/api/v1/prompts/p1', (route) =>
+    route.fulfill({
+      status: 409,
+      json: { message: 'Remove this Prompt from these Workflows before deleting it: Master1' }
+    })
+  );
   await page.goto('/prompts/');
   await page.getByRole('button', { name: 'Delete Invoices' }).click();
   const dialog = page.getByRole('alertdialog');

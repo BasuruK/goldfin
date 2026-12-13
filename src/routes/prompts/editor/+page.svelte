@@ -21,22 +21,27 @@
     await loadPromptList();
     if (disposed || promptStore.listState === 'failed') return;
     if (id !== null) {
-      missing = !promptStore.prompts.some(prompt => prompt.id === id);
+      missing = !promptStore.prompts.some((prompt) => prompt.id === id);
       if (missing) return;
     }
     selectPrompt(id);
     ready = true;
   }
 
-  onMount(() => { void openEditor(); });
+  onMount(() => {
+    void openEditor();
+  });
   onDestroy(() => {
     disposed = true;
   });
 
-  beforeNavigate(navigation => {
+  beforeNavigate((navigation) => {
     if (!ready) return;
     const dirty = promptStore.content !== promptStore.loadedContent;
-    if (promptStore.saving || (dirty && (navigation.willUnload || !window.confirm('Discard unsaved Prompt changes?')))) {
+    if (
+      promptStore.saving ||
+      (dirty && (navigation.willUnload || !window.confirm('Discard unsaved Prompt changes?')))
+    ) {
       navigation.cancel();
     }
   });
@@ -78,8 +83,15 @@
       <div class="prompt-toolbar">
         <label class="label" for="prompt-content-field">System instructions</label>
         {#if promptStore.statusMessage}<span role="status">{promptStore.statusMessage}</span>{/if}
-        <Button type="button" class="primary" disabled={promptStore.saving}
-          onclick={() => { name = promptStore.loadedName; naming = true; }}>
+        <Button
+          type="button"
+          class="primary"
+          disabled={promptStore.saving}
+          onclick={() => {
+            name = promptStore.loadedName;
+            naming = true;
+          }}
+        >
           {promptStore.selection ? 'Save as new prompt' : 'Save prompt'}
         </Button>
       </div>
@@ -92,16 +104,25 @@
         placeholder="Write system instructions in Markdown…"
         bind:value={promptStore.content}
         disabled={promptStore.saving}
-        oninput={() => { promptStore.statusMessage = ''; }}
+        oninput={() => {
+          promptStore.statusMessage = '';
+        }}
       />
     </Section>
-    <ConfirmDialog bind:open={naming} title="Save a new Prompt" action="Create prompt" icon="file"
+    <ConfirmDialog
+      bind:open={naming}
+      title="Save a new Prompt"
+      action="Create prompt"
+      icon="file"
       description={promptStore.selection
         ? 'This creates a separate Prompt in your library. The original and its Workflows stay unchanged.'
         : 'Choose a name for this Prompt in your library.'}
-      onConfirm={submit}>
+      onConfirm={submit}
+    >
       <Input label="Prompt name" required bind:value={name} disabled={promptStore.saving} />
-      {#if suggested !== name.trim()}<p role="status">This name is taken. Saving as <strong>{suggested}</strong>.</p>{/if}
+      {#if suggested !== name.trim()}<p role="status">
+          This name is taken. Saving as <strong>{suggested}</strong>.
+        </p>{/if}
     </ConfirmDialog>
   {/if}
 </div>
@@ -112,9 +133,18 @@
     gap: 24px;
   }
 
-  .prompts-main-head { overflow-wrap: anywhere; }
-  a { color: var(--ufg2); text-decoration: none; justify-self: start; }
-  a:hover { color: var(--ufg); text-decoration: underline; }
+  .prompts-main-head {
+    overflow-wrap: anywhere;
+  }
+  a {
+    color: var(--ufg2);
+    text-decoration: none;
+    justify-self: start;
+  }
+  a:hover {
+    color: var(--ufg);
+    text-decoration: underline;
+  }
 
   .prompt-toolbar {
     display: flex;
@@ -123,10 +153,20 @@
     gap: 12px;
     margin-block-end: 8px;
   }
-  .prompt-toolbar label { margin-inline-end: auto; }
-  .prompts-page, .prompts-page :global(#prompt-content) { min-inline-size: 0; grid-template-columns: minmax(0, 1fr); }
-  strong { overflow-wrap: anywhere; }
-  :global(.prompt-editor-field textarea) { min-block-size: max(320px, 100dvh - 310px); }
+  .prompt-toolbar label {
+    margin-inline-end: auto;
+  }
+  .prompts-page,
+  .prompts-page :global(#prompt-content) {
+    min-inline-size: 0;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  strong {
+    overflow-wrap: anywhere;
+  }
+  :global(.prompt-editor-field textarea) {
+    min-block-size: max(320px, 100dvh - 310px);
+  }
   :global(.prompt-editor-field .markdown-field-body) {
     font: 12px/1.7 var(--font-mono);
   }

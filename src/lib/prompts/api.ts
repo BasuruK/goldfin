@@ -28,7 +28,12 @@ type SavedPromptWithVersion = SavedPrompt & { latestVersion: PromptVersion };
 function parseVersion(value: unknown): PromptVersion {
   if (!isJsonRecord(value)) throw malformed();
   const { id, version, content, createdAt } = value;
-  if (typeof id !== 'string' || typeof version !== 'number' || typeof content !== 'string' || typeof createdAt !== 'string') {
+  if (
+    typeof id !== 'string' ||
+    typeof version !== 'number' ||
+    typeof content !== 'string' ||
+    typeof createdAt !== 'string'
+  ) {
     throw malformed();
   }
   return { id, version, content, createdAt };
@@ -41,7 +46,8 @@ function parsePrompt(value: unknown): SavedPrompt {
   if (typeof id !== 'string' || typeof name !== 'string' || typeof createdAt !== 'string') {
     throw malformed();
   }
-  if (color !== undefined && (typeof color !== 'string' || !/^#[0-9a-f]{6}$/.test(color))) throw malformed();
+  if (color !== undefined && (typeof color !== 'string' || !/^#[0-9a-f]{6}$/.test(color)))
+    throw malformed();
   const prompt: SavedPrompt = { id, name, createdAt };
   if (color !== undefined) prompt.color = color;
   if (latestVersion !== undefined) prompt.latestVersion = parseVersion(latestVersion);
@@ -66,7 +72,7 @@ export function validatePromptDraft(name: string, content: string): string | nul
 /** A copy continues the visible name sequence even when its source is itself a copy. */
 export function copyName(input: string, prompts: SavedPrompt[]): string {
   const name = input.trim();
-  const names = new Set(prompts.map(prompt => prompt.name.toLowerCase()));
+  const names = new Set(prompts.map((prompt) => prompt.name.toLowerCase()));
   if (!names.has(name.toLowerCase())) return name;
   const match = /^(.+)_v([0-9]{1,12})$/i.exec(name);
   const base = match?.[1] ?? name;
@@ -94,7 +100,10 @@ export async function createPrompt(name: string, content: string): Promise<Saved
   return parsePromptWithVersion(record);
 }
 
-export async function patchPrompt(promptId: string, patch: { name?: string; color?: string }): Promise<SavedPrompt> {
+export async function patchPrompt(
+  promptId: string,
+  patch: { name?: string; color?: string }
+): Promise<SavedPrompt> {
   const record = await requestJson(`${PROMPTS_PATH}/${encodeURIComponent(promptId)}`, REJECTED, {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json; charset=utf-8' },
@@ -104,5 +113,7 @@ export async function patchPrompt(promptId: string, patch: { name?: string; colo
 }
 
 export async function deletePrompt(promptId: string): Promise<void> {
-  await requestNoContent(`${PROMPTS_PATH}/${encodeURIComponent(promptId)}`, REJECTED, { method: 'DELETE' });
+  await requestNoContent(`${PROMPTS_PATH}/${encodeURIComponent(promptId)}`, REJECTED, {
+    method: 'DELETE'
+  });
 }

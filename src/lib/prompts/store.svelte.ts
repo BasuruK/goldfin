@@ -48,13 +48,13 @@ export async function loadPromptList(): Promise<void> {
 
 export async function removePrompt(id: string): Promise<void> {
   await deletePrompt(id);
-  promptStore.prompts = promptStore.prompts.filter(prompt => prompt.id !== id);
+  promptStore.prompts = promptStore.prompts.filter((prompt) => prompt.id !== id);
   if (promptStore.selection === id) selectPrompt(null);
 }
 
 export function selectPrompt(selection: string | null): void {
   promptStore.selection = selection;
-  const item = promptStore.prompts.find(p => p.id === selection);
+  const item = promptStore.prompts.find((p) => p.id === selection);
   promptStore.content = item?.latestVersion?.content ?? '';
   promptStore.loadedName = item?.name ?? '';
   promptStore.loadedContent = promptStore.content;
@@ -73,7 +73,9 @@ export async function savePrompt(input: string): Promise<string> {
     promptStore.statusMessage = 'Prompt saved.';
     return saved.id;
   } catch (error) {
-    throw new Error(error instanceof ApiError ? error.message : 'Could not save the Prompt. Try again.');
+    throw new Error(
+      error instanceof ApiError ? error.message : 'Could not save the Prompt. Try again.'
+    );
   } finally {
     promptStore.saving = false;
   }
@@ -81,5 +83,7 @@ export async function savePrompt(input: string): Promise<string> {
 
 /** A rename reply may omit latestVersion; merging keeps the version already listed. */
 export function mergePrompt(saved: SavedPrompt): void {
-  promptStore.prompts = promptStore.prompts.map(p => (p.id === saved.id ? { ...p, ...saved } : p));
+  promptStore.prompts = promptStore.prompts.map((p) =>
+    p.id === saved.id ? { ...p, ...saved } : p
+  );
 }

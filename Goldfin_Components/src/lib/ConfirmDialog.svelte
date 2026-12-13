@@ -11,7 +11,7 @@
 
   type Props = Omit<AlertDialogRootProps, 'open' | 'onOpenChange'> & {
     open?: boolean;
-    trigger: string;
+    trigger?: string;
     iconTrigger?: boolean;
     title: string;
     description: string;
@@ -46,7 +46,7 @@
   );
   let busy = $state(false);
   let error = $state('');
-  const result = createConfirmation(value => onResult?.(value));
+  const result = createConfirmation((value) => onResult?.(value));
   function changed(next: boolean) {
     if (next) {
       result.begin();
@@ -69,24 +69,33 @@
         caught instanceof Error && caught.message.trim() !== ''
           ? caught.message
           : 'The action failed. Try again or cancel.';
-    } finally { busy = false; }
+    } finally {
+      busy = false;
+    }
   }
   function holdWhileBusy(event: Event) {
     if (busy) event.preventDefault();
   }
 </script>
 <Primitive.Root {...rest} bind:open onOpenChange={changed}>
-  <Primitive.Trigger class={triggerClass} aria-label={iconTrigger ? trigger : undefined}>
-    {#if iconTrigger}
-      <Icon name={icon} size={16} />
-    {:else}
-      {trigger}
-    {/if}
-  </Primitive.Trigger>
+  {#if trigger}
+    <Primitive.Trigger class={triggerClass} aria-label={iconTrigger ? trigger : undefined}>
+      {#if iconTrigger}
+        <Icon name={icon} size={16} />
+      {:else}
+        {trigger}
+      {/if}
+    </Primitive.Trigger>
+  {/if}
   <Primitive.Portal>
     <Primitive.Overlay class="gf-overlay" />
-    <Primitive.Content class="modal modal-confirm gf-modal" data-tone={tone}
-      interactOutsideBehavior="close" onInteractOutside={holdWhileBusy} onEscapeKeydown={holdWhileBusy}>
+    <Primitive.Content
+      class="modal modal-confirm gf-modal"
+      data-tone={tone}
+      interactOutsideBehavior="close"
+      onInteractOutside={holdWhileBusy}
+      onEscapeKeydown={holdWhileBusy}
+    >
       <DialogHeader parts={Primitive} {title} {description} {icon} />
       {#if children}
         <DialogBody>
@@ -97,7 +106,9 @@
         <p class="field-msg error gf-dialog-error" role="alert">{error}</p>
       {/if}
       <DialogFooter>
-        {#snippet cancel()}<Primitive.Cancel class="btn" disabled={busy}>Cancel</Primitive.Cancel>{/snippet}
+        {#snippet cancel()}<Primitive.Cancel class="btn" disabled={busy}>
+            Cancel
+          </Primitive.Cancel>{/snippet}
         <Primitive.Action
           class={tone === 'bad' ? 'btn danger' : 'btn primary'}
           onclick={confirm}
