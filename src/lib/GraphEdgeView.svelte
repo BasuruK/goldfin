@@ -99,8 +99,14 @@
     background: var(--uhead);
     cursor: pointer;
   }
-  button:is(:hover, :focus-visible) {
+  button:focus-visible {
     color: var(--bad);
     border-color: currentColor;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    button:hover {
+      color: var(--bad);
+      border-color: currentColor;
+    }
   }
 </style>
