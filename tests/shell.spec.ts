@@ -327,7 +327,12 @@ test('Connectors is grouped under the Integrations disclosure', async ({ page })
 
   const group = page.getByRole('button', { name: 'Integrations', exact: true });
   await expect(group).toBeVisible();
-  await expect(page.locator('#integrations-links').getByRole('link')).toHaveText(['Connectors']);
+  const links = page.locator('#integrations-links');
+  await expect(links.getByRole('link')).toHaveText(['Connectors']);
+  await group.click();
+  await expect(links).toBeHidden();
+  await group.click();
+  await expect(links.getByRole('link', { name: 'Connectors', exact: true })).toBeVisible();
 });
 
 test('a collapsed rail keeps the Integrations control without showing child links', async ({
