@@ -92,8 +92,14 @@
     inset-inline: auto var(--panel-size);
     translate: 50% 0;
   }
-  .panel-resize:is(:hover, :focus-visible, :active) {
+  .panel-resize:is(:focus-visible, :active) {
     border-inline: 4px solid transparent;
     background: var(--key) padding-box;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .panel-resize:hover {
+      border-inline: 4px solid transparent;
+      background: var(--key) padding-box;
+    }
   }
 </style>
