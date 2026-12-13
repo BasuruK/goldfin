@@ -80,6 +80,8 @@ describe('Workflow validation messages', () => {
         return { providerType: 'web_request' };
       case 'c-unsupported':
         return { providerType: 'unsupported' };
+      default:
+        return undefined;
     }
   };
   const convert: WorkflowNodeDraft = {

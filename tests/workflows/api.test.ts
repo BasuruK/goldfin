@@ -281,7 +281,8 @@ describe('Workflow operation payloads', () => {
         new Headers(init.headers).get('content-type'),
         'application/json; charset=utf-8'
       );
-      assert.deepEqual(JSON.parse(String(init.body)), { name: 'Invoices', nodes: saved.nodes });
+      assert.equal(typeof init.body, 'string');
+      assert.deepEqual(JSON.parse(init.body), { name: 'Invoices', nodes: saved.nodes });
       return jsonResponse(201, saved);
     });
     const nodes = await createWorkflow(' Invoices ', [
