@@ -53,13 +53,13 @@ async function fulfillItemRoute(
   const method = route.request().method();
   if (method === 'DELETE') {
     deletes.push(id);
-    const index = graphs.findIndex(item => item.id === id);
+    const index = graphs.findIndex((item) => item.id === id);
     if (index >= 0) graphs.splice(index, 1);
     await route.fulfill({ status: 204, body: '' });
     return;
   }
   if (method === 'PUT' || method === 'PATCH') {
-    const graph = graphs.find(item => item.id === id);
+    const graph = graphs.find((item) => item.id === id);
     const body = route.request().postDataJSON() as Record<string, unknown>;
     if (!graph) {
       await route.fulfill({ status: 404, json: { message: 'Workflow not found.' } });
@@ -74,8 +74,10 @@ async function fulfillItemRoute(
     await route.fulfill({ json: graph });
     return;
   }
-  const graph = graphs.find(item => item.id === id);
-  await route.fulfill(graph ? { json: graph } : { status: 404, json: { message: 'Workflow not found.' } });
+  const graph = graphs.find((item) => item.id === id);
+  await route.fulfill(
+    graph ? { json: graph } : { status: 404, json: { message: 'Workflow not found.' } }
+  );
 }
 
 async function fulfillCollectionRoute(
@@ -132,7 +134,10 @@ const prompts = [
   }
 ];
 
-async function mockGraphApi(page: Page, graphs: Graph[]): Promise<{
+async function mockGraphApi(
+  page: Page,
+  graphs: Graph[]
+): Promise<{
   posts: Record<string, unknown>[];
   deletes: string[];
   puts: { id: string; body: Record<string, unknown> }[];
@@ -140,11 +145,11 @@ async function mockGraphApi(page: Page, graphs: Graph[]): Promise<{
   const posts: Record<string, unknown>[] = [];
   const deletes: string[] = [];
   const puts: { id: string; body: Record<string, unknown> }[] = [];
-  await page.route('**/api/v1/connectors', async route => {
+  await page.route('**/api/v1/connectors', async (route) => {
     if (route.request().method() === 'GET') return route.fulfill({ json: { connectors } });
     return route.fulfill({ status: 405, json: { message: 'Method not allowed.' } });
   });
-  await page.route('**/api/v1/prompts', async route => {
+  await page.route('**/api/v1/prompts', async (route) => {
     if (route.request().method() === 'GET') return route.fulfill({ json: { prompts } });
     return route.fulfill({ status: 405, json: { message: 'Method not allowed.' } });
   });
@@ -165,12 +170,16 @@ test('shows saved Node Graphs with their node names, connections, and count', as
   const preview = page.getByRole('list', { name: 'Node preview' });
   await expect(preview.getByText('OCR', { exact: true })).toBeVisible();
   await expect(preview.getByText('Extract', { exact: true })).toBeVisible();
-  await expect(page.getByRole('img', { name: 'OCR connects to Extract', exact: true })).toBeVisible();
+  await expect(
+    page.getByRole('img', { name: 'OCR connects to Extract', exact: true })
+  ).toBeVisible();
   await expect(page.getByText('2 nodes')).toBeVisible();
   await expect(page.getByText(/2026/)).toBeVisible();
 });
 
-test('folds the nodes past the third into a stack on a folder with more than three', async ({ page }) => {
+test('folds the nodes past the third into a stack on a folder with more than three', async ({
+  page
+}) => {
   const graphs = seedGraphs();
   graphs[0]?.nodes.push(
     { id: 'n3', name: 'Review', connectorId: 'llm', inputNodeIds: [] },
@@ -190,7 +199,9 @@ test('folds the nodes past the third into a stack on a folder with more than thr
   await expect(page.getByText('4 nodes')).toBeVisible();
 });
 
-test('wires the stack from the shown node that really connects to a folded one', async ({ page }) => {
+test('wires the stack from the shown node that really connects to a folded one', async ({
+  page
+}) => {
   const graphs = seedGraphs();
   graphs[0]?.nodes.push(
     { id: 'n3', name: 'Review', connectorId: 'llm', inputNodeIds: [] },
@@ -199,7 +210,9 @@ test('wires the stack from the shown node that really connects to a folded one',
   await mockGraphApi(page, graphs);
   await page.goto('/graphs/');
   await expect(page.getByRole('img', { name: /OCR connects to the 1 more/ })).toBeVisible();
-  await expect(page.getByRole('img', { name: /(Extract|Review) connects to the 1 more/ })).toHaveCount(0);
+  await expect(
+    page.getByRole('img', { name: /(Extract|Review) connects to the 1 more/ })
+  ).toHaveCount(0);
 });
 
 test('the edit form saves a picked folder color and keeps it after a reload', async ({ page }) => {
@@ -209,8 +222,9 @@ test('the edit form saves a picked folder color and keeps it after a reload', as
   await page.getByLabel('Folder color').fill('#ff8800');
   // The folder previews the colour before it is saved.
   await expect(page.locator('.graph-folder')).toHaveCSS('--folder-color', '#ff8800');
-  const patch = page.waitForRequest(request =>
-    request.method() === 'PATCH' && new URL(request.url()).pathname === '/api/v1/workflows/g1'
+  const patch = page.waitForRequest(
+    (request) =>
+      request.method() === 'PATCH' && new URL(request.url()).pathname === '/api/v1/workflows/g1'
   );
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   assert.deepEqual((await patch).postDataJSON(), { color: '#ff8800' });
@@ -218,7 +232,9 @@ test('the edit form saves a picked folder color and keeps it after a reload', as
   await expect(page.locator('.graph-folder')).toHaveCSS('--folder-color', '#ff8800');
 });
 
-test('the edit badge renames a folder in place and Escape cancels an unsaved name', async ({ page }) => {
+test('the edit badge renames a folder in place and Escape cancels an unsaved name', async ({
+  page
+}) => {
   await mockGraphApi(page, seedGraphs());
   await page.goto('/graphs/');
   await page.getByRole('button', { name: 'Edit Invoices', exact: true }).click();
@@ -232,13 +248,16 @@ test('the edit badge renames a folder in place and Escape cancels an unsaved nam
 
   await page.getByRole('button', { name: 'Edit Invoices', exact: true }).click();
   await input.fill('Paid invoices');
-  const patch = page.waitForRequest(request =>
-    request.method() === 'PATCH' && new URL(request.url()).pathname === '/api/v1/workflows/g1'
+  const patch = page.waitForRequest(
+    (request) =>
+      request.method() === 'PATCH' && new URL(request.url()).pathname === '/api/v1/workflows/g1'
   );
   await input.press('Enter');
   assert.deepEqual((await patch).postDataJSON(), { name: 'Paid invoices' });
   await expect(page.getByRole('link', { name: 'Paid invoices', exact: true })).toBeVisible();
-  await expect(page.getByRole('list', { name: 'Node preview' }).getByText('Extract', { exact: true })).toBeVisible();
+  await expect(
+    page.getByRole('list', { name: 'Node preview' }).getByText('Extract', { exact: true })
+  ).toBeVisible();
   await expect(page).toHaveURL(/\/graphs\/$/);
   await page.reload();
   await page.getByRole('link', { name: 'Paid invoices', exact: true }).click();
@@ -264,7 +283,9 @@ test('creates a Node Graph and opens its editor route', async ({ page }) => {
 });
 
 test('editor autosaves after a valid rename', async ({ page }) => {
-  const graphs: Graph[] = [{ id: 'g1', name: 'Invoices', nodes: [], createdAt: CREATED, updatedAt: CREATED }];
+  const graphs: Graph[] = [
+    { id: 'g1', name: 'Invoices', nodes: [], createdAt: CREATED, updatedAt: CREATED }
+  ];
   const { puts } = await mockGraphApi(page, graphs);
   await page.goto('/graphs/editor/?id=g1');
   await graphNameInput(page).fill('Invoices revised');
@@ -299,15 +320,22 @@ test('editor draws edges between wired nodes', async ({ page }) => {
   await expect.poll(() => page.locator('.svelte-flow__edge-path').count()).toBe(1);
   // Regression guard: global `svg { max-width: 100% }` must not collapse edge SVGs to width 0.
   const box = await page.locator('svg.svelte-flow__edge-wrapper').first().boundingBox();
-  assert.ok(box && box.width > 0 && box.height > 0, `expected non-zero edge SVG box, got ${JSON.stringify(box)}`);
+  assert.ok(
+    box && box.width > 0 && box.height > 0,
+    `expected non-zero edge SVG box, got ${JSON.stringify(box)}`
+  );
 });
 
 test('editor refuses wiring into an OCR node and says why', async ({ page }) => {
   const { puts } = await mockGraphApi(page, seedGraphs());
   await page.goto('/graphs/editor/?id=g1');
   await expect.poll(() => page.locator('.svelte-flow__edge-path').count()).toBe(1);
-  const from = await page.locator('.svelte-flow__handle.source[data-nodeid="n2"]').boundingBox();
-  const to = await page.locator('.svelte-flow__handle.target[data-nodeid="n1"]').boundingBox();
+  const from = await page
+    .locator('.svelte-flow__handle.source[data-nodeid="n2"][data-handleid="bottom"]')
+    .boundingBox();
+  const to = await page
+    .locator('.svelte-flow__handle.target[data-nodeid="n1"][data-handleid="top"]')
+    .boundingBox();
   assert.ok(from && to, 'expected both handles to be measurable');
   await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
   await page.mouse.down();
