@@ -99,7 +99,7 @@ async function assertDesktopMasterDetailGeometry(page: Page) {
 }
 
 async function assertMobileMasterDetailDoesNotOverflow(page: Page) {
-  const layout = page.locator('.master-detail-layout, .prompts-page');
+  const layout = page.locator('.master-detail-layout');
   await expect(layout).toBeVisible();
   expect(await layout.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
 }
@@ -118,8 +118,22 @@ test.describe('master-detail column order', () => {
     await mockLlmApi(page);
     await mockOcrApi(page);
     await page.goto('/playground/');
-    await page.getByRole('button', { name: 'OCR', exact: true }).click();
     await assertDesktopMasterDetailGeometry(page);
+
+    const resize = page.getByRole('button', { name: 'Resize configuration panel' });
+    const sidebar = page.locator('.master-detail-sidebar');
+    await resize.press('End');
+    expect((await boxOf(sidebar)).width).toBeCloseTo(600);
+    await page.setViewportSize({ width: 900, height: 900 });
+    const clamped = (await boxOf(sidebar)).width;
+    expect(clamped).toBeLessThan(600);
+    await resize.press('ArrowLeft');
+    expect((await boxOf(sidebar)).width).toBeCloseTo(clamped - 16);
+    await resize.press('End');
+    expect((await boxOf(sidebar)).width).toBeCloseTo(clamped);
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await resize.press('End');
+    expect((await boxOf(sidebar)).width).toBeCloseTo(600);
   });
 
   test('workflows places Probe left of Result and nodes below', async ({ page }) => {
@@ -215,9 +229,13 @@ test.describe('master-detail mobile stack', () => {
         ).toBe(true);
         return;
       }
-      if (path === '/prompts/') await page.getByRole('link', { name: 'Invoices' }).click();
-      if (path === '/playground/')
-        await page.getByRole('button', { name: 'LLM', exact: true }).click();
+      if (path === '/prompts/') {
+        await page.getByRole('link', { name: 'Invoices' }).click();
+        const editor = page.locator('.prompts-page');
+        await expect(editor).toBeVisible();
+        expect(await editor.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+        return;
+      }
       await assertMobileMasterDetailDoesNotOverflow(page);
     });
   }

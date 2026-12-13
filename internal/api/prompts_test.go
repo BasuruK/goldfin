@@ -201,3 +201,26 @@ func TestDeletePromptProtectsWorkflowsAndDeletesAllVersions(t *testing.T) {
 		t.Fatalf("repeat delete: %d", res.Code)
 	}
 }
+
+func TestPromptDeleteRollsBackVersionsWhenPromptDeleteFails(t *testing.T) {
+	handler, pool, _ := newAPI(t)
+	res := request(t, handler, http.MethodPost, "/api/v1/prompts", `{"name":"Locked","content":"keep this version"}`)
+	var created prompt
+	if err := json.Unmarshal(res.Body.Bytes(), &created); err != nil || res.Code != http.StatusCreated {
+		t.Fatalf("create: %d %s", res.Code, res.Body)
+	}
+	if _, err := pool.Exec(t.Context(), "CREATE TABLE prompt_delete_guard (prompt_id text REFERENCES prompts(id))"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(t.Context(), "INSERT INTO prompt_delete_guard VALUES ($1)", created.ID); err != nil {
+		t.Fatal(err)
+	}
+	res = request(t, handler, http.MethodDelete, "/api/v1/prompts/"+created.ID, "")
+	if res.Code != http.StatusServiceUnavailable || !strings.Contains(res.Body.String(), "Could not delete the Prompt.") {
+		t.Fatalf("delete: %d %s", res.Code, res.Body)
+	}
+	var count int
+	if err := pool.QueryRow(t.Context(), "SELECT count(*) FROM prompt_versions WHERE prompt_id = $1", created.ID).Scan(&count); err != nil || count != 1 {
+		t.Fatalf("remaining versions: %d, error: %v", count, err)
+	}
+}
