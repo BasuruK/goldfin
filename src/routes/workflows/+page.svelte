@@ -35,7 +35,6 @@
   import { validateWorkflowGraph } from '#lib/workflows/graph.ts';
   import {
     disposeWorkflowsPage,
-    isPromptDirty,
     loadWorkflowPage,
     nodeLabel,
     probeStale,
@@ -338,9 +337,7 @@
   function llmRunsLabel(node: WorkflowNodeDraft): string {
     const prompt = workflowStore.prompts.find(p => p.id === node.promptId);
     const ver = prompt?.latestVersion?.version;
-    const dirty = isPromptDirty(node.promptId);
     if (ver === undefined) return '· no Prompt';
-    if (dirty) return `· Prompt v${ver + 1} (saves on run)`;
     return `· Prompt v${ver}`;
   }
 
