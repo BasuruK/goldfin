@@ -29,7 +29,9 @@ func validateNodeSettings(n Node, displays map[int]bool) error {
 	switch n.Operation {
 	case Display, Convert:
 	case "":
-		return validateFormat(n.Format)
+		if err := validateFormat(n.Format); err != nil {
+			return err
+		}
 	default:
 		return ErrInvalid
 	}
