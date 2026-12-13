@@ -227,38 +227,40 @@ test('the rail text exits on a transition rather than being removed from the DOM
   // Still the link's accessible name once collapsed, so it must stay in the DOM.
   await expect(page.getByRole('link', { name: 'Home', exact: true })).toBeVisible();
 
-  /* Sampled across frames instead of read once: the fade is over in about
-     150ms and sampling after the click lands before or after it, which is a
-     race either way. The proof that this is a fade rather than a snap is that
-     some frame in between is neither opaque nor gone. */
-  const trace = await page.evaluate(async () => {
-    const node = document.querySelector('.nav-label');
+  const trace = await label.evaluate(async (node) => {
     const toggle = document.querySelector(
       '#primary-nav .brand button[aria-controls="primary-nav"]'
     );
-    if (!node || !(toggle instanceof HTMLElement))
-      throw new Error('nav label or brand toggle is missing');
+    if (!(toggle instanceof HTMLElement)) throw new Error('brand toggle is missing');
+
+    const before = Number(getComputedStyle(node).opacity);
     toggle.click();
-    const seen: number[] = [];
-    for (let i = 0; i < 20; i++) {
-      await new Promise((r) => requestAnimationFrame(r));
-      seen.push(+getComputedStyle(node).opacity);
+    // Let Svelte apply the collapsed class, then sample the actual CSS transition.
+    await Promise.resolve();
+    const transition = node
+      .getAnimations()
+      .find(
+        (animation) =>
+          animation instanceof CSSTransition && animation.transitionProperty === 'opacity'
+      );
+    if (!transition?.effect) throw new Error('rail label did not start an opacity transition');
+    const { duration } = transition.effect.getComputedTiming();
+    if (typeof duration !== 'number' || duration <= 0) {
+      throw new Error('rail label opacity transition needs a positive duration');
     }
-    const collapsed = getComputedStyle(node);
-    return {
-      seen,
-      display: collapsed.display,
-      transition: collapsed.transitionProperty,
-      duration: collapsed.transitionDuration
-    };
+
+    // Seeking avoids relying on the CI runner scheduling a frame in this short fade.
+    transition.pause();
+    transition.currentTime = duration / 2;
+    const between = Number(getComputedStyle(node).opacity);
+    transition.finish();
+    return { before, between, display: getComputedStyle(node).display };
   });
 
   expect(trace.display).not.toBe('none');
-  // A transition, so a collapse reversed mid-slide retargets instead of
-  // restarting. A keyframe would report `animation`, not `transition`.
-  expect(trace.transition).toContain('opacity');
-  expect(parseFloat(trace.duration)).toBeGreaterThan(0);
-  expect(trace.seen.some((o) => o > 0.02 && o < 0.98)).toBe(true);
+  expect(trace.before).toBe(1);
+  expect(trace.between).toBeGreaterThan(0);
+  expect(trace.between).toBeLessThan(1);
 
   // And the collapsed rail keeps the name for assistive tech at zero width.
   await expect
