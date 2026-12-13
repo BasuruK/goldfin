@@ -183,11 +183,12 @@ test.describe('master-detail column order', () => {
     expect(resultBox.x).toBeLessThan(probeBox.x);
   });
 
-  test('prompts keeps library on the left and editor on the right', async ({ page }) => {
+  test('the Prompt editor uses the full workspace', async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await mockPromptListApi(page, [invoices]);
-    await page.goto('/prompts/');
-    await assertDesktopMasterDetailGeometry(page);
+    await page.goto('/prompts/editor/?id=p1');
+    await expect(page.getByRole('complementary')).toHaveCount(0);
+    await expect(page.getByLabel('System instructions')).toBeVisible();
   });
 });
 
@@ -226,6 +227,13 @@ test.describe('master-detail mobile stack', () => {
         expect(
           await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)
         ).toBe(true);
+        return;
+      }
+      if (path === '/prompts/') {
+        await page.getByRole('link', { name: 'Invoices' }).click();
+        const editor = page.locator('.prompts-page');
+        await expect(editor).toBeVisible();
+        expect(await editor.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
         return;
       }
       await assertMobileMasterDetailDoesNotOverflow(page);
