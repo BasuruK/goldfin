@@ -12,7 +12,7 @@
     onselect?: (id: string) => void;
   } = $props();
 
-  const byId = $derived(Object.fromEntries(probeNodes.map(n => [n.nodeId, n])));
+  const byId = $derived(Object.fromEntries(probeNodes.map((n) => [n.nodeId, n])));
 </script>
 
 <div class="wf-waterfall" role="group" aria-label="Probe timing by node">
