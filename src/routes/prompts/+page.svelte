@@ -384,8 +384,12 @@
     background: color-mix(in oklch, var(--usurf) 60%, transparent);
   }
   @media (hover: hover) and (pointer: fine) {
-    .card:not(:hover, :focus-within) :global(.prompt-edit[aria-expanded='false']) {
+    .card :global(.prompt-edit) {
       opacity: 0;
+    }
+    .card:hover :global(.prompt-edit),
+    .card:focus-within :global(.prompt-edit) {
+      opacity: 1;
     }
     .prompt-delete :global(.dialog-icon-trigger) {
       width: 24px;
@@ -464,7 +468,7 @@
     -webkit-box-orient: vertical;
     line-clamp: 2;
     -webkit-line-clamp: 2;
-    overflow: hidden;
+    overflow: clip;
   }
   .art {
     width: 60px;
