@@ -10,8 +10,22 @@ export interface GraphPosition {
   y: number;
 }
 
+export type PortSide = 'top' | 'right' | 'bottom' | 'left';
+export type Ports = { source: PortSide; target: PortSide };
+export interface NodeSettings {
+  operation?: 'toon-json' | 'display';
+  format?: 'text' | 'toon' | 'json';
+  displayId?: number;
+  inactive?: boolean;
+  ports?: Record<string, Ports>;
+}
+
+export function isSide(value: unknown): value is PortSide {
+  return value === 'left' || value === 'right' || value === 'top' || value === 'bottom';
+}
+
 /** One node of a Workflow graph as the client holds it. */
-export interface GraphNode {
+export interface GraphNode extends NodeSettings {
   id: string;
   name: string;
   connectorId: string;
@@ -31,6 +45,9 @@ export interface GraphNodeOutcome {
 
 /** What one node card on the canvas shows and does. */
 export type GraphNodeCardData = {
+  remove?: () => void;
+  onstatus?: (id: string) => void;
+  detail: string;
   nodeId: string;
   name: string;
   badge: string;
@@ -70,8 +87,8 @@ export interface GraphEdge {
 }
 
 /** Canvas box the layered layout assumes for a node. */
-export const GRAPH_NODE_WIDTH = 200;
-export const GRAPH_NODE_HEIGHT = 96;
+export const GRAPH_NODE_WIDTH = 164;
+export const GRAPH_NODE_HEIGHT = 76;
 
 const LAYER_GAP = 56;
 const NODE_GAP = 24;

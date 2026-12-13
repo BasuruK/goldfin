@@ -60,6 +60,9 @@ function validateSingleNode(
   if (!nodeName) return { kind: 'invalid', message: 'Every node needs a name.' };
   if (names[nodeName]) return { kind: 'invalid', message: 'Node names must be unique within a Workflow.' };
   names[nodeName] = true;
+  if (node.operation) {
+    return node.inputNodeIds.length === 1 ? null : { kind: 'invalid', message: nodeName + ' needs one input.' };
+  }
   if (!node.connectorId.trim()) return { kind: 'invalid', message: 'Every node needs a Connector.' };
   const connector = connectorById(node.connectorId);
   if (!connector) return { kind: 'invalid', message: 'Every node needs a saved Connector.' };
@@ -78,9 +81,16 @@ export function validateWorkflowGraph(
   if (nameError) return nameError;
   const nodeIds = Object.fromEntries(nodes.map(node => [node.id, true as const]));
   const names: Record<string, true> = {};
+  const byId = new Map(nodes.map(node => [node.id, node]));
   for (const node of nodes) {
     const nodeError = validateSingleNode(node, nodeIds, names, connectorById);
     if (nodeError) return nodeError;
+    if (node.operation === 'toon-json' && byId.get(node.inputNodeIds[0] ?? '')?.format !== 'toon') {
+      return { kind: 'invalid', message: node.name + ' requires TOON output.' };
+    }
+    if (node.inputNodeIds.some(id => byId.get(id)?.operation === 'display')) {
+      return { kind: 'invalid', message: 'Display has no output.' };
+    }
   }
   const cycle = detectCycle(nodes);
   if (cycle) return { kind: 'invalid', message: cycle };

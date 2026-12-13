@@ -2,7 +2,7 @@
  * Workflow API client (ADR 0014). Saves are synchronous; Probe runs may take minutes.
  */
 
-import type { GraphNode, GraphPosition } from '../graph-model.ts';
+import { isSide, type GraphNode, type GraphPosition, type NodeSettings, type Ports } from '../graph-model.ts';
 import { parseUsage, type LlmUsage } from '../llm/api.ts';
 import { ApiError, fetchApiRequest, isJsonRecord, malformed, requestJson, requestNoContent } from '../request-core.ts';
 
@@ -17,7 +17,7 @@ const PROBE_BASE_MS = 35_000;
 /** A node being edited: the shared graph node, so every surface agrees on its shape. */
 export type WorkflowNodeDraft = GraphNode;
 
-interface SavedWorkflowNode {
+interface SavedWorkflowNode extends NodeSettings {
   id: string;
   name: string;
   connectorId: string;
@@ -82,11 +82,46 @@ function parsePosition(value: unknown): GraphPosition | undefined {
   return { x, y };
 }
 
+function parsePorts(raw: unknown): Record<string, Ports> {
+  if (!isJsonRecord(raw)) throw malformed();
+  return Object.fromEntries(Object.entries(raw).map(([key, pair]) => {
+    if (!isJsonRecord(pair) || !isSide(pair.source) || !isSide(pair.target)) throw malformed();
+    return [key, { source: pair.source, target: pair.target }];
+  }));
+}
+
+function parseFormat(value: unknown) {
+  if (value !== 'toon' && value !== 'json' && value !== 'text') throw malformed();
+  return value;
+}
+
+function parseSettings(raw: Record<string, unknown>): NodeSettings {
+  const { operation, format, displayId, inactive, ports } = raw;
+  const settings: NodeSettings = {};
+  if (operation !== undefined) {
+    if (operation !== 'toon-json' && operation !== 'display') throw malformed();
+    settings.operation = operation;
+  }
+  if (format !== undefined) settings.format = parseFormat(format);
+  if (displayId !== undefined) settings.displayId = parseDisplayId(displayId);
+  if (inactive !== undefined) {
+    if (typeof inactive !== 'boolean') throw malformed();
+    settings.inactive = inactive;
+  }
+  if (ports !== undefined) settings.ports = parsePorts(ports);
+  return settings;
+}
+
+function parseDisplayId(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 1) throw malformed();
+  return value;
+}
+
 function parseNode(value: unknown): SavedWorkflowNode {
   if (!isJsonRecord(value)) throw malformed();
   const { id, name, connectorId, modelId, promptId, inputNodeIds, position } = value;
   if (typeof id !== 'string' || typeof name !== 'string' || typeof connectorId !== 'string') throw malformed();
-  const node: SavedWorkflowNode = { id, name, connectorId, inputNodeIds: parseInputIds(inputNodeIds) };
+  const node: SavedWorkflowNode = { ...parseSettings(value), id, name, connectorId, inputNodeIds: parseInputIds(inputNodeIds) };
   const model = optionalId(modelId);
   const prompt = optionalId(promptId);
   const placed = parsePosition(position);
@@ -155,6 +190,11 @@ function workflowBody(name: string, nodes: readonly WorkflowNodeDraft[]): string
   const payload = {
     name: name.trim(),
     nodes: nodes.map(node => ({
+      operation: node.operation,
+      format: node.format,
+      displayId: node.displayId,
+      inactive: node.inactive,
+      ports: node.ports,
       id: node.id,
       name: node.name.trim(),
       connectorId: node.connectorId,
@@ -174,7 +214,7 @@ function probeTimeoutMs(nodeCount: number): number {
 
 export function draftFromSaved(workflow: SavedWorkflow): WorkflowNodeDraft[] {
   return workflow.nodes.map(node => ({
-    id: node.id,
+    ...node,
     name: node.name,
     connectorId: node.connectorId,
     modelId: node.modelId ?? '',
