@@ -10,7 +10,12 @@ import {
 } from '../../src/lib/prompts/api.ts';
 
 const VERSION = { id: 'v1', version: 1, content: 'Extract.', createdAt: '2026-01-01T00:00:00Z' };
-const PROMPT = { id: 'p1', name: 'Invoices', createdAt: '2026-01-01T00:00:00Z', latestVersion: VERSION };
+const PROMPT = {
+  id: 'p1',
+  name: 'Invoices',
+  createdAt: '2026-01-01T00:00:00Z',
+  latestVersion: VERSION
+};
 
 function jsonResponse(status: number, body: unknown) {
   return {
@@ -62,12 +67,18 @@ describe('validatePromptDraft', () => {
 
   it('allows an 80-character name and rejects 81', () => {
     assert.equal(validatePromptDraft('a'.repeat(80), 'body'), null);
-    assert.equal(validatePromptDraft('a'.repeat(81), 'body'), 'Prompt name must be 80 characters or fewer.');
+    assert.equal(
+      validatePromptDraft('a'.repeat(81), 'body'),
+      'Prompt name must be 80 characters or fewer.'
+    );
   });
 
   it('allows 512 KiB of content and rejects one byte more', () => {
     assert.equal(validatePromptDraft('A', 'a'.repeat(512 * 1024)), null);
-    assert.equal(validatePromptDraft('A', 'a'.repeat(512 * 1024 + 1)), 'Prompt content is too large.');
+    assert.equal(
+      validatePromptDraft('A', 'a'.repeat(512 * 1024 + 1)),
+      'Prompt content is too large.'
+    );
   });
 
   it('counts content in UTF-8 bytes, as the API does', () => {
@@ -137,7 +148,11 @@ describe('patchPrompt', () => {
   it('patches the trimmed name at the encoded Prompt path', async () => {
     const request = replyWith(200, { ...PROMPT, name: 'New' });
     assert.equal((await patchPrompt('a/b', { name: ' New ' })).name, 'New');
-    assert.deepEqual(request(), { url: '/api/v1/prompts/a%2Fb', method: 'PATCH', body: { name: 'New' } });
+    assert.deepEqual(request(), {
+      url: '/api/v1/prompts/a%2Fb',
+      method: 'PATCH',
+      body: { name: 'New' }
+    });
   });
 
   it('rejects a reply that is not a Prompt', async () => {
@@ -201,7 +216,11 @@ describe('request failures', () => {
 
   it('maps a 5xx, a network failure and a timeout to distinct messages', async () => {
     replyWith(503, { message: 'pool exhausted' });
-    await assertApiError(listPrompts(), 'unavailable', 'Goldfin is unavailable right now. Try again.');
+    await assertApiError(
+      listPrompts(),
+      'unavailable',
+      'Goldfin is unavailable right now. Try again.'
+    );
     mock.restoreAll();
     failWith('TypeError');
     await assertApiError(
