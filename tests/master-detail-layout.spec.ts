@@ -77,12 +77,16 @@ async function assertDesktopMasterDetailGeometry(page: Page) {
   const collapsedMainBox = await boxOf(main);
   const expandBox = await boxOf(layout.getByRole('button', { name: 'Expand side panel' }));
   expect(railBox.width).toBeCloseTo(20);
-  expect(Math.abs(expandBox.y + expandBox.height / 2 - railBox.y - railBox.height / 2)).toBeLessThan(2);
+  expect(
+    Math.abs(expandBox.y + expandBox.height / 2 - railBox.y - railBox.height / 2)
+  ).toBeLessThan(2);
   expect(expandBox.x + expandBox.width / 2).toBeCloseTo(railBox.x + railBox.width / 2);
   expect(railBox.height).toBeCloseTo(sidebarBox.height);
   expect(expandBox.x).toBeGreaterThan(railBox.x);
   expect(expandBox.x + expandBox.width).toBeLessThan(railBox.x + railBox.width);
-  expect(collapsedMainBox.width).toBeCloseTo(expandedMainWidth + expandedSidebarWidth - railBox.width);
+  expect(collapsedMainBox.width).toBeCloseTo(
+    expandedMainWidth + expandedSidebarWidth - railBox.width
+  );
 
   await clickToggle();
   await expect(layout).toHaveAttribute('data-panel-collapsed', 'false');
@@ -97,9 +101,7 @@ async function assertDesktopMasterDetailGeometry(page: Page) {
 async function assertMobileMasterDetailDoesNotOverflow(page: Page) {
   const layout = page.locator('.master-detail-layout, .prompts-page');
   await expect(layout).toBeVisible();
-  expect(
-    await layout.evaluate(el => el.scrollWidth <= el.clientWidth + 1)
-  ).toBe(true);
+  expect(await layout.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
 }
 
 test.describe('master-detail column order', () => {
@@ -123,19 +125,19 @@ test.describe('master-detail column order', () => {
   test('workflows places Probe left of Result and nodes below', async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.emulateMedia({ reducedMotion: 'reduce' });
-    await page.route('**/api/v1/connectors', async route => {
+    await page.route('**/api/v1/connectors', async (route) => {
       if (route.request().method() === 'GET') {
         return route.fulfill({ json: { connectors: [azureConnector, llmConnector] } });
       }
       return route.fulfill({ status: 405, json: { message: 'Method not allowed.' } });
     });
-    await page.route('**/api/v1/prompts', async route => {
+    await page.route('**/api/v1/prompts', async (route) => {
       if (route.request().method() === 'GET') {
         return route.fulfill({ json: { prompts: [invoices] } });
       }
       return route.fulfill({ status: 405, json: { message: 'Method not allowed.' } });
     });
-    await page.route('**/api/v1/workflows', async route => {
+    await page.route('**/api/v1/workflows', async (route) => {
       if (route.request().method() === 'GET') {
         return route.fulfill({
           json: {
@@ -187,7 +189,7 @@ test.describe('master-detail mobile stack', () => {
       await mockPromptListApi(page, [invoices]);
       await mockLlmApi(page);
       await mockOcrApi(page);
-      await page.route('**/api/v1/workflows', async route => {
+      await page.route('**/api/v1/workflows', async (route) => {
         if (route.request().method() === 'GET') {
           return route.fulfill({
             json: {
@@ -208,11 +210,14 @@ test.describe('master-detail mobile stack', () => {
       await page.goto(path === '/workflows/' ? '/workflows/?graph=w1' : path);
       if (path === '/workflows/') {
         await expect(page.getByRole('button', { name: /^Nodes / })).toBeVisible();
-        expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
+        expect(
+          await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)
+        ).toBe(true);
         return;
       }
       if (path === '/prompts/') await page.getByRole('link', { name: 'Invoices' }).click();
-      if (path === '/playground/') await page.getByRole('button', { name: 'LLM', exact: true }).click();
+      if (path === '/playground/')
+        await page.getByRole('button', { name: 'LLM', exact: true }).click();
       await assertMobileMasterDetailDoesNotOverflow(page);
     });
   }
