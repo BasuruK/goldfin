@@ -1262,8 +1262,13 @@
     border-radius: 4px;
     background: var(--ufg3);
   }
-  .wf-grip:is(:hover, :focus-visible, :active) .wf-grip-mark {
+  .wf-grip:is(:focus-visible, :active) .wf-grip-mark {
     background: var(--key);
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .wf-grip:hover .wf-grip-mark {
+      background: var(--key);
+    }
   }
   .wf-chevron {
     display: flex;
@@ -1348,9 +1353,11 @@
     color: var(--ufg2);
     text-decoration: none;
   }
-  .wf-edit-graph:hover {
-    color: var(--ufg);
-    text-decoration: underline;
+  @media (hover: hover) and (pointer: fine) {
+    .wf-edit-graph:hover {
+      color: var(--ufg);
+      text-decoration: underline;
+    }
   }
   .graph-outer {
     overflow: clip;
@@ -1635,7 +1642,7 @@
         translate var(--duration-sidebar) var(--ease-out),
         visibility var(--duration-sidebar) allow-discrete;
     }
-    .animateProbe:not(:has(:global(.panel-resize:active))) :global(.wf-knob) {
+    .animateProbe:where(:not(:has(:global(.panel-resize:active)))) :global(.wf-knob) {
       transition: translate var(--duration-sidebar) var(--ease-out);
     }
     .animateProbe :global(.panel-knob-arrow) {
