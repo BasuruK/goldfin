@@ -393,3 +393,40 @@ func TestFoundryLLMMigrationRefusesRollbackWhileLLMConnectorsExist(t *testing.T)
 		t.Fatalf("existing Foundry OCR: mode %v, error %v", mode, err)
 	}
 }
+
+func TestWorkflowColorMigrationPreservesExistingWorkflow(t *testing.T) {
+	_, db := testdb.New(t)
+	ctx := t.Context()
+	migrateTo(t, db, 20261209120000)
+
+	const name = "Invoices"
+	const nodes = `[{"id":"ocr","name":"Read invoice","connectorId":"fixture","inputNodeIds":[],"position":{"x":40,"y":120}}]`
+	createdAt := time.Date(2026, 12, 9, 9, 0, 0, 0, time.UTC)
+	updatedAt := createdAt.Add(time.Hour)
+	var id string
+	if err := db.QueryRowContext(ctx, `
+		INSERT INTO workflows (name, nodes_json, created_at, updated_at)
+		VALUES ($1, $2::jsonb, $3, $4)
+		RETURNING id`, name, nodes, createdAt, updatedAt).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+
+	migrateTo(t, db, 20261210120000)
+
+	var gotName string
+	var nodesMatch bool
+	var gotCreatedAt, gotUpdatedAt time.Time
+	var color sql.NullString
+	if err := db.QueryRowContext(ctx, `
+		SELECT name, nodes_json = $2::jsonb, created_at, updated_at, color
+		FROM workflows WHERE id = $1`, id, nodes).Scan(&gotName, &nodesMatch, &gotCreatedAt, &gotUpdatedAt, &color); err != nil {
+		t.Fatal(err)
+	}
+	if gotName != name || !nodesMatch || !gotCreatedAt.Equal(createdAt) || !gotUpdatedAt.Equal(updatedAt) {
+		t.Fatalf("Workflow changed after upgrade: name %q, nodes match %t, created at %v, updated at %v",
+			gotName, nodesMatch, gotCreatedAt, gotUpdatedAt)
+	}
+	if color.Valid {
+		t.Fatalf("existing Workflow color = %q, want NULL", color.String)
+	}
+}
