@@ -330,12 +330,8 @@ test('editor refuses wiring into an OCR node and says why', async ({ page }) => 
   const { puts } = await mockGraphApi(page, seedGraphs());
   await page.goto('/graphs/editor/?id=g1');
   await expect.poll(() => page.locator('.svelte-flow__edge-path').count()).toBe(1);
-  const from = await page
-    .locator('.svelte-flow__handle.source[data-nodeid="n2"][data-handleid="bottom"]')
-    .boundingBox();
-  const to = await page
-    .locator('.svelte-flow__handle.target[data-nodeid="n1"][data-handleid="top"]')
-    .boundingBox();
+  const from = await page.locator('.svelte-flow__handle.right[data-nodeid="n2"]').boundingBox();
+  const to = await page.locator('.svelte-flow__handle.left[data-nodeid="n1"]').boundingBox();
   assert.ok(from && to, 'expected both handles to be measurable');
   await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
   await page.mouse.down();
