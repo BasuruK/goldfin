@@ -145,19 +145,24 @@
   }
   .trash {
     position: absolute;
-    right: 4px;
-    top: 3px;
-    width: 24px;
-    height: 24px;
+    inset-inline-end: 4px;
+    inset-block-start: 3px;
+    inline-size: 24px;
+    block-size: 24px;
     padding: 0;
     color: var(--ufg3);
     background: transparent;
     border: none;
     cursor: pointer;
   }
-  .trash:is(:hover, :focus-visible),
+  .trash:focus-visible,
   [data-tone='bad'] {
     color: var(--bad);
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .trash:hover {
+      color: var(--bad);
+    }
   }
   [data-tone='ok'] {
     color: var(--ok);
