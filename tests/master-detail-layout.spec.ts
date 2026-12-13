@@ -118,6 +118,7 @@ test.describe('master-detail column order', () => {
     await mockLlmApi(page);
     await mockOcrApi(page);
     await page.goto('/playground/');
+    await page.getByRole('button', { name: 'OCR', exact: true }).click();
     await assertDesktopMasterDetailGeometry(page);
 
     const resize = page.getByRole('button', { name: 'Resize configuration panel' });
@@ -236,6 +237,7 @@ test.describe('master-detail mobile stack', () => {
         expect(await editor.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
         return;
       }
+      await page.getByRole('button', { name: 'LLM', exact: true }).click();
       await assertMobileMasterDetailDoesNotOverflow(page);
     });
   }

@@ -46,13 +46,14 @@ test('Foundry OCR shows model select, runs with the first enabled model, and swi
 }) => {
   let submittedModelId = '';
   await mockConnectorApi(page, { saved: [foundryConnector, azureConnector] });
-  await page.route('**/api/v1/probes/ocr', async route => {
+  await page.route('**/api/v1/probes/ocr', async (route) => {
     const body = route.request().postData() ?? '';
     const match = body.match(/name="modelId"\r\n\r\n([^\r]+?)\r\n--/);
     submittedModelId = match?.[1] ?? '';
     await route.fulfill({ json: { content: 'Foundry OCR text', pages: 2 } });
   });
   await page.goto('/playground/');
+  await page.getByRole('button', { name: 'OCR', exact: true }).click();
   await expect(ocrControls(page).getByLabel('Model', { exact: true })).toBeVisible();
   await page.locator('input[type="file"]').setInputFiles(blankPdf);
   await page.getByRole('button', { name: 'Analyze', exact: true }).click();
@@ -61,7 +62,9 @@ test('Foundry OCR shows model select, runs with the first enabled model, and swi
   await expect(page.getByText('2 pages')).toBeVisible();
 
   await ocrControls(page).getByLabel('Connector', { exact: true }).click();
-  await page.getByRole('option', { name: /Fixture OCR · Azure Document Intelligence/, exact: true }).click();
+  await page
+    .getByRole('option', { name: /Fixture OCR · Azure Document Intelligence/, exact: true })
+    .click();
   await expect(ocrControls(page).getByLabel('Model', { exact: true })).toBeHidden();
   await expect(page.locator('.playground-text')).toHaveText('');
 });
@@ -70,6 +73,7 @@ test('Analyze shows OCR text and rejects stale replies after Stop', async ({ pag
   await mockConnectorApi(page, { saved: [azureConnector] });
   await mockOcrApi(page, { content: 'Known OCR text', pages: 1, delayMs: 800 });
   await page.goto('/playground/');
+  await page.getByRole('button', { name: 'OCR', exact: true }).click();
   await page.locator('input[type="file"]').setInputFiles(blankPdf);
   await page.getByRole('button', { name: 'Analyze', exact: true }).click();
   await expect(page.getByText('Running OCR…')).toBeVisible();
@@ -85,13 +89,17 @@ test('provider failure shows a mapped message without fabricating text', async (
   await mockConnectorApi(page, { saved: [azureConnector] });
   await mockOcrApi(page, { reject: { status: 502, message: 'Could not extract the Document.' } });
   await page.goto('/playground/');
+  await page.getByRole('button', { name: 'OCR', exact: true }).click();
   await page.locator('input[type="file"]').setInputFiles(blankPdf);
   await page.getByRole('button', { name: 'Analyze', exact: true }).click();
   await expect(page.getByRole('alert')).toContainText('Could not extract the Document.');
   await expect(page.locator('.playground-text')).toHaveText('');
 });
 
-for (const viewport of [{ width: 1280, height: 800 }, { width: 375, height: 720 }]) {
+for (const viewport of [
+  { width: 1280, height: 800 },
+  { width: 375, height: 720 }
+]) {
   test(`playground layout at ${viewport.width}px`, async ({ page }) => {
     await page.setViewportSize(viewport);
     await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -99,10 +107,14 @@ for (const viewport of [{ width: 1280, height: 800 }, { width: 375, height: 720 
     await mockPromptListApi(page, []);
     await mockLlmApi(page);
     await page.goto('/playground/');
+    await page.getByRole('button', { name: 'OCR', exact: true }).click();
     if (viewport.width < 768) {
       await page.getByRole('button', { name: 'Open navigation', exact: true }).click();
     }
-    await page.screenshot({ path: `test-results/playground-${viewport.width}.png`, fullPage: true });
+    await page.screenshot({
+      path: `test-results/playground-${viewport.width}.png`,
+      fullPage: true
+    });
     const link = page.getByRole('link', { name: 'Playground', exact: true });
     await link.focus();
     await expect(link).toBeFocused();
