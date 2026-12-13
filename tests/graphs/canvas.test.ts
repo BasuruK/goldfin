@@ -65,7 +65,7 @@ test('removing edges keeps other port choices and clears the final stale port', 
   let nodes = connectNodes([source, other, convert], 'extract', 'convert', ports);
   nodes = connectNodes(nodes, 'other', 'convert', { source: 'top', target: 'bottom' });
   assert.deepEqual(nodes[2]?.ports, { extract: ports, other: { source: 'top', target: 'bottom' } });
-  assert.deepEqual(nodes[2]?.inputNodeIds, ['extract', 'other']);
+  assert.deepEqual(nodes[2].inputNodeIds, ['extract', 'other']);
   nodes = removeNodeFromGraph(nodes, 'other');
   assert.deepEqual(nodes[1]?.ports, { extract: ports });
   nodes = disconnectEdge(nodes, 'extract', 'convert');
