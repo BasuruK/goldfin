@@ -209,7 +209,7 @@
       </div>
       <button
         class="profile"
-        aria-label={shell.profile.name}
+        aria-label={shell.profile.name + ', Personal'}
         bind:this={handles.profileButton}
         aria-expanded={shell.profileOpen}
         aria-controls={shell.profileOpen ? 'profile-menu' : undefined}

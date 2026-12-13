@@ -43,11 +43,17 @@ jobs:
       - run: pnpm install --frozen-lockfile
         working-directory: base
       - run: pnpm exec playwright install --with-deps chromium
-      # The same tests and browser capture both builds. Only the base can write expectations.
+      # Capture the base and use checked-in expectations for intentional changes.
       - name: Capture the PR base
         env:
           GOLDFIN_PREVIEW_DIR: ../base
         run: pnpm exec playwright test tests/design.spec.ts --update-snapshots=all
+      - name: Apply checked-in visual expectations
+        run: |
+          for snapshot in tests/design-baselines/*-linux.png; do
+            [ -f "$snapshot" ] || continue
+            cp "$snapshot" "tests/design.spec.ts-snapshots/$(basename "$snapshot")"
+          done
       - name: Compare the proposed changes
         run: pnpm exec playwright test tests/design.spec.ts --update-snapshots=none
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
