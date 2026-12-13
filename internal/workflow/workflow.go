@@ -240,27 +240,7 @@ func validate(g Graph, catalog Catalog) (Graph, []string, error) {
 		return Graph{}, nil, err
 	}
 	for i, node := range normalized {
-		if node.Operation != "" {
-			if err := validateInputs(roleLLM, node.ID, node.InputNodeIDs, byID, &inDegree, &edges, i); err != nil {
-				return Graph{}, nil, err
-			}
-			continue
-		}
-		info, err := catalog.Connector(node.ConnectorID)
-		if errors.Is(err, ErrMissingReference) {
-			return Graph{}, nil, ErrInvalid
-		}
-		if err != nil {
-			return Graph{}, nil, err
-		}
-		role := connectorRole(info)
-		if role == roleUnknown || (role != roleLLM && node.Format != "") {
-			return Graph{}, nil, ErrInvalid
-		}
-		if err := validateConnectorFields(role, info.ProviderType, node.ModelID, node.PromptID, node.ConnectorID, catalog); err != nil {
-			return Graph{}, nil, err
-		}
-		if err := validateInputs(role, node.ID, node.InputNodeIDs, byID, &inDegree, &edges, i); err != nil {
+		if err := validateNode(node, catalog, byID, &inDegree, &edges, i); err != nil {
 			return Graph{}, nil, err
 		}
 	}
@@ -273,6 +253,27 @@ func validate(g Graph, catalog Catalog) (Graph, []string, error) {
 		out[i] = normalized[idx].ID
 	}
 	return Graph{Name: name, Nodes: normalized}, out, nil
+}
+
+func validateNode(node Node, catalog Catalog, byID map[string]int, inDegree *[]int, edges *[][]int, index int) error {
+	if node.Operation != "" {
+		return validateInputs(roleLLM, node.ID, node.InputNodeIDs, byID, inDegree, edges, index)
+	}
+	info, err := catalog.Connector(node.ConnectorID)
+	if errors.Is(err, ErrMissingReference) {
+		return ErrInvalid
+	}
+	if err != nil {
+		return err
+	}
+	role := connectorRole(info)
+	if role == roleUnknown || (role != roleLLM && node.Format != "") {
+		return ErrInvalid
+	}
+	if err := validateConnectorFields(role, info.ProviderType, node.ModelID, node.PromptID, node.ConnectorID, catalog); err != nil {
+		return err
+	}
+	return validateInputs(role, node.ID, node.InputNodeIDs, byID, inDegree, edges, index)
 }
 
 func normalizeNode(node Node) (Node, error) {
