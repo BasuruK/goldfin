@@ -2,10 +2,14 @@
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
   import { onDestroy } from 'svelte';
+  import PanelKnob from '#lib/PanelKnob.svelte';
+  import PanelResize from '#lib/PanelResize.svelte';
   import GraphCanvas from '#lib/GraphCanvas.svelte';
   import GraphNodeEditor from '#lib/graphs/GraphNodeEditor.svelte';
   import {
     addGraphNodeFromConnector,
+    checkPaths,
+    undoGraphEdit,
     connectGraphNodes,
     connectRefusalFor,
     connectorSelectItems,
@@ -23,6 +27,8 @@
   } from '#lib/graphs/editor-store.svelte.js';
   import { Button, Chip, Input, Select } from '$goldfin/lib/index.js';
 
+  let panelWidth = $state(336);
+  let collapsed = $state(false);
   let connectionHint = $state('');
 
   onDestroy(() => {
@@ -43,15 +49,20 @@
   });
 
   const selectedNode = $derived(
-    graphEditorStore.draft?.nodes.find(node => node.id === graphEditorStore.selectedNodeId) ?? null
+    graphEditorStore.draft?.nodes.find((node) => node.id === graphEditorStore.selectedNodeId) ??
+      null
   );
 
-  const connectorItems = $derived(connectorSelectItems());
+  const connectorItems = $derived([
+    ...connectorSelectItems(),
+    { value: 'toon-json', label: 'TOON → JSON' },
+    { value: 'display', label: 'Display' }
+  ]);
   const graphItems = $derived(graphSelectItems());
   const saveHeader = $derived(graphEditorSaveHeader());
 
   function connectorById(connectorId: string) {
-    return graphEditorStore.connectors.find(connector => connector.id === connectorId);
+    return graphEditorStore.connectors.find((connector) => connector.id === connectorId);
   }
 
   function chooseGraph(workflowId: string): void {
@@ -83,7 +94,7 @@
     {#if graphEditorStore.loadState === 'loaded'}
       <div class="graph-editor-actions">
         <Select
-          label="Connector for new node"
+          label="Node type"
           items={connectorItems}
           bind:value={graphEditorStore.addConnectorId}
           disabled={graphEditorStore.saving || connectorItems.length === 0}
@@ -95,8 +106,24 @@
         >
           Add node
         </Button>
+        <Button type="button" disabled={!graphEditorStore.canUndo} onclick={undoGraphEdit}>
+          Undo
+        </Button>
+        <Button
+          type="button"
+          class="primary"
+          disabled={!graphEditorStore.draft?.nodes.length || graphEditorStore.checking}
+          onclick={() => void checkPaths()}
+        >
+          {graphEditorStore.checking ? 'Checking…' : 'Check paths'}
+        </Button>
+        <span role="status">{graphEditorStore.checkMessage}</span>
         {#if saveHeader}
-          <Chip role="status" aria-live="polite" tone={graphEditorStore.saveError ? 'warn' : 'muted'}>
+          <Chip
+            role="status"
+            aria-live="polite"
+            tone={graphEditorStore.saveError ? 'warn' : 'muted'}
+          >
             {saveHeader}
           </Chip>
         {/if}
@@ -111,13 +138,14 @@
   {:else if graphEditorStore.loadState === 'failed'}
     <p class="note error" role="alert">{graphEditorStore.loadError}</p>
   {:else if graphEditorStore.draft}
-    <div class="graph-editor-workbench">
+    <div class="graph-editor-workbench" class:collapsed style:--requested-width={panelWidth + 'px'}>
       <section class="graph-editor-canvas" aria-label="Node Graph canvas">
         <GraphCanvas
           nodes={graphEditorStore.draft.nodes}
           {connectorById}
           selectedId={graphEditorStore.selectedNodeId}
           sinkIds={graphEditorSinkIds()}
+          outcomes={graphEditorStore.checks}
           onselect={selectGraphNode}
           editable
           label="Node Graph editor"
@@ -129,7 +157,7 @@
           onremovenodes={removeGraphNodes}
         />
       </section>
-      <aside class="graph-editor-side" aria-label="Node settings">
+      <aside id="node-settings" class="graph-editor-side" aria-label="Node settings">
         <Input
           class="graph-side-name"
           label="Node Graph name"
@@ -144,6 +172,25 @@
           <p class="note">Select a node on the canvas.</p>
         {/if}
       </aside>
+      {#if !collapsed}
+        <PanelResize
+          label="Resize Node settings"
+          controls="node-settings"
+          bind:width={panelWidth}
+          min={290}
+          end
+        />
+      {/if}
+      <PanelKnob
+        class="graph-knob"
+        side="end"
+        controls="node-settings"
+        expanded={!collapsed}
+        label={collapsed ? 'Show Node settings' : 'Hide Node settings'}
+        onclick={() => {
+          collapsed = !collapsed;
+        }}
+      />
     </div>
   {/if}
 </div>
@@ -181,7 +228,7 @@
   .graph-editor-saved {
     min-inline-size: min(220px, 42vw);
   }
-  .graph-editor-bar :global(.graph-editor-saved .label) {
+  .graph-editor-bar :global(.label) {
     position: absolute;
     inline-size: 1px;
     block-size: 1px;
@@ -215,7 +262,9 @@
   }
   .graph-editor-workbench {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(300px, 26rem);
+    position: relative;
+    --panel-size: min(var(--requested-width), 100cqi - 360px);
+    grid-template-columns: minmax(0, 1fr) var(--panel-size);
     min-block-size: 0;
   }
   .graph-editor-canvas {
@@ -245,7 +294,32 @@
   .graph-editor-side :global(.graph-side-name.field) {
     margin: 0;
   }
+  .graph-editor-workbench :global(.graph-knob) {
+    position: absolute;
+    inset-inline-end: var(--panel-size);
+    inset-block-start: 50%;
+    translate: 50% -50%;
+    z-index: 3;
+  }
+  @container (width > 900px) {
+    .collapsed {
+      grid-template-columns: minmax(0, 1fr) 20px;
+      background: var(--uhead);
+    }
+    .collapsed .graph-editor-side {
+      visibility: hidden;
+      padding: 0;
+    }
+    .collapsed :global(.graph-knob) {
+      inset-inline-end: 10px;
+      block-size: 32px;
+    }
+  }
   @container (max-width: 900px) {
+    .graph-editor-workbench :global(.graph-knob),
+    .graph-editor-workbench :global(.panel-resize) {
+      display: none;
+    }
     .graph-editor-workbench {
       grid-template-columns: 1fr;
       grid-template-rows: minmax(200px, 38dvh) minmax(0, 1fr);
