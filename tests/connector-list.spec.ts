@@ -4,9 +4,27 @@ import { mockConnectorApi } from './support.ts';
 test('search, kind filters, and sorting work together on the Connector cards', async ({ page }) => {
   await mockConnectorApi(page, {
     saved: [
-      { id: '1', name: 'Zebra', providerType: 'azure_foundry', kind: 'ocr', baseUrl: 'https://ocr.example' },
-      { id: '2', name: 'Atlas', providerType: 'azure_foundry', kind: 'ocr', baseUrl: 'https://atlas.example' },
-      { id: '3', name: 'Cedar', providerType: 'azure_foundry', kind: 'llm', baseUrl: 'https://llm.example' },
+      {
+        id: '1',
+        name: 'Zebra',
+        providerType: 'azure_foundry',
+        kind: 'ocr',
+        baseUrl: 'https://ocr.example'
+      },
+      {
+        id: '2',
+        name: 'Atlas',
+        providerType: 'azure_foundry',
+        kind: 'ocr',
+        baseUrl: 'https://atlas.example'
+      },
+      {
+        id: '3',
+        name: 'Cedar',
+        providerType: 'azure_foundry',
+        kind: 'llm',
+        baseUrl: 'https://llm.example'
+      },
       { id: '4', name: 'Gateway', providerType: 'web_request', baseUrl: 'https://gateway.example' }
     ]
   });

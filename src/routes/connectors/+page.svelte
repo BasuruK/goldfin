@@ -35,11 +35,13 @@
 
   const visibleConnectors = $derived.by(() => {
     const search = query.trim().toLowerCase();
-    const matches = connectorStore.connectors.filter(connector => {
+    const matches = connectorStore.connectors.filter((connector) => {
       const kind = connectorKind(connector);
       if (kindFilter !== 'all' && kind !== kindFilter) return false;
       const provider = providerByType(connector.providerType).label;
-      return [connector.name, provider, kind ?? ''].some(value => value.toLowerCase().includes(search));
+      return [connector.name, provider, kind ?? ''].some((value) =>
+        value.toLowerCase().includes(search)
+      );
     });
 
     if (sort === 'default') return matches;
@@ -97,7 +99,12 @@
     </div>
     <div class="connectors-options">
       <Select label="Sort by" items={sortOptions} bind:value={sort} disabled={!listLoaded} />
-      <Select label="Filter by kind" items={kindOptions} bind:value={kindFilter} disabled={!listLoaded} />
+      <Select
+        label="Filter by kind"
+        items={kindOptions}
+        bind:value={kindFilter}
+        disabled={!listLoaded}
+      />
     </div>
   </div>
 

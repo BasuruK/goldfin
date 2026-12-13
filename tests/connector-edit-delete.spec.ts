@@ -25,13 +25,19 @@ const llmConnector = {
 };
 
 function connectorCard(page: Page, name: string) {
-  return page.getByRole('listitem').filter({ has: page.getByRole('heading', { name, exact: true }) });
+  return page
+    .getByRole('listitem')
+    .filter({ has: page.getByRole('heading', { name, exact: true }) });
 }
 
-test('editing a Connector without changing the Credential keeps the label and omits the key', async ({ page }) => {
+test('editing a Connector without changing the Credential keeps the label and omits the key', async ({
+  page
+}) => {
   const api = await mockConnectorApi(page, { saved: [savedConnector] });
   await page.goto('/connectors/');
-  await connectorCard(page, 'Gateway').getByRole('button', { name: 'Edit Gateway', exact: true }).click();
+  await connectorCard(page, 'Gateway')
+    .getByRole('button', { name: 'Edit Gateway', exact: true })
+    .click();
   const dialog = page.getByRole('dialog');
   await dialog.getByLabel('Name', { exact: true }).fill('Renamed gateway');
   await dialog.getByLabel('Base URL', { exact: true }).fill('https://renamed.example/extract');
@@ -57,7 +63,9 @@ test('editing a Connector without changing the Credential keeps the label and om
 test('rotating a Credential on edit sends the new key', async ({ page }) => {
   const api = await mockConnectorApi(page, { saved: [savedConnector] });
   await page.goto('/connectors/');
-  await connectorCard(page, 'Gateway').getByRole('button', { name: 'Edit Gateway', exact: true }).click();
+  await connectorCard(page, 'Gateway')
+    .getByRole('button', { name: 'Edit Gateway', exact: true })
+    .click();
   const dialog = page.getByRole('dialog');
   await dialog.getByLabel('API Key', { exact: true }).fill('rotated-secret');
   await dialog.getByRole('button', { name: 'Save changes', exact: true }).click();
@@ -71,14 +79,18 @@ test('rotating a Credential on edit sends the new key', async ({ page }) => {
 test('Provider select is disabled when editing a Connector', async ({ page }) => {
   await mockConnectorApi(page, { saved: [savedConnector] });
   await page.goto('/connectors/');
-  await connectorCard(page, 'Gateway').getByRole('button', { name: 'Edit Gateway', exact: true }).click();
+  await connectorCard(page, 'Gateway')
+    .getByRole('button', { name: 'Edit Gateway', exact: true })
+    .click();
   await expect(page.getByRole('dialog').getByLabel('Provider', { exact: true })).toBeDisabled();
 });
 
 test('renaming the Credential label while editing keeps the input mounted', async ({ page }) => {
   const api = await mockConnectorApi(page, { saved: [savedConnector] });
   await page.goto('/connectors/');
-  await connectorCard(page, 'Gateway').getByRole('button', { name: 'Edit Gateway', exact: true }).click();
+  await connectorCard(page, 'Gateway')
+    .getByRole('button', { name: 'Edit Gateway', exact: true })
+    .click();
   const dialog = page.getByRole('dialog');
   const label = dialog.getByLabel('Credential label', { exact: true });
   await label.fill('Renamed label');
@@ -90,7 +102,9 @@ test('renaming the Credential label while editing keeps the input mounted', asyn
 test('editing an LLM Connector can change enabled models', async ({ page }) => {
   const api = await mockConnectorApi(page, { saved: [llmConnector] });
   await page.goto('/connectors/');
-  await connectorCard(page, 'OpenAI').getByRole('button', { name: 'Edit OpenAI', exact: true }).click();
+  await connectorCard(page, 'OpenAI')
+    .getByRole('button', { name: 'Edit OpenAI', exact: true })
+    .click();
   const dialog = page.getByRole('dialog');
   await dialog.getByRole('switch', { name: 'gpt-4o', exact: true }).check();
   await dialog.getByRole('button', { name: 'Save changes', exact: true }).click();
@@ -103,25 +117,34 @@ test('editing an LLM Connector can change enabled models', async ({ page }) => {
   });
 });
 
-test('editing a Foundry LLM Connector on a bare host adds /openai/v1 and keeps its models and key', async ({ page }) => {
+test('editing a Foundry LLM Connector on a bare host adds /openai/v1 and keeps its models and key', async ({
+  page
+}) => {
   const api = await mockConnectorApi(page, {
-    saved: [{
-      id: 'c-foundry',
-      name: 'Foundry',
-      providerType: 'azure_foundry',
-      kind: 'llm',
-      baseUrl: 'https://my-resource.services.ai.azure.com',
-      llmApiMode: 'chat_completions',
-      credentialLabel: 'Prod',
-      credentialSetAt: '2026-01-01T00:00:00.000Z',
-      models: [{ id: 'gpt-prod', enabled: true }]
-    }]
+    saved: [
+      {
+        id: 'c-foundry',
+        name: 'Foundry',
+        providerType: 'azure_foundry',
+        kind: 'llm',
+        baseUrl: 'https://my-resource.services.ai.azure.com',
+        llmApiMode: 'chat_completions',
+        credentialLabel: 'Prod',
+        credentialSetAt: '2026-01-01T00:00:00.000Z',
+        models: [{ id: 'gpt-prod', enabled: true }]
+      }
+    ]
   });
   await page.goto('/connectors/');
-  await connectorCard(page, 'Foundry').getByRole('button', { name: 'Edit Foundry', exact: true }).click();
+  await connectorCard(page, 'Foundry')
+    .getByRole('button', { name: 'Edit Foundry', exact: true })
+    .click();
   const dialog = page.getByRole('dialog');
   await dialog.getByRole('button', { name: 'Save changes', exact: true }).click();
-  await page.getByRole('alertdialog').getByRole('button', { name: 'Add and save', exact: true }).click();
+  await page
+    .getByRole('alertdialog')
+    .getByRole('button', { name: 'Add and save', exact: true })
+    .click();
   await expect(dialog).toBeHidden();
   expect(api.puts[0]?.body).toMatchObject({
     baseUrl: 'https://my-resource.services.ai.azure.com/openai/v1',
@@ -133,16 +156,22 @@ test('editing a Foundry LLM Connector on a bare host adds /openai/v1 and keeps i
 test('cancel after edit resets before opening Add connector', async ({ page }) => {
   await mockConnectorApi(page, { saved: [savedConnector] });
   await page.goto('/connectors/');
-  await connectorCard(page, 'Gateway').getByRole('button', { name: 'Edit Gateway', exact: true }).click();
+  await connectorCard(page, 'Gateway')
+    .getByRole('button', { name: 'Edit Gateway', exact: true })
+    .click();
   const dialog = page.getByRole('dialog');
   await dialog.getByLabel('Name', { exact: true }).fill('Should not stick');
   await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
   await page.getByRole('button', { name: 'Add connector', exact: true }).click();
-  await expect(page.getByRole('dialog').getByLabel('Name', { exact: true })).not.toHaveValue('Should not stick');
+  await expect(page.getByRole('dialog').getByLabel('Name', { exact: true })).not.toHaveValue(
+    'Should not stick'
+  );
   await selectProvider(page.getByRole('dialog'), 'Web Request');
 });
 
-test('deleting an unused Connector asks for confirmation and removes the card', async ({ page }) => {
+test('deleting an unused Connector asks for confirmation and removes the card', async ({
+  page
+}) => {
   const api = await mockConnectorApi(page, { saved: [savedConnector] });
   await page.goto('/connectors/');
   await connectorCard(page, 'Gateway').getByRole('button', { name: 'Delete', exact: true }).click();

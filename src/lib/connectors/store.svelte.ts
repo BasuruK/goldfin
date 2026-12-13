@@ -112,7 +112,7 @@ export function openEditDialog(saved: SavedConnector): void {
     : defaultLlmApiMode(saved.providerType as ProviderType);
   draft.credentialLabel = saved.credentialLabel ?? '';
   draft.apiKey = '';
-  draft.models = (saved.models ?? []).map(model => ({
+  draft.models = (saved.models ?? []).map((model) => ({
     id: model.id,
     enabled: model.enabled,
     source: 'manual' as const
@@ -157,7 +157,10 @@ export function patchDraft(patch: Partial<ConnectorRecord>): void {
     connectorStore.saveError = '';
     connectorStore.saveErrorField = null;
   }
-  if (connectorStore.saveErrorField === 'models' && ('providerType' in patch || 'baseUrl' in patch)) {
+  if (
+    connectorStore.saveErrorField === 'models' &&
+    ('providerType' in patch || 'baseUrl' in patch)
+  ) {
     clearModelsSaveError();
   }
 }
@@ -170,14 +173,18 @@ export function setDraftProviderType(providerType: ProviderType): void {
   patchDraft({
     providerType,
     kind: 'ocr',
-    name: draft.name === defaultNameFor(draft.providerType) ? defaultNameFor(providerType) : draft.name,
+    name:
+      draft.name === defaultNameFor(draft.providerType) ? defaultNameFor(providerType) : draft.name,
     baseUrl: wasDefault || !draft.baseUrl.trim() ? defaultBaseUrlFor(providerType) : draft.baseUrl,
     apiVersion: providerType === AZURE_OCR_PROVIDER_TYPE ? DEFAULT_AZURE_OCR_API_VERSION : '',
     llmApiMode: defaultLlmApiMode(providerType)
   });
 }
 
-async function persistConnectorPlan(draft: ConnectorRecord, plan: SavePlan): Promise<SavedConnector> {
+async function persistConnectorPlan(
+  draft: ConnectorRecord,
+  plan: SavePlan
+): Promise<SavedConnector> {
   switch (plan.kind) {
     case 'update':
       return updateConnector(draft.id, plan.request);
@@ -191,7 +198,7 @@ async function persistConnectorPlan(draft: ConnectorRecord, plan: SavePlan): Pro
 function replaceConnectorInList(saved: SavedConnector, created: boolean): void {
   connectorStore.connectors = created
     ? [...connectorStore.connectors, saved]
-    : connectorStore.connectors.map(entry => (entry.id === saved.id ? saved : entry));
+    : connectorStore.connectors.map((entry) => (entry.id === saved.id ? saved : entry));
 }
 
 /** Holds Save on an invalid draft, or until the operator accepts a Foundry `/openai/v1` base URL. */
@@ -254,10 +261,13 @@ export async function removeConnector(id: string): Promise<void> {
   connectorStore.deletingId = id;
   connectorStore.deleteError = '';
   connectorStore.saveNotice = '';
-  const name = connectorStore.connectors.find(connector => connector.id === id)?.name ?? 'Connector';
+  const name =
+    connectorStore.connectors.find((connector) => connector.id === id)?.name ?? 'Connector';
   try {
     await deleteConnector(id);
-    connectorStore.connectors = connectorStore.connectors.filter(connector => connector.id !== id);
+    connectorStore.connectors = connectorStore.connectors.filter(
+      (connector) => connector.id !== id
+    );
     connectorStore.deleteError = '';
     connectorStore.saveNotice = `${name} is deleted.`;
   } catch (error) {
@@ -271,11 +281,11 @@ export async function removeConnector(id: string): Promise<void> {
 export function setDraftModelEnabled(modelId: string, enabled: boolean): void {
   const draft = connectorStore.draft;
   if (!draft) return;
-  const model = draft.models.find(entry => entry.id === modelId);
+  const model = draft.models.find((entry) => entry.id === modelId);
   if (!model || !canToggleModel(draft, model)) return;
   connectorStore.draft = {
     ...draft,
-    models: draft.models.map(model => (model.id === modelId ? { ...model, enabled } : model))
+    models: draft.models.map((model) => (model.id === modelId ? { ...model, enabled } : model))
   };
   clearModelsSaveError();
 }
