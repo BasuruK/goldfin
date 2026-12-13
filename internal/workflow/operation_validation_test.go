@@ -29,6 +29,10 @@ func TestOperationSettingsAgreeOnSaveAndExecution(t *testing.T) {
 		{"connector with inactive flag", func(nodes []workflow.Node) { nodes[1].Inactive = true }},
 		{"Display ID exceeds safe integer", func(nodes []workflow.Node) { nodes[2].DisplayID = 9007199254740992 }},
 		{"missing upstream node", func(nodes []workflow.Node) { nodes[2].InputNodeIDs = []string{"missing"} }},
+		{"Display used as an upstream node", func(nodes []workflow.Node) {
+			nodes[2].InputNodeIDs = []string{"a"}
+			nodes[1].InputNodeIDs = []string{"c"}
+		}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
