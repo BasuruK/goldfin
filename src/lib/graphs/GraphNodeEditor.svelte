@@ -202,7 +202,7 @@
   .fields {
     display: grid;
     gap: 14px;
-    padding-top: 12px;
+    padding-block-start: 12px;
   }
   .pair {
     display: grid;
@@ -217,7 +217,7 @@
   textarea {
     display: block;
     width: 100%;
-    margin-top: 8px;
+    margin-block-start: 8px;
     resize: vertical;
     background: var(--ubg);
     color: var(--ufg);
