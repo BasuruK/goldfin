@@ -180,7 +180,7 @@
     inline-size: 72px;
     block-size: 72px;
     border-radius: 50%;
-    overflow: hidden;
+    overflow: clip;
     background: var(--upill);
     font: 600 22px var(--font-ui);
   }
