@@ -39,11 +39,11 @@
   });
 
   const llmConnectorItems = $derived(
-    llmStore.connectors.map(c => ({ value: c.id, label: c.name || c.baseUrl }))
+    llmStore.connectors.map((c) => ({ value: c.id, label: c.name || c.baseUrl }))
   );
 
   const llmModelItems = $derived(
-    enabledModelIds(llmStore.connectors.find(c => c.id === llmStore.connectorId)).map(id => ({
+    enabledModelIds(llmStore.connectors.find((c) => c.id === llmStore.connectorId)).map((id) => ({
       value: id,
       label: id
     }))
@@ -51,15 +51,15 @@
 
   const promptItems = $derived([
     { value: NO_PROMPT_VALUE, label: 'No system instructions' },
-    ...promptStore.prompts.map(p => ({ value: p.id, label: p.name }))
+    ...promptStore.prompts.map((p) => ({ value: p.id, label: p.name }))
   ]);
 
   const llmRunDisabled = $derived(
-    llmStore.busy
-    || !input.trim()
-    || llmStore.listState !== 'loaded'
-    || !llmStore.connectorId
-    || !llmStore.modelId
+    llmStore.busy ||
+      !input.trim() ||
+      llmStore.listState !== 'loaded' ||
+      !llmStore.connectorId ||
+      !llmStore.modelId
   );
 
   const llmPaneText = $derived.by(() => {
@@ -77,9 +77,9 @@
 
   const llmPromptLabel = $derived(
     llmStore.result
-      ? (llmStore.result.promptVersion
+      ? llmStore.result.promptVersion
         ? `Prompt v${llmStore.result.promptVersion.version}`
-        : 'No prompt')
+        : 'No prompt'
       : ''
   );
 
@@ -225,7 +225,9 @@
       <Section title="No LLM Connectors" id="playground-llm-empty">
         <p class="note">Save an LLM Connector, then return here to test it with input text.</p>
         <div class="playground-empty-actions">
-          <Button type="button" class="primary" onclick={() => openAddDialog()}>Add connector</Button>
+          <Button type="button" class="primary" onclick={() => openAddDialog()}>
+            Add connector
+          </Button>
           <a class="btn" href="/connectors/">Open Connectors</a>
         </div>
       </Section>

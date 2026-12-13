@@ -21,11 +21,13 @@
   let { header, onUseInLlm }: { header: Snippet; onUseInLlm: (input: string) => void } = $props();
   let ocrViewMode = $state<'raw' | 'preview'>('raw');
 
-  onMount(() => { void loadOcrConnectors(); });
+  onMount(() => {
+    void loadOcrConnectors();
+  });
   onDestroy(disposePlayground);
 
   const connectorItems = $derived(
-    playgroundStore.connectors.map(c => {
+    playgroundStore.connectors.map((c) => {
       const base = c.name || c.baseUrl;
       const provider = providerByType(c.providerType).label;
       return { value: c.id, label: `${base} · ${provider}` };
@@ -33,13 +35,15 @@
   );
 
   const selectedOcrConnector = $derived(
-    playgroundStore.connectors.find(c => c.id === playgroundStore.connectorId)
+    playgroundStore.connectors.find((c) => c.id === playgroundStore.connectorId)
   );
 
-  const showOcrModelSelect = $derived(selectedOcrConnector?.providerType === AZURE_FOUNDRY_PROVIDER_TYPE);
+  const showOcrModelSelect = $derived(
+    selectedOcrConnector?.providerType === AZURE_FOUNDRY_PROVIDER_TYPE
+  );
 
   const ocrModelItems = $derived(
-    enabledModelIds(selectedOcrConnector).map(id => ({ value: id, label: id }))
+    enabledModelIds(selectedOcrConnector).map((id) => ({ value: id, label: id }))
   );
 
   $effect(() => {
@@ -63,11 +67,11 @@
   }
 
   const analyzeDisabled = $derived(
-    playgroundStore.busy
-    || !playgroundStore.connectorId
-    || !playgroundStore.document
-    || Boolean(playgroundStore.documentError)
-    || (showOcrModelSelect && !playgroundStore.modelId)
+    playgroundStore.busy ||
+      !playgroundStore.connectorId ||
+      !playgroundStore.document ||
+      Boolean(playgroundStore.documentError) ||
+      (showOcrModelSelect && !playgroundStore.modelId)
   );
 
   const extractionText = $derived(playgroundStore.extraction?.content ?? '');
@@ -79,9 +83,7 @@
       <Button type="button" onclick={() => onUseInLlm(extractionText)}>Use in LLM</Button>
     {/if}
     <CopyButton text={extractionText} label="Copy text" />
-    <Button type="button" onclick={() => downloadExtraction()}>
-      Download .txt
-    </Button>
+    <Button type="button" onclick={() => downloadExtraction()}>Download .txt</Button>
   {/if}
 {/snippet}
 
@@ -119,7 +121,9 @@
         </div>
 
         <div class="playground-actions">
-          <Button type="button" disabled={!playgroundStore.busy} onclick={() => stopAnalyze()}>Stop</Button>
+          <Button type="button" disabled={!playgroundStore.busy} onclick={() => stopAnalyze()}>
+            Stop
+          </Button>
           <Button
             type="button"
             class="primary"
@@ -140,11 +144,17 @@
       </section>
 
       <section class="master-detail-sidebar-section" aria-labelledby="playground-ocr-details-title">
-        <h2 class="master-detail-sidebar-title" id="playground-ocr-details-title">Document details</h2>
+        <h2 class="master-detail-sidebar-title" id="playground-ocr-details-title">
+          Document details
+        </h2>
         <dl class="playground-stats">
           <div>
             <dt>Status</dt>
-            <dd>{playgroundStore.statusLabel}{playgroundStore.statusHint ? ` — ${playgroundStore.statusHint}` : ''}</dd>
+            <dd>
+              {playgroundStore.statusLabel}{playgroundStore.statusHint
+                ? ` — ${playgroundStore.statusHint}`
+                : ''}
+            </dd>
           </div>
           <div>
             <dt>Document</dt>
@@ -156,11 +166,17 @@
           </div>
           <div>
             <dt>Characters</dt>
-            <dd>{playgroundStore.extraction ? playgroundStore.extraction.characters.toLocaleString() : '0'}</dd>
+            <dd>
+              {playgroundStore.extraction
+                ? playgroundStore.extraction.characters.toLocaleString()
+                : '0'}
+            </dd>
           </div>
           <div>
             <dt>Elapsed</dt>
-            <dd>{playgroundStore.extraction ? `${playgroundStore.extraction.elapsedSeconds}s` : '0s'}</dd>
+            <dd>
+              {playgroundStore.extraction ? `${playgroundStore.extraction.elapsedSeconds}s` : '0s'}
+            </dd>
           </div>
         </dl>
       </section>
@@ -203,10 +219,13 @@
     {:else if playgroundStore.connectors.length === 0}
       <Section title="No Azure OCR Connectors" id="playground-empty">
         <p class="note">
-          Save an Azure Document Intelligence or Azure Foundry Connector, then return here to analyze a Document.
+          Save an Azure Document Intelligence or Azure Foundry Connector, then return here to
+          analyze a Document.
         </p>
         <div class="playground-empty-actions">
-          <Button type="button" class="primary" onclick={() => openAddDialog()}>Add connector</Button>
+          <Button type="button" class="primary" onclick={() => openAddDialog()}>
+            Add connector
+          </Button>
           <a class="btn" href="/connectors/">Open Connectors</a>
         </div>
       </Section>

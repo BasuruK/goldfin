@@ -17,7 +17,9 @@
 
   const modeTitle = $derived(mode === 'ocr' ? 'OCR Playground' : 'LLM Playground');
 
-  onDestroy(() => { connectorStore.saveNotice = ''; });
+  onDestroy(() => {
+    connectorStore.saveNotice = '';
+  });
 
   async function open(modeToOpen: Mode | null, input = ''): Promise<void> {
     connectorStore.saveNotice = '';

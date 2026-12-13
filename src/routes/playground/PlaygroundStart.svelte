@@ -88,7 +88,7 @@
     cursor: pointer;
   }
 
-  @media (hover: hover) {
+  @media (hover: hover) and (pointer: fine) {
     .choice:hover {
       border-color: var(--uline);
       background: color-mix(in oklch, var(--uline) 44%, var(--usurf));
@@ -100,7 +100,7 @@
     display: grid;
     place-items: center;
     block-size: var(--illustration-height);
-    overflow: hidden;
+    overflow: clip;
     border-radius: var(--radius-panel) var(--radius-panel) 0 0;
     pointer-events: none;
   }
