@@ -99,7 +99,7 @@ async function assertDesktopMasterDetailGeometry(page: Page) {
 }
 
 async function assertMobileMasterDetailDoesNotOverflow(page: Page) {
-  const layout = page.locator('.master-detail-layout, .prompts-page');
+  const layout = page.locator('.master-detail-layout');
   await expect(layout).toBeVisible();
   expect(await layout.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
 }
@@ -118,11 +118,25 @@ test.describe('master-detail column order', () => {
     await mockLlmApi(page);
     await mockOcrApi(page);
     await page.goto('/playground/');
-    await page.getByRole('button', { name: 'OCR', exact: true }).click();
     await assertDesktopMasterDetailGeometry(page);
+
+    const resize = page.getByRole('button', { name: 'Resize configuration panel' });
+    const sidebar = page.locator('.master-detail-sidebar');
+    await resize.press('End');
+    expect((await boxOf(sidebar)).width).toBeCloseTo(600);
+    await page.setViewportSize({ width: 900, height: 900 });
+    const clamped = (await boxOf(sidebar)).width;
+    expect(clamped).toBeLessThan(600);
+    await resize.press('ArrowLeft');
+    expect((await boxOf(sidebar)).width).toBeCloseTo(clamped - 16);
+    await resize.press('End');
+    expect((await boxOf(sidebar)).width).toBeCloseTo(clamped);
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await resize.press('End');
+    expect((await boxOf(sidebar)).width).toBeCloseTo(600);
   });
 
-  test('workflows places Probe left of Result and nodes below', async ({ page }) => {
+  test('workflows workbench orders Node, Result, then Probe', async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.route('**/api/v1/connectors', async (route) => {
@@ -159,22 +173,21 @@ test.describe('master-detail column order', () => {
       return route.fulfill({ status: 405, json: { message: 'Method not allowed.' } });
     });
     await page.goto('/workflows/?graph=w1');
-    const node = page.getByRole('button', { name: /^Nodes / });
+    const node = page.getByRole('heading', { name: 'Invoices', level: 2 });
     const result = page.getByRole('heading', { name: 'Result', exact: true });
     const probe = page.getByRole('heading', { name: 'Probe', exact: true });
     const nodeBox = await boxOf(node);
     const resultBox = await boxOf(result);
     const probeBox = await boxOf(probe);
-    expect(nodeBox.y).toBeGreaterThan(resultBox.y);
-    expect(probeBox.x).toBeLessThan(resultBox.x);
+    expect(nodeBox.x).toBeLessThan(resultBox.x);
+    expect(resultBox.x).toBeLessThan(probeBox.x);
   });
 
-  test('the Prompt editor uses the full workspace', async ({ page }) => {
+  test('prompts keeps library on the left and editor on the right', async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await mockPromptListApi(page, [invoices]);
-    await page.goto('/prompts/editor/?id=p1');
-    await expect(page.getByRole('complementary')).toHaveCount(0);
-    await expect(page.getByLabel('System instructions')).toBeVisible();
+    await page.goto('/prompts/');
+    await assertDesktopMasterDetailGeometry(page);
   });
 });
 
@@ -209,15 +222,12 @@ test.describe('master-detail mobile stack', () => {
       });
       await page.goto(path === '/workflows/' ? '/workflows/?graph=w1' : path);
       if (path === '/workflows/') {
-        await expect(page.getByRole('button', { name: /^Nodes / })).toBeVisible();
+        await expect(page.getByRole('heading', { name: 'Invoices', level: 2 })).toBeVisible();
         expect(
           await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)
         ).toBe(true);
         return;
       }
-      if (path === '/prompts/') await page.getByRole('link', { name: 'Invoices' }).click();
-      if (path === '/playground/')
-        await page.getByRole('button', { name: 'LLM', exact: true }).click();
       await assertMobileMasterDetailDoesNotOverflow(page);
     });
   }
