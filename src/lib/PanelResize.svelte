@@ -15,26 +15,33 @@
 
   let start = 0;
   let original = 0;
-  let max = 600;
   const direction = $derived(end ? -1 : 1);
 
-  function resize(value: number) {
-    width = Math.min(max, Math.max(min, value));
+  function ceiling(handle: HTMLButtonElement) {
+    return Math.min(600, Math.max(min, (handle.parentElement?.clientWidth ?? 960) - 360));
   }
 
-  function keyboard(event: KeyboardEvent) {
+  function displayedWidth() {
+    return document.getElementById(controls)?.getBoundingClientRect().width ?? width;
+  }
+
+  function resize(handle: HTMLButtonElement, value: number) {
+    width = Math.min(ceiling(handle), Math.max(min, value));
+  }
+
+  function keyboard(event: KeyboardEvent & { currentTarget: HTMLButtonElement }) {
     switch (event.key) {
       case 'ArrowLeft':
-        resize(width - 16 * direction);
+        resize(event.currentTarget, displayedWidth() - 16 * direction);
         break;
       case 'ArrowRight':
-        resize(width + 16 * direction);
+        resize(event.currentTarget, displayedWidth() + 16 * direction);
         break;
       case 'Home':
-        resize(min);
+        resize(event.currentTarget, min);
         break;
       case 'End':
-        resize(max);
+        resize(event.currentTarget, ceiling(event.currentTarget));
         break;
       default:
         return;
@@ -50,27 +57,20 @@
   aria-label={label}
   aria-controls={controls}
   title="Drag or use the left and right arrow keys to resize"
-  onfocus={(event) => {
-    max = Math.min(
-      600,
-      Math.max(min, (event.currentTarget.parentElement?.clientWidth ?? 900) - 360)
-    );
-  }}
   onpointerdown={(event) => {
     if (event.button !== 0 || !event.isPrimary) return;
     event.currentTarget.focus({ preventScroll: true });
     event.currentTarget.setPointerCapture(event.pointerId);
     start = event.clientX;
-    const panel = document.getElementById(controls);
-    original = panel?.getBoundingClientRect().width ?? width;
+    original = displayedWidth();
   }}
   onpointermove={(event) => {
     if (event.currentTarget.hasPointerCapture(event.pointerId))
-      resize(original + direction * (event.clientX - start));
+      resize(event.currentTarget, original + direction * (event.clientX - start));
   }}
   onkeydown={keyboard}
   onclick={(event) => {
-    if (!event.detail) resize(width === min ? min + 64 : min);
+    if (!event.detail) resize(event.currentTarget, displayedWidth() <= min ? min + 64 : min);
   }}
 ></button>
 
@@ -80,7 +80,8 @@
     inset-block: 0;
     inset-inline-start: var(--panel-size);
     translate: -50% 0;
-    inline-size: 10px;
+    --resize-hit-width: 10px;
+    inline-size: var(--resize-hit-width);
     padding: 0;
     border: 0;
     z-index: 2;
@@ -93,12 +94,17 @@
     translate: 50% 0;
   }
   .panel-resize:is(:focus-visible, :active) {
-    border-inline: 4px solid transparent;
+    border-inline: calc((var(--resize-hit-width) - 2px) / 2) solid transparent;
     background: var(--key) padding-box;
+  }
+  @media (pointer: coarse) {
+    .panel-resize {
+      --resize-hit-width: 44px;
+    }
   }
   @media (hover: hover) and (pointer: fine) {
     .panel-resize:hover {
-      border-inline: 4px solid transparent;
+      border-inline: calc((var(--resize-hit-width) - 2px) / 2) solid transparent;
       background: var(--key) padding-box;
     }
   }
