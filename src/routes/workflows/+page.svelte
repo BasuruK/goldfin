@@ -30,14 +30,13 @@
   import { DOCUMENT_ACCEPT, validateDocument } from '#lib/ocr/documents.js';
   import GraphCanvas from '#lib/GraphCanvas.svelte';
   import { seedMissingPositions, type GraphPosition } from '#lib/graph-model.ts';
-  import ProbeWaterfall from '#lib/workflows/ProbeWaterfall.svelte';
   import {
-  badgeForConnector,
-  connectorShowsModels,
-  nodeKindForConnector,
-  type WorkflowNodeDraft,
-  type WorkflowProbeNode
-} from '#lib/workflows/api.ts';
+    badgeForConnector,
+    connectorShowsModels,
+    nodeKindForConnector,
+    type WorkflowNodeDraft,
+    type WorkflowProbeNode
+  } from '#lib/workflows/api.ts';
   import { layeredLayout } from '#lib/workflows/graph.ts';
   import { validateWorkflowGraph } from '#lib/workflows/graph.ts';
   import {
@@ -104,11 +103,20 @@
 
   function resizeKey(event: KeyboardEvent) {
     switch (event.key) {
-      case 'ArrowUp': drawerSize = Math.min(maxSize, drawerHeight + 48); break;
-      case 'ArrowDown': drawerSize = Math.max(0, drawerHeight - 48); break;
-      case 'End': drawerSize = maxSize; break;
-      case 'Home': drawerSize = 0; break;
-      default: return;
+      case 'ArrowUp':
+        drawerSize = Math.min(maxSize, drawerHeight + 48);
+        break;
+      case 'ArrowDown':
+        drawerSize = Math.max(0, drawerHeight - 48);
+        break;
+      case 'End':
+        drawerSize = maxSize;
+        break;
+      case 'Home':
+        drawerSize = 0;
+        break;
+      default:
+        return;
     }
     event.preventDefault();
   }
@@ -134,7 +142,7 @@
   $effect(() => {
     const graphId = page.url.searchParams.get('graph');
     if (workflowStore.listState !== 'loaded') return;
-    if (graphId && workflowStore.workflows.some(workflow => workflow.id === graphId)) {
+    if (graphId && workflowStore.workflows.some((workflow) => workflow.id === graphId)) {
       if (workflowStore.selection !== graphId) selectWorkflow(graphId);
       return;
     }
@@ -176,7 +184,7 @@
   const selectItems = $derived(workflowSelectItems());
 
   function connectorById(connectorId: string) {
-    return workflowStore.connectors.find(connector => connector.id === connectorId);
+    return workflowStore.connectors.find((connector) => connector.id === connectorId);
   }
 
   const documentValidation = $derived(
@@ -224,29 +232,35 @@
     return { tone: 'ok' as const, text: 'Probe finished' };
   });
 
-  const displays = $derived((workflowStore.draft?.nodes ?? [])
-    .filter(node => node.operation === 'display')
-    .sort((a, b) => (a.displayId ?? 0) - (b.displayId ?? 0)));
-  const activeDisplays = $derived(displays.filter(node => !node.inactive));
+  const displays = $derived(
+    (workflowStore.draft?.nodes ?? [])
+      .filter((node) => node.operation === 'display')
+      .sort((a, b) => (a.displayId ?? 0) - (b.displayId ?? 0))
+  );
+  const activeDisplays = $derived(displays.filter((node) => !node.inactive));
 
   const selectedNode = $derived(
-    workflowStore.draft?.nodes.find(node => node.id === workflowStore.selectedNodeId) ?? null
+    workflowStore.draft?.nodes.find((node) => node.id === workflowStore.selectedNodeId) ?? null
   );
 
   const probeByNodeId = $derived(
-    Object.fromEntries((workflowStore.probeResult?.nodes ?? []).map(item => [item.nodeId, item]))
+    Object.fromEntries((workflowStore.probeResult?.nodes ?? []).map((item) => [item.nodeId, item]))
   );
 
   const executionIds = $derived.by(() => {
     const draft = workflowStore.draft;
     if (!draft) return [];
-    return layeredLayout(draft.nodes).flatMap(layer => layer);
+    return layeredLayout(draft.nodes).flatMap((layer) => layer);
   });
 
-  const failedNode = $derived(workflowStore.probeResult?.nodes.find(item => item.status === 'failed'));
-  const statusNode = $derived(workflowStore.draft?.nodes.find(node => node.id === statusId));
+  const failedNode = $derived(
+    workflowStore.probeResult?.nodes.find((item) => item.status === 'failed')
+  );
+  const statusNode = $derived(workflowStore.draft?.nodes.find((node) => node.id === statusId));
   const statusItem = $derived(statusId ? probeByNodeId[statusId] : undefined);
-  const nodeCount = $derived(executionIds.length + (executionIds.length === 1 ? ' node' : ' nodes'));
+  const nodeCount = $derived(
+    executionIds.length + (executionIds.length === 1 ? ' node' : ' nodes')
+  );
 
   const stale = $derived(probeStale());
 
@@ -310,22 +324,7 @@
     return Object.keys(priceKeysRecord).length;
   }
 
-  const distinctPriceKeys = $derived(
-    [...new Set(Object.values(priceKeysRecord))]
-  );
-
-  const waterfallNodes = $derived.by(() => {
-    const draft = workflowStore.draft;
-    if (!draft) return [];
-    return executionIds
-      .map(id => draft.nodes.find(node => node.id === id))
-      .filter((node): node is NonNullable<typeof node> => Boolean(node))
-      .map(node => {
-        const connector = connectorById(node.connectorId);
-        const kind = node.operation ?? (nodeKindForConnector(connector) === 'llm' ? 'llm' : 'ocr');
-        return { id: node.id, name: node.name.trim() || node.id, kind };
-      });
-  });
+  const distinctPriceKeys = $derived([...new Set(Object.values(priceKeysRecord))]);
 
   const lastProbeSummary = $derived.by(() => {
     const nodes = workflowStore.probeResult?.nodes ?? [];
@@ -338,7 +337,10 @@
 
   const finishedClock = $derived(
     workflowStore.probeFinishedAt
-      ? new Date(workflowStore.probeFinishedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+      ? new Date(workflowStore.probeFinishedAt).toLocaleTimeString([], {
+          hour: '2-digit',
+          minute: '2-digit'
+        })
       : ''
   );
 
@@ -350,7 +352,9 @@
   const selectedNodeCost = $derived(selectedProbe ? costFor(selectedProbe) : null);
 
   const hasNodePrices = $derived.by(() => {
-    const key = workflowStore.selectedNodeId ? priceKeysRecord[workflowStore.selectedNodeId] : undefined;
+    const key = workflowStore.selectedNodeId
+      ? priceKeysRecord[workflowStore.selectedNodeId]
+      : undefined;
     if (!key) return false;
     const price = workflowStore.pricing[key];
     if (!price) return false;
@@ -377,8 +381,8 @@
       const file = workflowStore.probeDocument;
       return file ? `${file.name} · ${(file.size / 1024).toFixed(1)} KB` : '';
     }
-  return node.inputNodeIds
-      .map(fromId => {
+    return node.inputNodeIds
+      .map((fromId) => {
         const name = nodeLabel(fromId);
         const text = probeByNodeId[fromId]?.text ?? '';
         return `## ${name}\n\n${text}`;
@@ -387,7 +391,7 @@
   }
 
   function llmRunsLabel(node: WorkflowNodeDraft): string {
-    const prompt = workflowStore.prompts.find(p => p.id === node.promptId);
+    const prompt = workflowStore.prompts.find((p) => p.id === node.promptId);
     const ver = prompt?.latestVersion?.version;
     if (ver === undefined) return '· no Prompt';
     return `· Prompt v${ver}`;
@@ -395,7 +399,8 @@
 
   function whatRunsValue(node: WorkflowNodeDraft): string {
     if (node.operation === 'toon-json') return 'TOON → JSON';
-    if (node.operation === 'display') return '#' + node.displayId + (node.inactive ? ' · Inactive' : ' · Active');
+    if (node.operation === 'display')
+      return '#' + node.displayId + (node.inactive ? ' · Inactive' : ' · Active');
     const connector = connectorById(node.connectorId);
     if (!connector) return 'Missing Connector';
     if (nodeKindForConnector(connector) === 'llm') {
@@ -480,7 +485,6 @@
     setModelPrice(key, 'input', '');
     setModelPrice(key, 'output', '');
   }
-
 </script>
 
 {#snippet compactRun()}
@@ -509,7 +513,12 @@
 {/snippet}
 
 {#if statusNode}
-  <Dialog.Root open onOpenChange={open => { if (!open) statusId = null; }}>
+  <Dialog.Root
+    open
+    onOpenChange={(open) => {
+      if (!open) statusId = null;
+    }}
+  >
     <Dialog.Portal>
       <Dialog.Overlay class="gf-overlay" />
       <Dialog.Content class="modal gf-modal wf-status">
@@ -520,8 +529,17 @@
           {:else if workflowStore.probeError}
             {@render errorDetails(workflowStore.probeError)}
           {:else if statusItem}
-            <ReadRow label={statusItem.status === 'completed' ? 'Success' : statusItem.status === 'failed' ? 'Failed' : 'Incomplete'} value={formatDuration(statusItem.durationMs)} />
-            {#if statusItem.status === 'failed'}{@render errorDetails(statusItem.error || 'This node failed.')}{/if}
+            <ReadRow
+              label={statusItem.status === 'completed'
+                ? 'Success'
+                : statusItem.status === 'failed'
+                  ? 'Failed'
+                  : 'Incomplete'}
+              value={formatDuration(statusItem.durationMs)}
+            />
+            {#if statusItem.status === 'failed'}{@render errorDetails(
+                statusItem.error || 'This node failed.'
+              )}{/if}
             {#if statusItem.stopReason}<p>{stopReasonLabel(statusItem.stopReason)}</p>{/if}
             {#if stale}<p>Workflow changed since this Probe.</p>{/if}
           {:else if failedNode}
@@ -576,7 +594,9 @@
     </div>
   {:else if !workflowStore.draft}
     <div class="wf-loading">
-      <p class="note">Create a Node Graph in <a href="/graphs/">Node Graphs</a>, then pick it here to run a Probe.</p>
+      <p class="note">
+        Create a Node Graph in <a href="/graphs/">Node Graphs</a>, then pick it here to run a Probe.
+      </p>
     </div>
   {:else}
     <div
@@ -609,11 +629,17 @@
 
           <FieldGroup label="What runs" aside={nodeCount}>
             {#each executionIds as nodeId (nodeId)}
-              {@const node = workflowStore.draft?.nodes.find(n => n.id === nodeId)}
+              {@const node = workflowStore.draft?.nodes.find((n) => n.id === nodeId)}
               {#if node}
                 {@const detail = whatRunsValue(node)}
                 <div class="wf-step">
-                  <Pill>{node.operation === 'display' ? 'Display' : node.operation === 'toon-json' ? 'Convert' : badgeForConnector(connectorById(node.connectorId))}</Pill>
+                  <Pill>
+                    {node.operation === 'display'
+                      ? 'Display'
+                      : node.operation === 'toon-json'
+                        ? 'Convert'
+                        : badgeForConnector(connectorById(node.connectorId))}
+                  </Pill>
                   <div>
                     <strong>{node.name.trim() || node.id}</strong>
                     {#if detail}<div class="wf-meta">{detail}</div>{/if}
@@ -628,7 +654,8 @@
           <FieldGroup label="Sent with the prompt">
             <ReadRow label="Extras" value="Nothing else" />
             <p class="field-desc">
-              No output schema, response format, temperature or token limit. Provider defaults apply.
+              No output schema, response format, temperature or token limit. Provider defaults
+              apply.
             </p>
           </FieldGroup>
 
@@ -645,7 +672,10 @@
                   inputmode="decimal"
                   label="Input"
                   error={pricingError(key, 'input')}
-                  bind:value={() => String(workflowStore.pricing[key]?.input ?? ''), (raw: string) => setModelPrice(key, 'input', raw)}
+                  bind:value={
+                    () => String(workflowStore.pricing[key]?.input ?? ''),
+                    (raw: string) => setModelPrice(key, 'input', raw)
+                  }
                 >
                   {#snippet prefix()}<span>$</span>{/snippet}
                   {#snippet suffix()}<span class="unit">/ 1M in</span>{/snippet}
@@ -658,14 +688,19 @@
                   inputmode="decimal"
                   label="Output"
                   error={pricingError(key, 'output')}
-                  bind:value={() => String(workflowStore.pricing[key]?.output ?? ''), (raw: string) => setModelPrice(key, 'output', raw)}
+                  bind:value={
+                    () => String(workflowStore.pricing[key]?.output ?? ''),
+                    (raw: string) => setModelPrice(key, 'output', raw)
+                  }
                 >
                   {#snippet prefix()}<span>$</span>{/snippet}
                   {#snippet suffix()}<span class="unit">/ 1M out</span>{/snippet}
                 </Input>
               </div>
               {#if (workflowStore.pricing[key]?.input ?? null) !== null || (workflowStore.pricing[key]?.output ?? null) !== null}
-                <Button type="button" variant="link" onclick={() => clearPricing(key)}>Clear</Button>
+                <Button type="button" variant="link" onclick={() => clearPricing(key)}>
+                  Clear
+                </Button>
               {/if}
             {/each}
           </FieldGroup>
@@ -675,15 +710,14 @@
             aside={workflowStore.probeResult ? `${finishedClock} · ${wallLabel}` : 'No Probe yet'}
           >
             {#if workflowStore.probeResult}
-              <ProbeWaterfall
-                nodes={waterfallNodes}
-                probeNodes={workflowStore.probeResult.nodes}
-                onselect={selectNode}
-              />
               <div class="wf-legend">
                 {#each workflowStore.probeResult.nodes as item (item.nodeId)}
                   <ReadRow label={item.nodeName} value={formatDuration(item.durationMs)}>
-                    <span class="wf-swatch" data-kind={item.kind} data-failed={item.status === 'failed'}></span>
+                    <span
+                      class="wf-swatch"
+                      data-kind={item.kind}
+                      data-failed={item.status === 'failed'}
+                    ></span>
                   </ReadRow>
                 {/each}
               </div>
@@ -720,7 +754,12 @@
       </aside>
 
       {#if probeOpen}
-        <PanelResize label="Resize Probe panel" controls="wf-probe-panel" bind:width={panelWidth} min={280} />
+        <PanelResize
+          label="Resize Probe panel"
+          controls="wf-probe-panel"
+          bind:width={panelWidth}
+          min={280}
+        />
       {/if}
       <PanelKnob
         class="wf-knob"
@@ -733,7 +772,10 @@
 
       <section class="wf-col wf-col-result wf-result" aria-label="Result column">
         {#if displays.length}
-          <header class="wf-col-head"><h2 class="wf-col-title">Results</h2><span class="wf-col-spacer"></span>{@render compactRun()}</header>
+          <header class="wf-col-head">
+            <h2 class="wf-col-title">Results</h2>
+            <span class="wf-col-spacer"></span>{@render compactRun()}
+          </header>
           <div class="display-results">
             {#if !activeDisplays.length}
               <p class="note">No active Displays. Enable one in Node Graphs.</p>
@@ -745,14 +787,19 @@
               <p class="note">Run a Probe to see the active Displays.</p>
             {:else}
               {#if stale}<Pill>Workflow changed since this Probe</Pill>{/if}
-              {#each workflowStore.probeResult.nodes.filter(item => item.status === 'failed') as failure (failure.nodeId)}
-                {@render errorDetails(failure.error || 'This node failed.', failure.nodeName + ' · Error details')}
+              {#each workflowStore.probeResult.nodes.filter((item) => item.status === 'failed') as failure (failure.nodeId)}
+                {@render errorDetails(
+                  failure.error || 'This node failed.',
+                  failure.nodeName + ' · Error details'
+                )}
               {/each}
               {#each activeDisplays as display (display.id)}
                 {@const item = probeByNodeId[display.id]}
                 <article>
                   <h3>#{display.displayId} · {display.name}</h3>
-                  {#if item?.status === 'incomplete'}<Pill>Stopped · {stopReasonLabel(item.stopReason ?? '')}</Pill>{/if}
+                  {#if item?.status === 'incomplete'}<Pill>
+                      Stopped · {stopReasonLabel(item.stopReason ?? '')}
+                    </Pill>{/if}
                   {#if item}<pre class="wf-raw wf-viewer-box">{item.text ?? ''}</pre>
                   {:else}<p class="note">Not reached</p>{/if}
                 </article>
@@ -760,211 +807,241 @@
             {/if}
           </div>
         {:else}
-        <header class="wf-col-head">
-          <h2 class="wf-col-title">Result</h2>
-          {#if selectedNode}
-            <span class="wf-node-name">{selectedNode.name.trim() || selectedNode.id}</span>
-          {/if}
-          {#if selectedParse}
-            {#if selectedParse.kind === 'json'}
-              <Pill class="ok-pill">Parses as JSON</Pill>
-            {:else}
-              <Pill title={parsePillTitle()}>Text, not JSON</Pill>
+          <header class="wf-col-head">
+            <h2 class="wf-col-title">Result</h2>
+            {#if selectedNode}
+              <span class="wf-node-name">{selectedNode.name.trim() || selectedNode.id}</span>
             {/if}
-          {/if}
-          <span class="wf-col-spacer"></span>
-          {@render compactRun()}
-          {#if selectedProbe?.text}
-            <CopyButton label={copyLabel} text={copyText} />
-          {/if}
-        </header>
-
-        {#if workflowStore.probeError}
-          <p class="note error wf-probe-banner" role="alert">{workflowStore.probeError}</p>
-        {/if}
-
-        {#if selectedProbe && selectedProbe.status !== 'failed'}
-          <div class="wf-summary">
-            {#if stale}
-              <Pill class="wf-stale">Workflow changed since this Probe</Pill>
-            {/if}
-            <Pill>Latency <span class="mono">{formatDuration(selectedProbe.durationMs)}</span></Pill>
-            {#if selectedProbe.usage}
-              <Pill
-                title={selectedProbe.usage.inputTokens === null ? 'This Probe did not report token usage' : undefined}
-              >
-                Tokens
-                <span class="mono k">{formatTokens(selectedProbe.usage.inputTokens)}</span>
-                →
-                <span class="mono n">{formatTokens(selectedProbe.usage.outputTokens)}</span>
-                <span class="sigma">
-                  (Σ {formatTokens(selectedProbe.usage.totalTokens)})
-                </span>
-              </Pill>
-            {:else}
-              <Pill title="This Probe did not report token usage">Tokens —</Pill>
-            {/if}
-            {#if hasNodePrices && selectedNodeCost !== null}
-              <Pill class="inverted">Est. {formatCost(selectedNodeCost)}</Pill>
-            {/if}
-            {#if selectedProbe.modelId}
-              <Pill>Model <span class="mono">{selectedProbe.modelId}</span></Pill>
-            {/if}
-            {#if selectedProbe.promptVersion}
-              <Pill>Prompt <span class="mono">v{selectedProbe.promptVersion}</span></Pill>
-            {/if}
-            {#if selectedProbe.status === 'incomplete' && selectedProbe.stopReason}
-              <Pill class="running-pill">
-                Stopped: {stopReasonLabel(selectedProbe.stopReason)}
-                <span class="mono">{selectedProbe.stopReason}</span>
-              </Pill>
-            {/if}
-            {#if nullLines.length > 0}
-              <button type="button" class="wf-null-jump" aria-label={nullJumpAriaLabel} onclick={jumpNextNull}>
-                {nullLines.length} null<span class="sub">· next</span>
-              </button>
-            {/if}
-          </div>
-        {:else if selectedProbe && selectedProbe.status === 'failed'}
-          <div class="wf-summary">
-            <Pill>Latency <span class="mono">{formatDuration(selectedProbe.durationMs)}</span></Pill>
-          </div>
-        {/if}
-
-        <div class="wf-tabs">
-          <Tabs
-            label="Result views"
-            bind:value={workflowStore.resultTab}
-            items={[
-              { value: 'output', label: 'Output' },
-              { value: 'input', label: 'Input' }
-            ]}
-          />
-        </div>
-
-        <div class="wf-result-pane">
-          {#if workflowStore.probeBusy}
-            <div class="wf-running-status">
-              <LoadingStatus text={`Running Probe · ${formatDuration(elapsedMs)}`} />
-            </div>
-          {/if}
-
-          {#if !workflowStore.probeResult && !workflowStore.probeBusy}
-            <div class="wf-empty">
-              <Icon name="file" size={20} />
-              <p class="wf-empty-title">No Probe yet</p>
-              <p class="wf-empty-body">Choose a Document and run the Workflow. Each node's output appears here.</p>
-              <p class="wf-empty-hint">
-                <kbd>{isMac ? '⌘' : 'Ctrl'}</kbd><kbd>↵</kbd>
-              </p>
-            </div>
-          {:else if workflowStore.probeBusy && !selectedProbe?.text}
-            <form class="wf-viewer-box"><Skeleton rows={8} /></form>
-          {:else if selectedProbe?.status === 'failed'}
-            <div class="wf-viewer-box wf-result-inner" class:dimmed={workflowStore.probeBusy}>
-              {@render errorDetails(selectedProbe.error || 'This node failed.')}
-              {#if selectedProbe.error?.toLowerCase().includes('connector')}
-                <a href="/connectors/">Open Connectors</a>
+            {#if selectedParse}
+              {#if selectedParse.kind === 'json'}
+                <Pill class="ok-pill">Parses as JSON</Pill>
+              {:else}
+                <Pill title={parsePillTitle()}>Text, not JSON</Pill>
               {/if}
-              <p class="note">No output: the node failed, so nothing is shown.</p>
-            </div>
-          {:else if notReachedFailed}
-            <div class="wf-viewer-box wf-result-inner" class:dimmed={workflowStore.probeBusy}>
-              <p class="note">
-                Not reached: the Probe stopped at {notReachedFailed}.
+            {/if}
+            <span class="wf-col-spacer"></span>
+            {@render compactRun()}
+            {#if selectedProbe?.text}
+              <CopyButton label={copyLabel} text={copyText} />
+            {/if}
+          </header>
+
+          {#if workflowStore.probeError}
+            <p class="note error wf-probe-banner" role="alert">{workflowStore.probeError}</p>
+          {/if}
+
+          {#if selectedProbe && selectedProbe.status !== 'failed'}
+            <div class="wf-summary">
+              {#if stale}
+                <Pill class="wf-stale">Workflow changed since this Probe</Pill>
+              {/if}
+              <Pill>
+                Latency <span class="mono">{formatDuration(selectedProbe.durationMs)}</span>
+              </Pill>
+              {#if selectedProbe.usage}
+                <Pill
+                  title={selectedProbe.usage.inputTokens === null
+                    ? 'This Probe did not report token usage'
+                    : undefined}
+                >
+                  Tokens
+                  <span class="mono k">{formatTokens(selectedProbe.usage.inputTokens)}</span>
+                  →
+                  <span class="mono n">{formatTokens(selectedProbe.usage.outputTokens)}</span>
+                  <span class="sigma">
+                    (Σ {formatTokens(selectedProbe.usage.totalTokens)})
+                  </span>
+                </Pill>
+              {:else}
+                <Pill title="This Probe did not report token usage">Tokens —</Pill>
+              {/if}
+              {#if hasNodePrices && selectedNodeCost !== null}
+                <Pill class="inverted">Est. {formatCost(selectedNodeCost)}</Pill>
+              {/if}
+              {#if selectedProbe.modelId}
+                <Pill>Model <span class="mono">{selectedProbe.modelId}</span></Pill>
+              {/if}
+              {#if selectedProbe.promptVersion}
+                <Pill>Prompt <span class="mono">v{selectedProbe.promptVersion}</span></Pill>
+              {/if}
+              {#if selectedProbe.status === 'incomplete' && selectedProbe.stopReason}
+                <Pill class="running-pill">
+                  Stopped: {stopReasonLabel(selectedProbe.stopReason)}
+                  <span class="mono">{selectedProbe.stopReason}</span>
+                </Pill>
+              {/if}
+              {#if nullLines.length > 0}
                 <button
                   type="button"
-                  class="linkish"
-                  onclick={() => {
-                    if (failedNode) selectNode(failedNode.nodeId);
-                  }}
+                  class="wf-null-jump"
+                  aria-label={nullJumpAriaLabel}
+                  onclick={jumpNextNull}
                 >
-                  Select failed node
+                  {nullLines.length} null<span class="sub">· next</span>
                 </button>
-              </p>
-            </div>
-          {:else if workflowStore.resultTab === 'input'}
-            <div class="wf-viewer-box wf-result-inner wf-input-pane" class:dimmed={workflowStore.probeBusy}>
-              {#if selectedNode}
-                {@const connector = connectorById(selectedNode.connectorId)}
-                {@const kind = nodeKindForConnector(connector)}
-                {#if kind === 'llm'}
-                  {#each selectedNode.inputNodeIds as fromId (fromId)}
-                    {@const upstream = probeByNodeId[fromId]}
-                    <section class="wf-input-section">
-                      <h3 class="wf-input-head">
-                        <span class="wf-kind">{badgeForConnector(connectorById(workflowStore.draft?.nodes.find(n => n.id === fromId)?.connectorId ?? ''))}</span>
-                        {nodeLabel(fromId)}
-                      </h3>
-                      {#if upstream?.text}
-                        <MarkdownField fill value={upstream.text} class="embedded wf-md" />
-                      {:else}
-                        <p class="note">No output from this node.</p>
-                      {/if}
-                    </section>
-                  {:else}
-                    <p class="note">No upstream inputs.</p>
-                  {/each}
-                {:else}
-                  <ReadRow
-                    label="Document"
-                    value={workflowStore.probeDocument
-                      ? `${workflowStore.probeDocument.name} · ${(workflowStore.probeDocument.size / 1024).toFixed(1)} KB`
-                      : '—'}
-                  />
-                {/if}
               {/if}
             </div>
-          {:else if selectedProbe?.text}
-            <div class="wf-result-output" class:dimmed={workflowStore.probeBusy}>
-              {#if selectedParse?.kind === 'json'}
-                <header class="wf-output-subhead">
-                  <span class="wf-output-label">Output</span>
-                  <span class="wf-meta" title="Numbers and key order as JSON.parse reads them. Text shows the exact bytes.">
-                    {selectedParse.lines} lines · parsed view
-                  </span>
-                  <SegmentedControl
-                    label="Output view"
-                    bind:value={workflowStore.outputView}
-                    items={[
-                      { value: 'tree', label: 'Tree' },
-                      { value: 'text', label: 'Text' }
-                    ]}
-                  />
-                  <span class="wf-col-spacer"></span>
-                  {#if workflowStore.outputView === 'tree'}
-                    <Button type="button" variant="text" size="small" onclick={toggleTreeFold}>
-                      {treeExpandedAll ? 'Collapse all' : 'Expand all'}
-                    </Button>
-                  {/if}
-                </header>
-                {#if workflowStore.outputView === 'tree'}
-                  <div class="wf-json">
-                    <JSONViewer
-                      bind:this={jsonViewer}
-                      value={selectedParse.value}
-                      label={`${selectedNode?.name ?? 'Node'} output`}
-                      fill
-                      clampStrings={160}
-                      activeLine={activeNullLine}
-                    />
-                  </div>
-                {:else}
-                  <pre class="wf-raw wf-viewer-box">{selectedProbe.text}</pre>
-                {/if}
-              {:else}
-                <header class="wf-output-subhead">
-                  <span class="wf-output-label">Output</span>
-                </header>
-                <MarkdownField fill value={selectedProbe.text} class="embedded wf-md wf-viewer-box" />
-              {/if}
-            </div>
-          {:else}
-            <div class="wf-viewer-box wf-result-inner">
-              <p class="note">No output for this node.</p>
+          {:else if selectedProbe && selectedProbe.status === 'failed'}
+            <div class="wf-summary">
+              <Pill>
+                Latency <span class="mono">{formatDuration(selectedProbe.durationMs)}</span>
+              </Pill>
             </div>
           {/if}
-        </div>
+
+          <div class="wf-tabs">
+            <Tabs
+              label="Result views"
+              bind:value={workflowStore.resultTab}
+              items={[
+                { value: 'output', label: 'Output' },
+                { value: 'input', label: 'Input' }
+              ]}
+            />
+          </div>
+
+          <div class="wf-result-pane">
+            {#if workflowStore.probeBusy}
+              <div class="wf-running-status">
+                <LoadingStatus text={`Running Probe · ${formatDuration(elapsedMs)}`} />
+              </div>
+            {/if}
+
+            {#if !workflowStore.probeResult && !workflowStore.probeBusy}
+              <div class="wf-empty">
+                <Icon name="file" size={20} />
+                <p class="wf-empty-title">No Probe yet</p>
+                <p class="wf-empty-body">
+                  Choose a Document and run the Workflow. Each node's output appears here.
+                </p>
+                <p class="wf-empty-hint">
+                  <kbd>{isMac ? '⌘' : 'Ctrl'}</kbd><kbd>↵</kbd>
+                </p>
+              </div>
+            {:else if workflowStore.probeBusy && !selectedProbe?.text}
+              <form class="wf-viewer-box"><Skeleton rows={8} /></form>
+            {:else if selectedProbe?.status === 'failed'}
+              <div class="wf-viewer-box wf-result-inner" class:dimmed={workflowStore.probeBusy}>
+                {@render errorDetails(selectedProbe.error || 'This node failed.')}
+                {#if selectedProbe.error?.toLowerCase().includes('connector')}
+                  <a href="/connectors/">Open Connectors</a>
+                {/if}
+                <p class="note">No output: the node failed, so nothing is shown.</p>
+              </div>
+            {:else if notReachedFailed}
+              <div class="wf-viewer-box wf-result-inner" class:dimmed={workflowStore.probeBusy}>
+                <p class="note">
+                  Not reached: the Probe stopped at {notReachedFailed}.
+                  <button
+                    type="button"
+                    class="linkish"
+                    onclick={() => {
+                      if (failedNode) selectNode(failedNode.nodeId);
+                    }}
+                  >
+                    Select failed node
+                  </button>
+                </p>
+              </div>
+            {:else if workflowStore.resultTab === 'input'}
+              <div
+                class="wf-viewer-box wf-result-inner wf-input-pane"
+                class:dimmed={workflowStore.probeBusy}
+              >
+                {#if selectedNode}
+                  {@const connector = connectorById(selectedNode.connectorId)}
+                  {@const kind = nodeKindForConnector(connector)}
+                  {#if kind === 'llm'}
+                    {#each selectedNode.inputNodeIds as fromId (fromId)}
+                      {@const upstream = probeByNodeId[fromId]}
+                      <section class="wf-input-section">
+                        <h3 class="wf-input-head">
+                          <span class="wf-kind">
+                            {badgeForConnector(
+                              connectorById(
+                                workflowStore.draft?.nodes.find((n) => n.id === fromId)
+                                  ?.connectorId ?? ''
+                              )
+                            )}
+                          </span>
+                          {nodeLabel(fromId)}
+                        </h3>
+                        {#if upstream?.text}
+                          <MarkdownField fill value={upstream.text} class="embedded wf-md" />
+                        {:else}
+                          <p class="note">No output from this node.</p>
+                        {/if}
+                      </section>
+                    {:else}
+                      <p class="note">No upstream inputs.</p>
+                    {/each}
+                  {:else}
+                    <ReadRow
+                      label="Document"
+                      value={workflowStore.probeDocument
+                        ? `${workflowStore.probeDocument.name} · ${(workflowStore.probeDocument.size / 1024).toFixed(1)} KB`
+                        : '—'}
+                    />
+                  {/if}
+                {/if}
+              </div>
+            {:else if selectedProbe?.text}
+              <div class="wf-result-output" class:dimmed={workflowStore.probeBusy}>
+                {#if selectedParse?.kind === 'json'}
+                  <header class="wf-output-subhead">
+                    <span class="wf-output-label">Output</span>
+                    <span
+                      class="wf-meta"
+                      title="Numbers and key order as JSON.parse reads them. Text shows the exact bytes."
+                    >
+                      {selectedParse.lines} lines · parsed view
+                    </span>
+                    <SegmentedControl
+                      label="Output view"
+                      bind:value={workflowStore.outputView}
+                      items={[
+                        { value: 'tree', label: 'Tree' },
+                        { value: 'text', label: 'Text' }
+                      ]}
+                    />
+                    <span class="wf-col-spacer"></span>
+                    {#if workflowStore.outputView === 'tree'}
+                      <Button type="button" variant="text" size="small" onclick={toggleTreeFold}>
+                        {treeExpandedAll ? 'Collapse all' : 'Expand all'}
+                      </Button>
+                    {/if}
+                  </header>
+                  {#if workflowStore.outputView === 'tree'}
+                    <div class="wf-json">
+                      <JSONViewer
+                        bind:this={jsonViewer}
+                        value={selectedParse.value}
+                        label={`${selectedNode?.name ?? 'Node'} output`}
+                        fill
+                        clampStrings={160}
+                        activeLine={activeNullLine}
+                      />
+                    </div>
+                  {:else}
+                    <pre class="wf-raw wf-viewer-box">{selectedProbe.text}</pre>
+                  {/if}
+                {:else}
+                  <header class="wf-output-subhead">
+                    <span class="wf-output-label">Output</span>
+                  </header>
+                  <MarkdownField
+                    fill
+                    value={selectedProbe.text}
+                    class="embedded wf-md wf-viewer-box"
+                  />
+                {/if}
+              </div>
+            {:else}
+              <div class="wf-viewer-box wf-result-inner">
+                <p class="note">No output for this node.</p>
+              </div>
+            {/if}
+          </div>
         {/if}
       </section>
 
@@ -982,8 +1059,9 @@
               if (dragged && drawerHeight < Math.min(96, maxSize / 2)) drawerSize = 0;
             }}
             onkeydown={resizeKey}
-            onclick={event => {
-              if (!event.detail || !dragged) drawerSize = drawerHeight ? 0 : Math.round(height * 0.44);
+            onclick={(event) => {
+              if (!event.detail || !dragged)
+                drawerSize = drawerHeight ? 0 : Math.round(height * 0.44);
             }}
           >
             <Icon name="branch" size={15} />
@@ -991,36 +1069,56 @@
             <span class="wf-grip-mark" aria-hidden="true"></span>
             <span class="wf-chevron"><Icon name="chevron" size={14} /></span>
           </button>
-          <Button aria-controls="wf-graph"
+          <Button
+            aria-controls="wf-graph"
             onclick={() => {
               timeline = !drawerHeight || !timeline;
               if (!drawerHeight) drawerSize = Math.round(height * 0.44);
-            }}>{timeline && drawerHeight ? 'Graph' : 'Timeline'}</Button>
-          <a class="wf-edit-graph" href="/graphs/editor/?id={encodeURIComponent(workflowStore.draft.workflowId ?? '')}">
+            }}
+          >
+            {timeline && drawerHeight ? 'Graph' : 'Timeline'}
+          </Button>
+          <a
+            class="wf-edit-graph"
+            href="/graphs/editor/?id={encodeURIComponent(workflowStore.draft.workflowId ?? '')}"
+          >
             Edit in Node Graphs
           </a>
         </header>
-        <div id="wf-graph" class="graph-outer" style:height={drawerHeight + 'px'} hidden={!drawerHeight}>
+        <div
+          id="wf-graph"
+          class="graph-outer"
+          style:height={drawerHeight + 'px'}
+          hidden={!drawerHeight}
+        >
           {#if drawerHeight}
             {#if timeline}
               {#key workflowStore.probeBusy || workflowStore.probeResult}
-                <ProbeTimeline nodes={workflowStore.probeResult?.nodes ?? []} busy={workflowStore.probeBusy}
+                <ProbeTimeline
+                  nodes={workflowStore.probeResult?.nodes ?? []}
+                  busy={workflowStore.probeBusy}
                   {costFor}
-                  selected={workflowStore.selectedNodeId} onselect={selectNode} />
+                  selected={workflowStore.selectedNodeId}
+                  onselect={selectNode}
+                />
               {/key}
             {:else}
               {#key workflowStore.selection}
                 <GraphCanvas
                   nodes={drawerNodes}
                   onposition={(id: string, position: GraphPosition) => {
-                    drawerNodes = drawerNodes.map(node => node.id === id ? { ...node, position } : node);
+                    drawerNodes = drawerNodes.map((node) =>
+                      node.id === id ? { ...node, position } : node
+                    );
                   }}
                   {connectorById}
                   selectedId={workflowStore.selectedNodeId}
                   outcomes={dagOutcomes}
                   sinkIds={workflowStore.probeSinkIds}
                   onselect={selectNode}
-                  onstatus={(id: string) => { statusId = id; }}
+                  onstatus={(id: string) => {
+                    statusId = id;
+                  }}
                   label="Workflow graph preview"
                 />
               {/key}
@@ -1164,9 +1262,15 @@
     border-radius: 4px;
     background: var(--ufg3);
   }
-  .wf-grip:is(:hover, :focus-visible, :active) .wf-grip-mark { background: var(--key); }
-  .wf-chevron { display: flex; }
-  .wf-grip[aria-expanded="false"] .wf-chevron { rotate: 180deg; }
+  .wf-grip:is(:hover, :focus-visible, :active) .wf-grip-mark {
+    background: var(--key);
+  }
+  .wf-chevron {
+    display: flex;
+  }
+  .wf-grip[aria-expanded='false'] .wf-chevron {
+    rotate: 180deg;
+  }
   .wf-step {
     display: grid;
     grid-template-columns: max-content minmax(0, 1fr);
@@ -1175,8 +1279,14 @@
     gap: 8px;
     overflow-wrap: anywhere;
   }
-  .wf-step strong { font-weight: 600; color: var(--ufg); }
-  .wf-step .wf-meta { margin-block-start: 3px; line-height: 1.45; }
+  .wf-step strong {
+    font-weight: 600;
+    color: var(--ufg);
+  }
+  .wf-step .wf-meta {
+    margin-block-start: 3px;
+    line-height: 1.45;
+  }
   .wf-error label {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
@@ -1193,8 +1303,15 @@
     resize: vertical;
     user-select: text;
   }
-  .wf-price-caption, :global(.wf-status) { overflow-wrap: anywhere; }
-  .wf-step > div { min-inline-size: 0; justify-self: end; text-align: end; }
+  .wf-price-caption,
+  :global(.wf-status) {
+    overflow-wrap: anywhere;
+  }
+  .wf-step > div {
+    min-inline-size: 0;
+    justify-self: end;
+    text-align: end;
+  }
   .wf-col {
     display: flex;
     flex-direction: column;
@@ -1235,9 +1352,18 @@
     color: var(--ufg);
     text-decoration: underline;
   }
-  .graph-outer { overflow: clip; }
-  .display-results { overflow: auto; min-height: 0; padding: 16px; }
-  .display-results pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+  .graph-outer {
+    overflow: clip;
+  }
+  .display-results {
+    overflow: auto;
+    min-height: 0;
+    padding: 16px;
+  }
+  .display-results pre {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
   .wf-col-result {
     background: var(--uresult);
     overflow: auto;
@@ -1505,8 +1631,9 @@
       transition: grid-template-columns var(--duration-sidebar) var(--ease-out);
     }
     .animateProbe .wf-col-probe {
-      transition: translate var(--duration-sidebar) var(--ease-out),
-                  visibility var(--duration-sidebar) allow-discrete;
+      transition:
+        translate var(--duration-sidebar) var(--ease-out),
+        visibility var(--duration-sidebar) allow-discrete;
     }
     .animateProbe:not(:has(:global(.panel-resize:active))) :global(.wf-knob) {
       transition: translate var(--duration-sidebar) var(--ease-out);
@@ -1538,12 +1665,17 @@
   }
 
   @container (width < 720px) {
-    .wf-workbench :global(.panel-resize) { display: none; }
+    .wf-workbench :global(.panel-resize) {
+      display: none;
+    }
     .wf-workbench {
       --probe-width: min(300px, 100cqi - 16px);
       grid-template-columns: var(--rail-width) minmax(0, 1fr);
     }
-    .wf-col-result, .wf-drawer { grid-column: 2; }
+    .wf-col-result,
+    .wf-drawer {
+      grid-column: 2;
+    }
     .wf-col-probe {
       position: absolute;
       z-index: 2;
@@ -1559,12 +1691,23 @@
       block-size: auto;
       padding-block: 8px;
     }
-    .wf-saved { min-inline-size: 0; flex: 1 1 150px; }
-    .wf-grip { padding-inline: 12px; }
-    .wf-edit-graph { font-size: 11px; }
+    .wf-saved {
+      min-inline-size: 0;
+      flex: 1 1 150px;
+    }
+    .wf-grip {
+      padding-inline: 12px;
+    }
+    .wf-edit-graph {
+      font-size: 11px;
+    }
   }
   @container (width < 480px) {
-    .wf-drawer-bar { flex-wrap: wrap; }
-    .wf-grip-mark { display: none; }
+    .wf-drawer-bar {
+      flex-wrap: wrap;
+    }
+    .wf-grip-mark {
+      display: none;
+    }
   }
 </style>
