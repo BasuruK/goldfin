@@ -281,7 +281,7 @@ describe('Workflow operation payloads', () => {
         new Headers(init.headers).get('content-type'),
         'application/json; charset=utf-8'
       );
-      assert.equal(typeof init.body, 'string');
+      assert.ok(typeof init.body === 'string');
       assert.deepEqual(JSON.parse(init.body), { name: 'Invoices', nodes: saved.nodes });
       return jsonResponse(201, saved);
     });
