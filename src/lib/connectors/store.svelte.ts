@@ -13,6 +13,7 @@ import { ApiError } from '../request-core.ts';
 import {
   createConnector,
   deleteConnector,
+  foundryOpenAiBaseUrl,
   listConnectors,
   planSave,
   updateConnector,
@@ -38,6 +39,8 @@ export interface ConnectorStoreState {
   saving: boolean;
   saveError: string;
   saveErrorField: SaveErrorField | null;
+  /** The `/openai/v1` base URL Save is waiting for the operator to accept. */
+  pendingBaseUrl: string | null;
   saveNotice: string;
   deleteError: string;
   deletingId: string | null;
@@ -57,6 +60,7 @@ export const connectorStore = $state<ConnectorStoreState>({
   saving: false,
   saveError: '',
   saveErrorField: null,
+  pendingBaseUrl: null,
   saveNotice: '',
   deleteError: '',
   deletingId: null,
@@ -131,6 +135,7 @@ export function closeDialog(): void {
   connectorStore.saving = false;
   connectorStore.saveError = '';
   connectorStore.saveErrorField = null;
+  connectorStore.pendingBaseUrl = null;
   beginDraftSession();
 }
 
@@ -189,6 +194,17 @@ function replaceConnectorInList(saved: SavedConnector, created: boolean): void {
     : connectorStore.connectors.map(entry => (entry.id === saved.id ? saved : entry));
 }
 
+/** Holds Save on an invalid draft, or until the operator accepts a Foundry `/openai/v1` base URL. */
+function saveHeld(draft: ConnectorRecord, plan: SavePlan): boolean {
+  if (plan.kind === 'invalid') {
+    connectorStore.saveError = plan.message;
+    connectorStore.saveErrorField = plan.field;
+    return true;
+  }
+  connectorStore.pendingBaseUrl = foundryOpenAiBaseUrl(draft);
+  return connectorStore.pendingBaseUrl !== null;
+}
+
 export async function saveDraft(): Promise<void> {
   const draft = connectorStore.draft;
   if (!draft || connectorStore.saving) return;
@@ -197,11 +213,7 @@ export async function saveDraft(): Promise<void> {
     editing,
     hasStoredCredential: editing && connectorStore.editingHasCredential
   });
-  if (plan.kind === 'invalid') {
-    connectorStore.saveError = plan.message;
-    connectorStore.saveErrorField = plan.field;
-    return;
-  }
+  if (saveHeld(draft, plan)) return;
   connectorStore.saving = true;
   connectorStore.saveError = '';
   connectorStore.saveErrorField = null;
@@ -220,6 +232,21 @@ export async function saveDraft(): Promise<void> {
     connectorStore.saveError =
       error instanceof ApiError ? error.message : 'Could not save the Connector. Try again.';
   }
+}
+
+/** Accepts the `/openai/v1` base URL and saves. */
+export async function confirmPendingBaseUrl(): Promise<void> {
+  const draft = connectorStore.draft;
+  const baseUrl = connectorStore.pendingBaseUrl;
+  connectorStore.pendingBaseUrl = null;
+  if (!draft || !baseUrl) return;
+  // Not patchDraft: a base URL change there turns every model off, and the operator already chose them.
+  connectorStore.draft = { ...draft, baseUrl };
+  await saveDraft();
+}
+
+export function dismissPendingBaseUrl(): void {
+  connectorStore.pendingBaseUrl = null;
 }
 
 export async function removeConnector(id: string): Promise<void> {

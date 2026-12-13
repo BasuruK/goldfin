@@ -4,6 +4,7 @@ import { ApiError } from '../../src/lib/request-core.ts';
 import {
   createConnector,
   deleteConnector,
+  foundryOpenAiBaseUrl,
   listConnectors,
   planSave,
   updateConnector,
@@ -423,5 +424,31 @@ describe('validateDraft', () => {
       validateDraft({ ...draft, baseUrl: 'https://example.com/x?sig2=v&page=1', credential: 'secret', credentialLabel: 'Prod' }),
       null
     );
+  });
+});
+
+describe('foundryOpenAiBaseUrl', () => {
+  const foundryLlm = { providerType: 'azure_foundry', kind: 'llm' } as const;
+
+  it('appends /openai/v1 to a bare Foundry LLM host', () => {
+    assert.equal(
+      foundryOpenAiBaseUrl({ ...foundryLlm, baseUrl: ' https://r.services.ai.azure.com/ ' }),
+      'https://r.services.ai.azure.com/openai/v1'
+    );
+    assert.equal(
+      foundryOpenAiBaseUrl({ ...foundryLlm, baseUrl: 'https://r.services.ai.azure.com/api//' }),
+      'https://r.services.ai.azure.com/api/openai/v1'
+    );
+  });
+
+  it('leaves a URL that already ends in /openai/v1', () => {
+    assert.equal(foundryOpenAiBaseUrl({ ...foundryLlm, baseUrl: 'https://r.services.ai.azure.com/openai/v1/' }), null);
+    assert.equal(foundryOpenAiBaseUrl({ ...foundryLlm, baseUrl: 'https://r.services.ai.azure.com/OpenAI/V1' }), null);
+  });
+
+  it('leaves Foundry OCR, other providers, and unparseable URLs alone', () => {
+    assert.equal(foundryOpenAiBaseUrl({ providerType: 'azure_foundry', kind: 'ocr', baseUrl: 'https://r.services.ai.azure.com' }), null);
+    assert.equal(foundryOpenAiBaseUrl({ providerType: 'openai', kind: 'llm', baseUrl: 'https://api.openai.com' }), null);
+    assert.equal(foundryOpenAiBaseUrl({ ...foundryLlm, baseUrl: 'not a url' }), null);
   });
 });

@@ -103,6 +103,33 @@ test('editing an LLM Connector can change enabled models', async ({ page }) => {
   });
 });
 
+test('editing a Foundry LLM Connector on a bare host adds /openai/v1 and keeps its models and key', async ({ page }) => {
+  const api = await mockConnectorApi(page, {
+    saved: [{
+      id: 'c-foundry',
+      name: 'Foundry',
+      providerType: 'azure_foundry',
+      kind: 'llm',
+      baseUrl: 'https://my-resource.services.ai.azure.com',
+      llmApiMode: 'chat_completions',
+      credentialLabel: 'Prod',
+      credentialSetAt: '2026-01-01T00:00:00.000Z',
+      models: [{ id: 'gpt-prod', enabled: true }]
+    }]
+  });
+  await page.goto('/connectors/');
+  await connectorCard(page, 'Foundry').getByRole('button', { name: 'Edit Foundry', exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('button', { name: 'Save changes', exact: true }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Add and save', exact: true }).click();
+  await expect(dialog).toBeHidden();
+  expect(api.puts[0]?.body).toMatchObject({
+    baseUrl: 'https://my-resource.services.ai.azure.com/openai/v1',
+    models: [{ id: 'gpt-prod', enabled: true }]
+  });
+  expect(api.puts[0]?.body).not.toHaveProperty('credential');
+});
+
 test('cancel after edit resets before opening Add connector', async ({ page }) => {
   await mockConnectorApi(page, { saved: [savedConnector] });
   await page.goto('/connectors/');

@@ -231,6 +231,19 @@ function baseUrlProblem(draft: SaveDraft, hasStoredCredential = false): string |
   return null;
 }
 
+const FOUNDRY_OPENAI_PATH = '/openai/v1';
+
+/** The base URL with `/openai/v1` appended when a Foundry LLM Connector lacks it, else `null`. */
+export function foundryOpenAiBaseUrl(draft: Pick<ConnectorRecord, 'providerType' | 'kind' | 'baseUrl'>): string | null {
+  if (draft.providerType !== AZURE_FOUNDRY_PROVIDER_TYPE || draft.kind !== 'llm') return null;
+  const url = parseHttpUrl(draft.baseUrl.trim());
+  if (!url) return null;
+  const path = url.pathname.replace(/\/+$/, '');
+  if (path.toLowerCase().endsWith(FOUNDRY_OPENAI_PATH)) return null;
+  url.pathname = path + FOUNDRY_OPENAI_PATH;
+  return url.toString();
+}
+
 /**
  * Mirrors the API's rules so a rejection is field-level rather than opaque.
  */

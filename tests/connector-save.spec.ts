@@ -140,6 +140,46 @@ test('Azure Foundry saves an LLM Connector and restores its kind for editing', a
   await expect(kind).toHaveText('LLM');
 });
 
+test('Azure Foundry LLM Save asks to add /openai/v1 to a bare host', async ({ page }) => {
+  const api = await mockConnectorApi(page);
+  await page.goto('/connectors/');
+  await page.getByRole('button', { name: 'Add connector', exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  await selectProvider(dialog, 'Azure Foundry');
+  await dialog.getByLabel('Connector kind', { exact: true }).click();
+  await page.getByRole('option', { name: 'LLM', exact: true }).click();
+  await dialog.getByLabel('Name', { exact: true }).fill('Foundry prod');
+  const baseUrl = dialog.getByLabel('Base URL', { exact: true });
+  await baseUrl.fill('https://my-resource.services.ai.azure.com/');
+  await dialog.getByLabel('API Key', { exact: true }).fill('secret-token');
+  await dialog.getByLabel('Credential label', { exact: true }).fill('Prod key');
+  await dialog.getByLabel('Model ID', { exact: true }).fill('gpt-prod');
+  await dialog.getByLabel('Model ID', { exact: true }).press('Enter');
+  await dialog.getByRole('switch', { name: 'gpt-prod', exact: true }).click();
+
+  await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+  const confirm = page.getByRole('alertdialog');
+  await expect(confirm).toContainText('https://my-resource.services.ai.azure.com/openai/v1');
+  await confirm.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(confirm).toBeHidden();
+  await expect(dialog).toBeVisible();
+  await expect(baseUrl).toHaveValue('https://my-resource.services.ai.azure.com/');
+  expect(api.posts).toEqual([]);
+
+  await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+  await confirm.getByRole('button', { name: 'Add and save', exact: true }).click();
+  await expect(dialog).toBeHidden();
+  expect(api.posts).toEqual([{
+    name: 'Foundry prod',
+    providerType: 'azure_foundry',
+    kind: 'llm',
+    baseUrl: 'https://my-resource.services.ai.azure.com/openai/v1',
+    credential: 'secret-token',
+    credentialLabel: 'Prod key',
+    models: [{ id: 'gpt-prod', enabled: true }]
+  }]);
+});
+
 test('LLM save posts every manual model id with its enabled state', async ({ page }) => {
   const api = await mockConnectorApi(page);
   await page.goto('/connectors/');

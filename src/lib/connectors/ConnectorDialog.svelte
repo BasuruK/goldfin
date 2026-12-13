@@ -3,6 +3,7 @@
   import {
     DialogBody,
     Button,
+    ConfirmDialog,
     LoadingButton,
     DialogHeader,
     Input,
@@ -12,7 +13,9 @@
   import ModelPanel from './ModelPanel.svelte';
   import {
     closeDialog,
+    confirmPendingBaseUrl,
     connectorStore,
+    dismissPendingBaseUrl,
     patchDraft,
     saveDraft,
     setDraftProviderType
@@ -230,6 +233,13 @@
             >
               Save
             </LoadingButton>
+            <ConfirmDialog
+              bind:open={() => connectorStore.pendingBaseUrl !== null, next => { if (!next) dismissPendingBaseUrl(); }}
+              title="Add /openai/v1 to the Base URL?"
+              description={`Foundry LLM requests go to the Base URL ending in /openai/v1. Save with ${connectorStore.pendingBaseUrl ?? ''}?`}
+              action="Add and save"
+              onConfirm={confirmPendingBaseUrl}
+            />
           </div>
         </div>
         </div>
