@@ -303,6 +303,36 @@ test('runs a Workflow Probe and renders node outputs', async ({ page }) => {
   await expect(page.getByText('Known OCR text')).toBeVisible();
 });
 
+test('timeline replays locally, pauses and shows node usage on focus', async ({ page }) => {
+  const { workflows } = await mockWorkflowFixtures(page);
+  let calls = 0;
+  await page.route('**/api/v1/workflows/**/probe', async (route) => {
+    calls++;
+    const nodes = defaultProbeNodes(linearWorkflowNodes()).map((node) => ({
+      ...node,
+      durationMs: 5000
+    }));
+    await route.fulfill({ json: { workflowId: 'w1', nodes } });
+  });
+  await saveLinearWorkflow(page, workflows);
+  await attachFixtureDocument(page);
+  await clickRunProbe(page);
+  await page.getByRole('button', { name: 'Timeline' }).click();
+  const timeline = page.getByRole('group', { name: 'Node execution timeline' });
+  await expect(timeline.locator('.cursor')).toHaveText('10s');
+  await timeline.getByRole('button', { name: /^Extract,/ }).focus();
+  await expect(timeline.getByRole('tooltip')).toContainText('1,753 tokens');
+  await page.keyboard.press('Escape');
+  await expect(timeline.getByRole('tooltip')).toHaveCount(0);
+  await timeline.getByText('2x', { exact: true }).click();
+  await timeline.getByRole('button', { name: 'Replay timeline' }).click();
+  await timeline.getByRole('button', { name: 'Pause timeline' }).click();
+  await expect(timeline.locator('.cursor')).not.toHaveText('10s');
+  await timeline.getByRole('button', { name: 'Resume timeline' }).click();
+  await expect(timeline.getByRole('button', { name: 'Pause timeline' })).toBeVisible();
+  expect(calls).toBe(1);
+});
+
 test('shows stopReason on an incomplete LLM node', async ({ page }) => {
   const { workflows } = await mockWorkflowFixtures(page);
   await page.route('**/api/v1/workflows/**/probe', async (route) => {
@@ -668,6 +698,40 @@ test('probe panel knob at 1440 and compact run when closed', async ({ page }) =>
   await expect(page.getByRole('button', { name: 'Run', exact: true })).toBeVisible();
 });
 
+for (const width of [1440, 375]) {
+  test(
+    'Probe rail stays centered and keyboard toggles are immediate at ' + width,
+    async ({ page }) => {
+      await page.setViewportSize({ width, height: 820 });
+      const { workflows } = await mockWorkflowFixtures(page);
+      await saveLinearWorkflow(page, workflows);
+      const panel = page.locator('#wf-probe-panel');
+      const knob = page.locator('.wf-knob');
+      const area = (await page.locator('.wf-workbench').boundingBox())!;
+      const result = page.getByLabel('Result column');
+      if (width === 375) await knob.press('Enter');
+      await knob.click();
+      await expect(knob).toHaveAttribute('aria-expanded', 'false');
+      await expect(panel).toHaveAttribute('inert', '');
+      await expect(panel).toBeHidden();
+      const box = (await knob.boundingBox())!;
+      expect(box.x + box.width / 2 - area.x).toBeCloseTo(10);
+      expect(box.y + box.height / 2 - area.y).toBeCloseTo(area.height / 2);
+      expect((await result.boundingBox())!.x - area.x).toBeCloseTo(20);
+      await knob.press('Enter');
+      await expect(knob).toHaveAttribute('aria-expanded', 'true');
+      expect(await panel.evaluate((el) => el.getAnimations().length)).toBe(0);
+      const open = (await panel.boundingBox())!;
+      expect(open.width).toBe(300);
+      expect(open.x).toBeCloseTo(area.x);
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await knob.click();
+      expect(await panel.evaluate((el) => el.getAnimations().length)).toBe(0);
+      await expect(panel).toBeHidden();
+    }
+  );
+}
+
 test('probe panel starts closed at 1024', async ({ page }) => {
   await page.setViewportSize({ width: 1024, height: 800 });
   const { workflows } = await mockWorkflowFixtures(page);
@@ -705,4 +769,249 @@ test('stop aborts an in-flight probe', async ({ page }) => {
   await page.getByRole('button', { name: /^Stop:/ }).click();
   release();
   await expect(page.getByText(/Probe stopped/i)).toBeVisible();
+});
+test('shows only active Displays, ordered by number even when the selected node changes', async ({
+  page
+}) => {
+  const { workflows } = await mockWorkflowFixtures(page);
+  const displays = [10, 1, 2].map((displayId) => ({
+    displayId,
+    id: 'd' + displayId,
+    operation: 'display',
+    inactive: displayId === 1,
+    connectorId: '',
+    inputNodeIds: ['n2'],
+    name: 'Result ' + displayId
+  }));
+  await openSeededWorkflow(page, workflows, [...linearWorkflowNodes(), ...displays]);
+  await attachFixtureDocument(page);
+  await clickRunProbe(page);
+  const results = page.getByLabel('Result column');
+  await expect(results.locator('article h3')).toHaveText(['#2 · Result 2', '#10 · Result 10']);
+  await openDrawer(page);
+  await page.locator('button.graph-node').filter({ hasText: 'OCR' }).click();
+  await expect(results.locator('pre')).toHaveText(['Parsed LLM text', 'Parsed LLM text']);
+  await expect(results).not.toContainText('Known OCR text');
+});
+
+test('What runs handles worst case data and missing model details', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 860 });
+  const { workflows } = await mockWorkflowFixtures(page);
+  const [ocr, llm] = linearWorkflowNodes();
+  assert.ok(ocr && llm);
+  const worst = [
+    { ...ocr, name: '財務部門 · 請求書の読み取り 📄' },
+    {
+      ...llm,
+      name: 'InternationalInvoiceExtractionForNorthwindIndustrialSuppliesAndDistributionEurope',
+      modelId: 'northwind-production-accounts-payable-invoice-extraction-west-europe-2026-10-21',
+      format: 'toon'
+    },
+    { id: 'c', name: 'T', connectorId: '', operation: 'toon-json', inputNodeIds: [llm.id] },
+    {
+      id: 'd',
+      name: 'Résumé',
+      connectorId: '',
+      operation: 'display',
+      displayId: 1042,
+      inactive: true,
+      inputNodeIds: ['c']
+    }
+  ];
+  const cases = [
+    linearWorkflowNodes(),
+    worst,
+    [],
+    [ocr],
+    Array.from({ length: 1000 }, (_, i) => ({ ...ocr, id: String(i), name: 'Invoice ' + i }))
+  ];
+  workflows.push(
+    ...cases.map((nodes, i) => ({
+      id: 'case' + i,
+      name: ['Demo data', 'Worst case', 'Empty', 'One', '1000 rows'][i]!,
+      nodes,
+      createdAt: CREATED,
+      updatedAt: CREATED
+    }))
+  );
+  const group = page.locator('section.section-group').filter({ hasText: 'What runs' });
+  for (const [i, nodes] of cases.entries()) {
+    await page.goto('/workflows/?graph=case' + i);
+    await expect(group).toBeVisible();
+    if (i === 1) {
+      await expect(group).toContainText('TOON → JSON');
+      await expect(group).toContainText('#1042 · Inactive');
+    }
+    await expect(group.locator('.asideline')).toHaveText(
+      nodes.length === 1 ? '1 node' : nodes.length + ' nodes'
+    );
+    await expect(group).not.toContainText('Unset');
+    expect(await group.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+  }
+});
+
+test('bottom drawer resizes, stays centered and leaves room for Results', async ({ page }) => {
+  await page.setViewportSize({ width: 1500, height: 850 });
+  const { workflows } = await mockWorkflowFixtures(page);
+  await saveLinearWorkflow(page, workflows);
+  const panel = page.getByLabel('Probe panel', { exact: true });
+  const graph = page.getByLabel('Workflow nodes', { exact: true });
+  const result = page.getByLabel('Result column');
+  const divider = page.getByRole('button', { name: /^Nodes / });
+  const centered = async () => {
+    await expect
+      .poll(() =>
+        page.locator('.graph-outer').evaluate((el) => {
+          const outer = el.getBoundingClientRect();
+          const cards = Array.from(el.querySelectorAll('.graph-node'), (card) =>
+            card.getBoundingClientRect()
+          );
+          const x = Math.min(...cards.map((r) => r.left)) + Math.max(...cards.map((r) => r.right));
+          const y = Math.min(...cards.map((r) => r.top)) + Math.max(...cards.map((r) => r.bottom));
+          return Math.abs(x - outer.left - outer.right) + Math.abs(y - outer.top - outer.bottom);
+        })
+      )
+      .toBeLessThan(5);
+  };
+  await expect(divider).toHaveAttribute('aria-expanded', 'false');
+  expect((await panel.boundingBox())!.x).toBeLessThan((await result.boundingBox())!.x);
+  const box = (await divider.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + 20);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2, 30, { steps: 10 });
+  await page.mouse.up();
+  await expect(divider).toHaveAttribute('aria-expanded', 'true');
+  expect((await result.boundingBox())!.height).toBeGreaterThanOrEqual(150);
+  await centered();
+  const tall = (await graph.boundingBox())!.height;
+  await divider.press('ArrowDown');
+  await expect.poll(async () => (await graph.boundingBox())!.height).toBe(tall - 48);
+  await centered();
+  await page.getByRole('button', { name: 'Hide Probe panel' }).click();
+  await centered();
+  await page.setViewportSize({ width: 375, height: 750 });
+  await centered();
+  await divider.press('Home');
+  await expect(divider).toHaveAttribute('aria-expanded', 'false');
+  await divider.press('Enter');
+  await centered();
+  await page.setViewportSize({ width: 667, height: 320 });
+  await centered();
+  const grip = (await divider.boundingBox())!;
+  await page.mouse.move(grip.x + grip.width / 2, grip.y + 20);
+  await page.mouse.down();
+  await page.mouse.move(grip.x + grip.width / 2, 319, { steps: 6 });
+  await page.mouse.up();
+  await expect(page.locator('.graph-outer')).toBeHidden();
+});
+
+test('Probe preference survives refresh and overrides the initial viewport default', async ({
+  page
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const { workflows } = await mockWorkflowFixtures(page);
+  await saveLinearWorkflow(page, workflows);
+  await page.getByRole('button', { name: 'Hide Probe panel' }).click();
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Show Probe panel' })).toBeVisible();
+  await page.getByRole('button', { name: 'Show Probe panel' }).click();
+  await page.setViewportSize({ width: 1024, height: 800 });
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Hide Probe panel' })).toBeVisible();
+});
+
+test('drawer pans, zooms and moves nodes without changing the saved graph', async ({ page }) => {
+  const { workflows, writes } = await mockWorkflowFixtures(page);
+  await saveLinearWorkflow(page, workflows);
+  await openDrawer(page);
+  const pane = page.locator('.graph-outer');
+  const first = pane.locator('.graph-node').first();
+  const second = pane.locator('.graph-node').last();
+  await expect(second).toBeVisible();
+  const drag = async (x: number, y: number, dx: number) => {
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + dx, y, { steps: 10 });
+    await page.mouse.up();
+  };
+  const area = (await pane.boundingBox())!;
+  const before = (await first.boundingBox())!;
+  await drag(area.x + 70, area.y + 30, 60);
+  await expect.poll(async () => (await first.boundingBox())!.x - before.x).toBeCloseTo(60, 0);
+  const start = (await first.boundingBox())!;
+  const other = (await second.boundingBox())!;
+  await drag(start.x + start.width / 2, start.y + start.height / 2, -85);
+  // Svelte Flow starts moving after the pointer crosses its drag threshold.
+  await expect.poll(async () => start.x - (await first.boundingBox())!.x).toBeGreaterThan(70);
+  const moved = (await first.boundingBox())!;
+  await first.click();
+  await second.click();
+  expect((await first.boundingBox())!.x).toBeCloseTo(moved.x, 0);
+  expect((await second.boundingBox())!.x).toBeCloseTo(other.x, 0);
+  await page.mouse.move(area.x + 100, area.y + 60);
+  await page.mouse.wheel(0, -120);
+  await expect.poll(async () => (await first.boundingBox())!.width).toBeGreaterThan(start.width);
+  await page.getByRole('button', { name: /^Nodes / }).click();
+  await openDrawer(page);
+  await expect
+    .poll(async () => (await second.boundingBox())!.x - (await first.boundingBox())!.x)
+    .toBeGreaterThan(60);
+  expect(writes).toHaveLength(0);
+});
+
+test('TOON failure shows the full parser message in Results and node status', async ({ page }) => {
+  const { workflows } = await mockWorkflowFixtures(page);
+  const [ocr, llm] = linearWorkflowNodes();
+  assert.ok(ocr && llm);
+  const nodes = [
+    ocr,
+    { ...llm, format: 'toon' },
+    { id: 'c', name: 'Convert', connectorId: '', operation: 'toon-json', inputNodeIds: [llm.id] },
+    {
+      id: 'd',
+      name: 'Output',
+      connectorId: '',
+      operation: 'display',
+      displayId: 1,
+      inputNodeIds: ['c']
+    }
+  ];
+  const error =
+    'Could not convert the TOON response to JSON.\nline 24: duplicate sibling key "' +
+    'amount'.repeat(80) +
+    '"';
+  await page.route('**/api/v1/workflows/**/probe', (route) =>
+    route.fulfill({
+      json: {
+        workflowId: 'w1',
+        nodes: [
+          {
+            nodeId: 'c',
+            nodeName: 'Convert',
+            kind: 'toon-json',
+            status: 'failed',
+            durationMs: 1,
+            error
+          }
+        ]
+      }
+    })
+  );
+  await openSeededWorkflow(page, workflows, nodes);
+  await attachFixtureDocument(page);
+  await clickRunProbe(page);
+  await expect(page.getByLabel('Convert · Error details')).toHaveValue(error);
+  await openDrawer(page);
+  await page.getByRole('button', { name: /Convert, TOON.*Failed/ }).click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'View status' }).click();
+  const details = page
+    .getByRole('dialog', { name: 'Execution status' })
+    .getByLabel('Error details');
+  await expect(details).toHaveValue(error);
+  await expect(details).not.toBeEditable();
+  expect(
+    await details.evaluate(
+      (el) => el.scrollHeight > el.clientHeight && el.scrollWidth <= el.clientWidth
+    )
+  ).toBe(true);
 });
