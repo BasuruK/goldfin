@@ -691,3 +691,77 @@ func createPromptVersion(t *testing.T, h http.Handler, promptID, content string)
 	}
 	return promptID, created.LatestVersion.Version
 }
+
+func TestWorkflowDisplaysAndConversion(t *testing.T) {
+	calls := 0
+	h := newHandler(t, roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		calls++
+		if strings.Contains(r.URL.Host, "ocr.example") {
+			if calls == 1 {
+				res := response(http.StatusAccepted, nil)
+				res.Header.Set("Operation-Location", testOperationURL)
+				return res, nil
+			}
+			return response(http.StatusOK, azureFixture(t, "succeeded.json")), nil
+		}
+		return response(http.StatusOK, []byte(strings.Replace(testLLMUsageBody, "extracted", `invoice: INV-042\nitems[1]{sku,qty}:\n  A,2`, 1))), nil
+	}))
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), "POST", "/api/v1/workflows/check-toon", strings.NewReader(`{"good":"invoice: INV-042","bad":"items[3]: 1,2"}`)))
+	if calls != 0 || rec.Code != 200 || strings.TrimSpace(rec.Body.String()) != `{"invalid":["bad"]}` {
+		t.Fatalf("sample check: %d %s", calls, rec.Body)
+	}
+	ocr := createAzureConnector(t, h)
+	llm := createOpenAIConnector(t, h)
+	prompt, _ := createPrompt(t, h, "Invoice", "Extract TOON.")
+	body := strings.Replace(linearWorkflowBody(ocr, llm, prompt, ""), `"inputNodeIds":["ocr"]}`, `"format":"toon","inputNodeIds":["ocr"]},
+ {"id":"convert","name":"Convert","operation":"toon-json","inputNodeIds":["llm"]},
+ {"id":"hidden","name":"Hidden","operation":"display","displayId":1,"inactive":true,"inputNodeIds":["llm"]},
+ {"id":"visible","name":"Visible","operation":"display","displayId":2,"inputNodeIds":["convert"]}`, 1)
+	id := createWorkflow(t, h, body)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, workflowProbeRequest(t, id, azureFixture(t, "invoice.docx"), "application/vnd.openxmlformats-officedocument.wordprocessingml.document"))
+	var result struct {
+		Nodes []struct{ Text, Status string }
+	}
+	if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &result) != nil || len(result.Nodes) != 5 {
+		t.Fatalf("probe: %d %s", rec.Code, rec.Body)
+	}
+	for _, node := range result.Nodes[:4] {
+		if node.Text != "" || node.Status != "completed" {
+			t.Fatalf("unexpected intermediate: %+v", node)
+		}
+	}
+	var compact bytes.Buffer
+	if json.Compact(&compact, []byte(result.Nodes[4].Text)) != nil || compact.String() != `{"invoice":"INV-042","items":[{"qty":2,"sku":"A"}]}` {
+		t.Fatal(rec.Body.String())
+	}
+}
+
+func TestWorkflowConversionErrorIncludesParserReason(t *testing.T) {
+	h := newHandler(t, roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		if foundryHost(r) {
+			return response(http.StatusOK, []byte(`{"pages":[{"markdown":"x"}]}`)), nil
+		}
+		return response(http.StatusOK, []byte(strings.Replace(testLLMUsageBody, "extracted", `invoice: private-value\nitems[3]: 1,2`, 1))), nil
+	}))
+	ocr := createFoundryConnector(t, h)
+	llm := createOpenAIConnector(t, h)
+	prompt, _ := createPrompt(t, h, "Invoice", "Extract TOON.")
+	body := fmt.Sprintf(`{"name":"Conversion","nodes":[
+  {"id":"ocr","name":"OCR","connectorId":"%s","modelId":"%s","inputNodeIds":[]},
+  {"id":"llm","name":"LLM","connectorId":"%s","modelId":"%s","promptId":"%s","format":"toon","inputNodeIds":["ocr"]},
+  {"id":"convert","name":"Convert","operation":"toon-json","inputNodeIds":["llm"]},
+  {"id":"display","name":"Output","operation":"display","displayId":1,"inputNodeIds":["convert"]}
+ ]}`, ocr, testFoundryModel, llm, testLLMModel, prompt)
+	id := createWorkflow(t, h, body)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, workflowProbeRequest(t, id, syntheticPDFDocument(), "application/pdf"))
+	var result struct {
+		Nodes []struct{ Status, Error string }
+	}
+	if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &result) != nil || len(result.Nodes) != 3 || result.Nodes[2].Status != "failed" ||
+		result.Nodes[2].Error != "Could not convert the TOON response to JSON.\nline 2: inline array declares 3 values but carries 2" || strings.Contains(rec.Body.String(), "private-value") {
+		t.Fatalf("unexpected Probe failure: %d %s", rec.Code, rec.Body)
+	}
+}

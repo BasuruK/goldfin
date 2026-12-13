@@ -107,9 +107,11 @@ func (h *workflowHandler) serveWorkflowProbe(w http.ResponseWriter, r *http.Requ
 	_ = rc.SetReadDeadline(routeDeadline)
 	_ = rc.SetWriteDeadline(routeDeadline)
 
+	hasDisplays := false
 	byID := make(map[string]workflow.Node, len(wf.Nodes))
 	for _, node := range wf.Nodes {
 		byID[strings.TrimSpace(node.ID)] = node
+		hasDisplays = hasDisplays || node.Operation == workflow.Display
 	}
 	outputs := make(map[string]string, len(order))
 	names := make(map[string]string, len(wf.Nodes))
@@ -117,14 +119,19 @@ func (h *workflowHandler) serveWorkflowProbe(w http.ResponseWriter, r *http.Requ
 		names[strings.TrimSpace(node.ID)] = strings.TrimSpace(node.Name)
 	}
 	results := make([]workflowNodeProbe, 0, len(order))
+	stopped := make(map[string]string)
 	for _, nodeID := range order {
 		node := byID[nodeID]
 		connectorID := strings.TrimSpace(node.ConnectorID)
 		modelID := strings.TrimSpace(node.ModelID)
 		started := time.Now()
-		kindCtx, kindCancel := context.WithTimeout(r.Context(), workflowResolveBudget)
-		kind, kindErr := h.nodeKind(kindCtx, connectorID)
-		kindCancel()
+		kind := node.Operation
+		var kindErr error
+		if kind == "" {
+			kindCtx, kindCancel := context.WithTimeout(r.Context(), workflowResolveBudget)
+			kind, kindErr = h.nodeKind(kindCtx, connectorID)
+			kindCancel()
+		}
 		item := workflowNodeProbe{
 			NodeID:   nodeID,
 			NodeName: names[nodeID],
@@ -143,6 +150,10 @@ func (h *workflowHandler) serveWorkflowProbe(w http.ResponseWriter, r *http.Requ
 		}
 		item.Kind = kind
 		switch kind {
+		case workflow.Convert, workflow.Display:
+			source := strings.TrimSpace(node.InputNodeIDs[0])
+			item = runOperation(node, item, outputs[source], stopped[source])
+			item.DurationMs = time.Since(started).Milliseconds()
 		case workflow.KindOCR:
 			item = h.runOCRNode(r.Context(), document, documentMIME, item, started, connectorID, modelID)
 		case workflow.KindLLM:
@@ -159,6 +170,15 @@ func (h *workflowHandler) serveWorkflowProbe(w http.ResponseWriter, r *http.Requ
 		}
 		if item.Status == "completed" || item.Status == "incomplete" {
 			outputs[nodeID] = item.Text
+			stopped[nodeID] = item.StopReason
+		}
+	}
+	if hasDisplays {
+		for i := range results {
+			node := byID[results[i].NodeID]
+			if node.Operation != workflow.Display || node.Inactive {
+				results[i].Text = ""
+			}
 		}
 	}
 	writeJSON(w, http.StatusOK, workflowProbeResponse{WorkflowID: workflowID, Nodes: results})
@@ -405,4 +425,28 @@ func workflowNodeLLMError(err error) string {
 	default:
 		return "Could not complete the LLM request."
 	}
+}
+
+func runOperation(node workflow.Node, item workflowNodeProbe, input, stopped string) workflowNodeProbe {
+	item.Status = "completed"
+	if stopped != "" {
+		item.Status = "incomplete"
+		item.StopReason = stopped
+		item.Text = input
+		return item
+	}
+	if node.Operation == workflow.Display {
+		if !node.Inactive {
+			item.Text = input
+		}
+		return item
+	}
+	converted, err := workflow.ToJSON(input)
+	if err != nil {
+		item.Status = "failed"
+		item.Error = "Could not convert the TOON response to JSON.\n" + err.Error()
+		return item
+	}
+	item.Text = converted
+	return item
 }

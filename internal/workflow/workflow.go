@@ -48,15 +48,30 @@ func decodeCoordinate(raw json.RawMessage, into *float64) error {
 	return nil
 }
 
-// Node is one Connector (and Prompt for an LLM node) in a Workflow graph.
+type Ports struct {
+	Source string `json:"source"`
+	Target string `json:"target"`
+}
+
+const (
+	Convert = "toon-json"
+	Display = "display"
+)
+
+// Node runs a Connector or a built-in operation.
 type Node struct {
-	ID           string    `json:"id"`
-	Name         string    `json:"name"`
-	ConnectorID  string    `json:"connectorId"`
-	ModelID      string    `json:"modelId,omitempty"`
-	PromptID     string    `json:"promptId,omitempty"`
-	InputNodeIDs []string  `json:"inputNodeIds"`
-	Position     *Position `json:"position,omitempty"`
+	Operation    string           `json:"operation,omitempty"`
+	Format       string           `json:"format,omitempty"`
+	DisplayID    int              `json:"displayId,omitempty"`
+	Inactive     bool             `json:"inactive,omitempty"`
+	Ports        map[string]Ports `json:"ports,omitempty"`
+	ID           string           `json:"id"`
+	Name         string           `json:"name"`
+	ConnectorID  string           `json:"connectorId"`
+	ModelID      string           `json:"modelId,omitempty"`
+	PromptID     string           `json:"promptId,omitempty"`
+	InputNodeIDs []string         `json:"inputNodeIds"`
+	Position     *Position        `json:"position,omitempty"`
 }
 
 // MarshalJSON always emits inputNodeIds as a JSON array, never null.
@@ -145,6 +160,9 @@ func ExecutionOrder(g Graph) ([]string, error) {
 		byID[normalizedNode.ID] = i
 		normalized[i] = normalizedNode
 	}
+	if err := validateSettings(normalized, byID); err != nil {
+		return nil, err
+	}
 	inDegree, edges, err := wireDAG(normalized, byID)
 	if err != nil {
 		return nil, err
@@ -203,7 +221,7 @@ func validate(g Graph, catalog Catalog) (Graph, []string, error) {
 		if err != nil {
 			return Graph{}, nil, err
 		}
-		if normalizedNode.ID == "" || normalizedNode.Name == "" || normalizedNode.ConnectorID == "" {
+		if normalizedNode.ID == "" || normalizedNode.Name == "" || (normalizedNode.Operation == "" && normalizedNode.ConnectorID == "") {
 			return Graph{}, nil, ErrInvalid
 		}
 		if _, ok := byID[normalizedNode.ID]; ok {
@@ -218,7 +236,16 @@ func validate(g Graph, catalog Catalog) (Graph, []string, error) {
 	}
 	inDegree := make([]int, len(normalized))
 	edges := make([][]int, len(normalized))
+	if err := validateSettings(normalized, byID); err != nil {
+		return Graph{}, nil, err
+	}
 	for i, node := range normalized {
+		if node.Operation != "" {
+			if err := validateInputs(roleLLM, node.ID, node.InputNodeIDs, byID, &inDegree, &edges, i); err != nil {
+				return Graph{}, nil, err
+			}
+			continue
+		}
 		info, err := catalog.Connector(node.ConnectorID)
 		if errors.Is(err, ErrMissingReference) {
 			return Graph{}, nil, ErrInvalid
@@ -227,7 +254,7 @@ func validate(g Graph, catalog Catalog) (Graph, []string, error) {
 			return Graph{}, nil, err
 		}
 		role := connectorRole(info)
-		if role == roleUnknown {
+		if role == roleUnknown || (role != roleLLM && node.Format != "") {
 			return Graph{}, nil, ErrInvalid
 		}
 		if err := validateConnectorFields(role, info.ProviderType, node.ModelID, node.PromptID, node.ConnectorID, catalog); err != nil {
@@ -266,6 +293,7 @@ func normalizeNode(node Node) (Node, error) {
 		inputs = append(inputs, trimmed)
 	}
 	return Node{
+		Operation: node.Operation, Format: node.Format, DisplayID: node.DisplayID, Inactive: node.Inactive, Ports: node.Ports,
 		ID:           strings.TrimSpace(node.ID),
 		Name:         strings.TrimSpace(node.Name),
 		ConnectorID:  strings.TrimSpace(node.ConnectorID),
