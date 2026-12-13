@@ -52,6 +52,7 @@ jobs:
         run: |
           for snapshot in tests/design-baselines/*-linux.png; do
             [ -f "$snapshot" ] || continue
+            cmp -s "$snapshot" "../base/$snapshot" && continue
             cp "$snapshot" "tests/design.spec.ts-snapshots/$(basename "$snapshot")"
           done
       - name: Compare the proposed changes
