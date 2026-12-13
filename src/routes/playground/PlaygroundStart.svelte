@@ -41,14 +41,16 @@
   }
 
   .playground-start h1 {
-    margin: 0;
+    margin-block: 0;
+    margin-inline: 0;
     color: var(--ufg);
     font: 600 clamp(32px, 4vw, 40px)/1.1 var(--font-ui);
     letter-spacing: -0.04em;
   }
 
   .playground-start p {
-    margin: 16px 0 0;
+    margin-block: 16px 0;
+    margin-inline: 0;
     color: var(--ufg2);
     font-size: 14px;
   }
@@ -57,7 +59,8 @@
     display: flex;
     flex-wrap: wrap;
     gap: 4px 10px;
-    margin: 0 0 24px;
+    margin-block: 0 24px;
+    margin-inline: 0;
     color: var(--ufg);
     font: 600 16px/1.35 var(--font-ui);
   }
@@ -95,13 +98,19 @@
     }
   }
 
+  .choice:active {
+    border-color: var(--ufg3);
+    background: color-mix(in oklch, var(--uline) 64%, var(--usurf));
+  }
+
   .illustration {
     --illustration-height: 188px;
     display: grid;
     place-items: center;
     block-size: var(--illustration-height);
     overflow: clip;
-    border-radius: var(--radius-panel) var(--radius-panel) 0 0;
+    border-start-start-radius: var(--radius-panel);
+    border-start-end-radius: var(--radius-panel);
     pointer-events: none;
   }
 
