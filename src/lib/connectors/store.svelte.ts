@@ -13,6 +13,7 @@ import { ApiError } from '../request-core.ts';
 import {
   createConnector,
   deleteConnector,
+  foundryOpenAiBaseUrl,
   listConnectors,
   planSave,
   updateConnector,
@@ -38,6 +39,8 @@ export interface ConnectorStoreState {
   saving: boolean;
   saveError: string;
   saveErrorField: SaveErrorField | null;
+  /** The `/openai/v1` base URL Save is waiting for the operator to accept. */
+  pendingBaseUrl: string | null;
   saveNotice: string;
   deleteError: string;
   deletingId: string | null;
@@ -57,6 +60,7 @@ export const connectorStore = $state<ConnectorStoreState>({
   saving: false,
   saveError: '',
   saveErrorField: null,
+  pendingBaseUrl: null,
   saveNotice: '',
   deleteError: '',
   deletingId: null,
@@ -108,7 +112,7 @@ export function openEditDialog(saved: SavedConnector): void {
     : defaultLlmApiMode(saved.providerType as ProviderType);
   draft.credentialLabel = saved.credentialLabel ?? '';
   draft.apiKey = '';
-  draft.models = (saved.models ?? []).map(model => ({
+  draft.models = (saved.models ?? []).map((model) => ({
     id: model.id,
     enabled: model.enabled,
     source: 'manual' as const
@@ -131,6 +135,7 @@ export function closeDialog(): void {
   connectorStore.saving = false;
   connectorStore.saveError = '';
   connectorStore.saveErrorField = null;
+  connectorStore.pendingBaseUrl = null;
   beginDraftSession();
 }
 
@@ -152,7 +157,10 @@ export function patchDraft(patch: Partial<ConnectorRecord>): void {
     connectorStore.saveError = '';
     connectorStore.saveErrorField = null;
   }
-  if (connectorStore.saveErrorField === 'models' && ('providerType' in patch || 'baseUrl' in patch)) {
+  if (
+    connectorStore.saveErrorField === 'models' &&
+    ('providerType' in patch || 'baseUrl' in patch)
+  ) {
     clearModelsSaveError();
   }
 }
@@ -165,14 +173,18 @@ export function setDraftProviderType(providerType: ProviderType): void {
   patchDraft({
     providerType,
     kind: 'ocr',
-    name: draft.name === defaultNameFor(draft.providerType) ? defaultNameFor(providerType) : draft.name,
+    name:
+      draft.name === defaultNameFor(draft.providerType) ? defaultNameFor(providerType) : draft.name,
     baseUrl: wasDefault || !draft.baseUrl.trim() ? defaultBaseUrlFor(providerType) : draft.baseUrl,
     apiVersion: providerType === AZURE_OCR_PROVIDER_TYPE ? DEFAULT_AZURE_OCR_API_VERSION : '',
     llmApiMode: defaultLlmApiMode(providerType)
   });
 }
 
-async function persistConnectorPlan(draft: ConnectorRecord, plan: SavePlan): Promise<SavedConnector> {
+async function persistConnectorPlan(
+  draft: ConnectorRecord,
+  plan: SavePlan
+): Promise<SavedConnector> {
   switch (plan.kind) {
     case 'update':
       return updateConnector(draft.id, plan.request);
@@ -186,7 +198,18 @@ async function persistConnectorPlan(draft: ConnectorRecord, plan: SavePlan): Pro
 function replaceConnectorInList(saved: SavedConnector, created: boolean): void {
   connectorStore.connectors = created
     ? [...connectorStore.connectors, saved]
-    : connectorStore.connectors.map(entry => (entry.id === saved.id ? saved : entry));
+    : connectorStore.connectors.map((entry) => (entry.id === saved.id ? saved : entry));
+}
+
+/** Holds Save on an invalid draft, or until the operator accepts a Foundry `/openai/v1` base URL. */
+function saveHeld(draft: ConnectorRecord, plan: SavePlan): boolean {
+  if (plan.kind === 'invalid') {
+    connectorStore.saveError = plan.message;
+    connectorStore.saveErrorField = plan.field;
+    return true;
+  }
+  connectorStore.pendingBaseUrl = foundryOpenAiBaseUrl(draft);
+  return connectorStore.pendingBaseUrl !== null;
 }
 
 export async function saveDraft(): Promise<void> {
@@ -197,11 +220,7 @@ export async function saveDraft(): Promise<void> {
     editing,
     hasStoredCredential: editing && connectorStore.editingHasCredential
   });
-  if (plan.kind === 'invalid') {
-    connectorStore.saveError = plan.message;
-    connectorStore.saveErrorField = plan.field;
-    return;
-  }
+  if (saveHeld(draft, plan)) return;
   connectorStore.saving = true;
   connectorStore.saveError = '';
   connectorStore.saveErrorField = null;
@@ -222,15 +241,33 @@ export async function saveDraft(): Promise<void> {
   }
 }
 
+/** Accepts the `/openai/v1` base URL and saves. */
+export async function confirmPendingBaseUrl(): Promise<void> {
+  const draft = connectorStore.draft;
+  const baseUrl = connectorStore.pendingBaseUrl;
+  connectorStore.pendingBaseUrl = null;
+  if (!draft || !baseUrl) return;
+  // Not patchDraft: a base URL change there turns every model off, and the operator already chose them.
+  connectorStore.draft = { ...draft, baseUrl };
+  await saveDraft();
+}
+
+export function dismissPendingBaseUrl(): void {
+  connectorStore.pendingBaseUrl = null;
+}
+
 export async function removeConnector(id: string): Promise<void> {
   if (connectorStore.deletingId) return;
   connectorStore.deletingId = id;
   connectorStore.deleteError = '';
   connectorStore.saveNotice = '';
-  const name = connectorStore.connectors.find(connector => connector.id === id)?.name ?? 'Connector';
+  const name =
+    connectorStore.connectors.find((connector) => connector.id === id)?.name ?? 'Connector';
   try {
     await deleteConnector(id);
-    connectorStore.connectors = connectorStore.connectors.filter(connector => connector.id !== id);
+    connectorStore.connectors = connectorStore.connectors.filter(
+      (connector) => connector.id !== id
+    );
     connectorStore.deleteError = '';
     connectorStore.saveNotice = `${name} is deleted.`;
   } catch (error) {
@@ -244,11 +281,11 @@ export async function removeConnector(id: string): Promise<void> {
 export function setDraftModelEnabled(modelId: string, enabled: boolean): void {
   const draft = connectorStore.draft;
   if (!draft) return;
-  const model = draft.models.find(entry => entry.id === modelId);
+  const model = draft.models.find((entry) => entry.id === modelId);
   if (!model || !canToggleModel(draft, model)) return;
   connectorStore.draft = {
     ...draft,
-    models: draft.models.map(model => (model.id === modelId ? { ...model, enabled } : model))
+    models: draft.models.map((model) => (model.id === modelId ? { ...model, enabled } : model))
   };
   clearModelsSaveError();
 }

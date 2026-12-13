@@ -4,6 +4,7 @@ import { ApiError } from '../../src/lib/request-core.ts';
 import {
   createConnector,
   deleteConnector,
+  foundryOpenAiBaseUrl,
   listConnectors,
   planSave,
   updateConnector,
@@ -41,7 +42,7 @@ function sentBody(fetchMock: ReturnType<typeof mockFetch>): unknown {
 }
 
 async function rejectsWith(promise: Promise<unknown>, kind: ApiError['kind']) {
-  await assert.rejects(promise, error => {
+  await assert.rejects(promise, (error) => {
     assert.ok(error instanceof ApiError);
     assert.equal(error.kind, kind);
     return true;
@@ -56,16 +57,32 @@ const draft = {
   credentialLabel: ''
 };
 
-const sentFields = { name: 'Gateway', providerType: 'web_request', baseUrl: 'https://example.com/extract' };
+const sentFields = {
+  name: 'Gateway',
+  providerType: 'web_request',
+  baseUrl: 'https://example.com/extract'
+};
 
-const saved = { id: 'c1', name: 'Gateway', providerType: 'web_request', baseUrl: 'https://example.com/extract' };
+const saved = {
+  id: 'c1',
+  name: 'Gateway',
+  providerType: 'web_request',
+  baseUrl: 'https://example.com/extract'
+};
 
 afterEach(() => mock.restoreAll());
 
 describe('createConnector', () => {
   it('posts only the API fields, omits an absent Credential, and returns the saved Connector', async () => {
     const fetchMock = mockFetch(async () => jsonResponse(201, saved));
-    assert.deepEqual(await createConnector({ ...draft, name: ' Gateway ', baseUrl: ' https://example.com/extract ' }), saved);
+    assert.deepEqual(
+      await createConnector({
+        ...draft,
+        name: ' Gateway ',
+        baseUrl: ' https://example.com/extract '
+      }),
+      saved
+    );
     const [url, init] = firstRequest(fetchMock);
     assert.equal(url, '/api/v1/connectors');
     assert.equal(init.method, 'POST');
@@ -108,7 +125,11 @@ describe('createConnector', () => {
       credentialLabel: 'Prod'
     };
     const fetchMock = mockFetch(async () =>
-      jsonResponse(201, { ...saved, providerType: 'azure_foundry', models: [{ id: 'mistral-document-ai-2505', enabled: true }] })
+      jsonResponse(201, {
+        ...saved,
+        providerType: 'azure_foundry',
+        models: [{ id: 'mistral-document-ai-2505', enabled: true }]
+      })
     );
     await createConnector({
       ...foundry,
@@ -126,10 +147,19 @@ describe('createConnector', () => {
     const llm = { ...draft, providerType: 'openai', llmApiMode: 'responses' };
     const llmFields = { ...sentFields, providerType: 'openai', llmApiMode: 'responses' };
     let fetchMock = mockFetch(async () => jsonResponse(201, saved));
-    await createConnector({ ...llm, models: [{ id: 'model-a', enabled: true }, { id: 'model-b', enabled: false }] });
+    await createConnector({
+      ...llm,
+      models: [
+        { id: 'model-a', enabled: true },
+        { id: 'model-b', enabled: false }
+      ]
+    });
     assert.deepEqual(sentBody(fetchMock), {
       ...llmFields,
-      models: [{ id: 'model-a', enabled: true }, { id: 'model-b', enabled: false }]
+      models: [
+        { id: 'model-a', enabled: true },
+        { id: 'model-b', enabled: false }
+      ]
     });
     mock.restoreAll();
     fetchMock = mockFetch(async () => jsonResponse(201, saved));
@@ -138,24 +168,38 @@ describe('createConnector', () => {
   });
 
   it('trims Credential whitespace with the trimmed label', async () => {
-    const fetchMock = mockFetch(async () => jsonResponse(201, { ...saved, credentialLabel: 'Prod key' }));
+    const fetchMock = mockFetch(async () =>
+      jsonResponse(201, { ...saved, credentialLabel: 'Prod key' })
+    );
     await createConnector({ ...draft, credential: ' tok en ', credentialLabel: ' Prod key ' });
-    assert.deepEqual(sentBody(fetchMock), { ...sentFields, credential: 'tok en', credentialLabel: 'Prod key' });
+    assert.deepEqual(sentBody(fetchMock), {
+      ...sentFields,
+      credential: 'tok en',
+      credentialLabel: 'Prod key'
+    });
   });
 
   it('maps a 400 to the safe server message', async () => {
     mockFetch(async () => jsonResponse(400, { message: 'Invalid Connector.' }));
-    await assert.rejects(createConnector(draft), { name: 'ApiError', kind: 'rejected', message: 'Invalid Connector.' });
+    await assert.rejects(createConnector(draft), {
+      name: 'ApiError',
+      kind: 'rejected',
+      message: 'Invalid Connector.'
+    });
   });
 
   it('maps a 4xx without a server message to the Connector rejection message', async () => {
     mockFetch(async () => jsonResponse(422, {}));
-    await assert.rejects(createConnector(draft), { name: 'ApiError', kind: 'rejected', message: 'The Connector was rejected.' });
+    await assert.rejects(createConnector(draft), {
+      name: 'ApiError',
+      kind: 'rejected',
+      message: 'The Connector was rejected.'
+    });
   });
 
   it('maps a 503 to unavailable without echoing the body', async () => {
     mockFetch(async () => jsonResponse(503, { message: 'raw db detail' }));
-    await assert.rejects(createConnector(draft), error => {
+    await assert.rejects(createConnector(draft), (error) => {
       assert.ok(error instanceof ApiError);
       assert.equal(error.kind, 'unavailable');
       assert.doesNotMatch(error.message, /raw db detail/);
@@ -168,7 +212,9 @@ describe('createConnector', () => {
     await rejectsWith(createConnector(draft), 'malformed');
     mockFetch(async () => jsonResponse(201, { id: 7 }));
     await rejectsWith(createConnector(draft), 'malformed');
-    mockFetch(async () => jsonResponse(201, { id: 'c1', name: 'Gateway', providerType: 'web_request' }));
+    mockFetch(async () =>
+      jsonResponse(201, { id: 'c1', name: 'Gateway', providerType: 'web_request' })
+    );
     await rejectsWith(createConnector(draft), 'malformed');
   });
 
@@ -211,8 +257,14 @@ describe('listConnectors', () => {
       credentialLabel: 'Prod',
       credentialSetAt: '2026-01-01T00:00:00Z'
     };
-    mockFetch(async () => jsonResponse(200, { connectors: [{ ...full, models: [{ id: 'model-a', enabled: true, source: 'x' }] }] }));
-    assert.deepEqual(await listConnectors(), [{ ...full, models: [{ id: 'model-a', enabled: true }] }]);
+    mockFetch(async () =>
+      jsonResponse(200, {
+        connectors: [{ ...full, models: [{ id: 'model-a', enabled: true, source: 'x' }] }]
+      })
+    );
+    assert.deepEqual(await listConnectors(), [
+      { ...full, models: [{ id: 'model-a', enabled: true }] }
+    ]);
   });
 
   it('reads a null or absent model list as no models', async () => {
@@ -240,15 +292,25 @@ describe('listConnectors', () => {
 describe('updateConnector', () => {
   it('puts trimmed fields and omits an absent Credential', async () => {
     const fetchMock = mockFetch(async () => jsonResponse(200, saved));
-    await updateConnector('c1', { ...draft, name: ' Renamed ', baseUrl: ' https://renamed.example ' });
+    await updateConnector('c1', {
+      ...draft,
+      name: ' Renamed ',
+      baseUrl: ' https://renamed.example '
+    });
     const [url, init] = firstRequest(fetchMock);
     assert.equal(url, '/api/v1/connectors/c1');
     assert.equal(init.method, 'PUT');
-    assert.deepEqual(sentBody(fetchMock), { name: 'Renamed', providerType: 'web_request', baseUrl: 'https://renamed.example' });
+    assert.deepEqual(sentBody(fetchMock), {
+      name: 'Renamed',
+      providerType: 'web_request',
+      baseUrl: 'https://renamed.example'
+    });
   });
 
   it('sends a rotated Credential and label', async () => {
-    const fetchMock = mockFetch(async () => jsonResponse(200, { ...saved, credentialLabel: 'New' }));
+    const fetchMock = mockFetch(async () =>
+      jsonResponse(200, { ...saved, credentialLabel: 'New' })
+    );
     await updateConnector('c1', { ...draft, credential: ' rotated ', credentialLabel: ' New ' });
     assert.deepEqual(sentBody(fetchMock), {
       ...sentFields,
@@ -272,14 +334,22 @@ describe('updateConnector', () => {
 
 describe('deleteConnector', () => {
   it('accepts a 204 without a JSON body', async () => {
-    mockFetch(async () => ({ ok: true, status: 204, async json() { return null; } }));
+    mockFetch(async () => ({
+      ok: true,
+      status: 204,
+      async json() {
+        return null;
+      }
+    }));
     await deleteConnector('c1');
     const [, init] = firstRequest(globalThis.fetch as ReturnType<typeof mockFetch>);
     assert.equal(init.method, 'DELETE');
   });
 
   it('maps a 409 rejection to the server message', async () => {
-    mockFetch(async () => jsonResponse(409, { message: 'Cannot delete Connector because it is used by Workflow: A' }));
+    mockFetch(async () =>
+      jsonResponse(409, { message: 'Cannot delete Connector because it is used by Workflow: A' })
+    );
     await assert.rejects(deleteConnector('c1'), {
       name: 'ApiError',
       kind: 'rejected',
@@ -289,7 +359,7 @@ describe('deleteConnector', () => {
 
   it('maps a 503 to unavailable without echoing the body', async () => {
     mockFetch(async () => jsonResponse(503, { message: 'raw db detail' }));
-    await assert.rejects(deleteConnector('c1'), error => {
+    await assert.rejects(deleteConnector('c1'), (error) => {
       assert.ok(error instanceof ApiError);
       assert.equal(error.kind, 'unavailable');
       assert.doesNotMatch(error.message, /raw db detail/);
@@ -335,7 +405,12 @@ describe('validateDraft', () => {
   it('requires https on edit when a Credential is already stored', () => {
     assert.deepEqual(
       validateDraft(
-        { ...draft, baseUrl: 'http://example.com/extract', credential: '', credentialLabel: 'Prod' },
+        {
+          ...draft,
+          baseUrl: 'http://example.com/extract',
+          credential: '',
+          credentialLabel: 'Prod'
+        },
         { hasStoredCredential: true }
       ),
       { field: 'baseUrl', message: 'Use https when a Credential is set.' }
@@ -343,9 +418,18 @@ describe('validateDraft', () => {
   });
 
   it('requires a name and a valid http(s) base URL', () => {
-    assert.deepEqual(validateDraft({ ...draft, name: ' ' }), { field: 'name', message: 'Name is required.' });
-    assert.deepEqual(validateDraft({ ...draft, baseUrl: ' ' }), { field: 'baseUrl', message: 'Base URL is required.' });
-    assert.deepEqual(validateDraft({ ...draft, baseUrl: 'ftp://x' }), { field: 'baseUrl', message: 'Enter a valid http(s) URL.' });
+    assert.deepEqual(validateDraft({ ...draft, name: ' ' }), {
+      field: 'name',
+      message: 'Name is required.'
+    });
+    assert.deepEqual(validateDraft({ ...draft, baseUrl: ' ' }), {
+      field: 'baseUrl',
+      message: 'Base URL is required.'
+    });
+    assert.deepEqual(validateDraft({ ...draft, baseUrl: 'ftp://x' }), {
+      field: 'baseUrl',
+      message: 'Enter a valid http(s) URL.'
+    });
     assert.equal(validateDraft(draft), null);
     assert.equal(validateDraft({ ...draft, baseUrl: 'http://example.com/x' }), null);
   });
@@ -360,10 +444,10 @@ describe('validateDraft', () => {
       field: 'credential',
       message: 'API Key is required for Azure Document Intelligence.'
     });
-    assert.deepEqual(
-      validateDraft({ ...azure, credential: 'key' }),
-      { field: 'credentialLabel', message: 'A label is required when a Credential is set.' }
-    );
+    assert.deepEqual(validateDraft({ ...azure, credential: 'key' }), {
+      field: 'credentialLabel',
+      message: 'A label is required when a Credential is set.'
+    });
     assert.equal(validateDraft({ ...azure, credential: 'key', credentialLabel: 'Prod' }), null);
   });
 
@@ -378,10 +462,10 @@ describe('validateDraft', () => {
   });
 
   it('requires a label exactly when a Credential is supplied', () => {
-    assert.deepEqual(
-      validateDraft({ ...draft, credential: 'secret', credentialLabel: ' ' }),
-      { field: 'credentialLabel', message: 'A label is required when a Credential is set.' }
-    );
+    assert.deepEqual(validateDraft({ ...draft, credential: 'secret', credentialLabel: ' ' }), {
+      field: 'credentialLabel',
+      message: 'A label is required when a Credential is set.'
+    });
     assert.equal(validateDraft({ ...draft, credential: 'secret', credentialLabel: 'Prod' }), null);
   });
 
@@ -393,7 +477,10 @@ describe('validateDraft', () => {
         JSON.stringify(credential)
       );
     }
-    assert.equal(validateDraft({ ...draft, credential: 'tok en-._~', credentialLabel: 'Prod' }), null);
+    assert.equal(
+      validateDraft({ ...draft, credential: 'tok en-._~', credentialLabel: 'Prod' }),
+      null
+    );
   });
 
   it('mirrors the API URL rules so rejection is field-level, not opaque', () => {
@@ -404,15 +491,28 @@ describe('validateDraft', () => {
         baseUrl
       );
     }
+    assert.deepEqual(validateDraft({ ...draft, baseUrl: 'https://example.com/x#frag' }), {
+      field: 'baseUrl',
+      message: 'Remove the # fragment from the URL.'
+    });
     assert.deepEqual(
-      validateDraft({ ...draft, baseUrl: 'https://example.com/x#frag' }),
-      { field: 'baseUrl', message: 'Remove the # fragment from the URL.' }
-    );
-    assert.deepEqual(
-      validateDraft({ ...draft, baseUrl: 'http://example.com/x', credential: 'secret', credentialLabel: 'Prod' }),
+      validateDraft({
+        ...draft,
+        baseUrl: 'http://example.com/x',
+        credential: 'secret',
+        credentialLabel: 'Prod'
+      }),
       { field: 'baseUrl', message: 'Use https when a Credential is set.' }
     );
-    for (const key of ['api_key', 'Token', 'access_token', 'sig', 'key', 'subscription-key', 'X-Amz-Signature']) {
+    for (const key of [
+      'api_key',
+      'Token',
+      'access_token',
+      'sig',
+      'key',
+      'subscription-key',
+      'X-Amz-Signature'
+    ]) {
       assert.deepEqual(
         validateDraft({ ...draft, baseUrl: `https://example.com/x?${key}=v` }),
         { field: 'baseUrl', message: 'Remove secret query parameters from the URL.' },
@@ -420,8 +520,62 @@ describe('validateDraft', () => {
       );
     }
     assert.equal(
-      validateDraft({ ...draft, baseUrl: 'https://example.com/x?sig2=v&page=1', credential: 'secret', credentialLabel: 'Prod' }),
+      validateDraft({
+        ...draft,
+        baseUrl: 'https://example.com/x?sig2=v&page=1',
+        credential: 'secret',
+        credentialLabel: 'Prod'
+      }),
       null
     );
+  });
+});
+
+describe('foundryOpenAiBaseUrl', () => {
+  const foundryLlm = { providerType: 'azure_foundry', kind: 'llm' } as const;
+
+  it('appends /openai/v1 to a bare Foundry LLM host', () => {
+    assert.equal(
+      foundryOpenAiBaseUrl({ ...foundryLlm, baseUrl: ' https://r.services.ai.azure.com/ ' }),
+      'https://r.services.ai.azure.com/openai/v1'
+    );
+    assert.equal(
+      foundryOpenAiBaseUrl({ ...foundryLlm, baseUrl: 'https://r.services.ai.azure.com/api//' }),
+      'https://r.services.ai.azure.com/api/openai/v1'
+    );
+  });
+
+  it('leaves a URL that already ends in /openai/v1', () => {
+    assert.equal(
+      foundryOpenAiBaseUrl({
+        ...foundryLlm,
+        baseUrl: 'https://r.services.ai.azure.com/openai/v1/'
+      }),
+      null
+    );
+    assert.equal(
+      foundryOpenAiBaseUrl({ ...foundryLlm, baseUrl: 'https://r.services.ai.azure.com/OpenAI/V1' }),
+      null
+    );
+  });
+
+  it('leaves Foundry OCR, other providers, and unparseable URLs alone', () => {
+    assert.equal(
+      foundryOpenAiBaseUrl({
+        providerType: 'azure_foundry',
+        kind: 'ocr',
+        baseUrl: 'https://r.services.ai.azure.com'
+      }),
+      null
+    );
+    assert.equal(
+      foundryOpenAiBaseUrl({
+        providerType: 'openai',
+        kind: 'llm',
+        baseUrl: 'https://api.openai.com'
+      }),
+      null
+    );
+    assert.equal(foundryOpenAiBaseUrl({ ...foundryLlm, baseUrl: 'not a url' }), null);
   });
 });
