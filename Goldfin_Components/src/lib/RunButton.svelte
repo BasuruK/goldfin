@@ -64,7 +64,7 @@
     status = runningText;
     try {
       if (onRun) await onRun();
-      else if (sample) await new Promise(resolve => (timer = setTimeout(resolve, 1900)));
+      else if (sample) await new Promise((resolve) => (timer = setTimeout(resolve, 1900)));
       else throw new Error('Connect the main LLM test-case runner.');
       if (thisRun === currentRun) settle(sample ? 'Sample test case complete.' : doneText);
     } catch (error) {
@@ -104,5 +104,7 @@
       {#if probeElapsed === undefined}<Sea {sinking} />{/if}
     {/if}
   </button>
-  <span class="field-desc" role="status">{status || (sample ? 'Local sample · no model call' : '')}</span>
+  <span class="field-desc" role="status">
+    {status || (sample ? 'Local sample · no model call' : '')}
+  </span>
 </div>

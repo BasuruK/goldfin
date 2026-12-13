@@ -13,18 +13,24 @@
   cursor: pointer;
 
   &:disabled {
-    opacity: .45;
+    opacity: 0.45;
     cursor: not-allowed;
   }
 
-  &[aria-busy="true"] { cursor: progress; }
+  &[aria-busy='true'] {
+    cursor: progress;
+  }
 
   @media (hover: hover) and (pointer: fine) {
-    &:not(:disabled):hover { filter: brightness(.92); }
+    &:not(:disabled):hover {
+      filter: brightness(0.92);
+    }
   }
 
   /* After the hover rule, so a press darkens past it. */
-  &:not(:disabled):active { filter: brightness(.84); }
+  &:not(:disabled):active {
+    filter: brightness(0.84);
+  }
 }
 
 .run-btn .label {
@@ -38,13 +44,17 @@
   transition: color 400ms ease;
 }
 
-.run-btn:not([aria-busy="true"]) .label { transition: color 200ms ease; }
+.run-btn:not([aria-busy='true']) .label {
+  transition: color 200ms ease;
+}
 
-.run-btn[data-wave="true"] .label {
+.run-btn[data-wave='true'] .label {
   mix-blend-mode: difference;
 }
 
-.run-btn[data-wave="true"] .label > span { color: white; }
+.run-btn[data-wave='true'] .label > span {
+  color: white;
+}
 
 /* Water, crest and the three wave bands rise as one body. The crest rides the
    top edge of the water, so the leading edge of the rise is a wave — never the
@@ -61,7 +71,9 @@
   pointer-events: none;
 }
 
-.run-btn[data-wave="true"] .sea { visibility: visible; }
+.run-btn[data-wave='true'] .sea {
+  visibility: visible;
+}
 
 .sea-body {
   position: absolute;
@@ -106,27 +118,37 @@
   fill: var(--seawave);
 }
 
-.wave.back  { inset-block-start: 0; }
-.wave.mid   { inset-block-start: 9px; }
-.wave.front { inset-block-start: 18px; }
+.wave.back {
+  inset-block-start: 0;
+}
+.wave.mid {
+  inset-block-start: 9px;
+}
+.wave.front {
+  inset-block-start: 18px;
+}
 
 @media (prefers-reduced-motion: no-preference) {
   .sea-body {
     transform: translateY(115%);
     transition: transform 1100ms var(--ease-in-out);
   }
-  .run-btn[aria-busy="true"] .sea-body {
+  .run-btn[aria-busy='true'] .sea-body {
     transform: translateY(0);
     transition: transform 800ms var(--ease-out);
   }
-  .run-btn[data-wave="true"] .sea svg {
+  .run-btn[data-wave='true'] .sea svg {
     animation: sea-scroll 3s linear infinite;
   }
 }
 
 @keyframes sea-scroll {
-  from { transform: translateX(0); }
-  to { transform: translateX(-50%); }
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-50%);
+  }
 }
 
 .run-btn.probe-running {
@@ -146,7 +168,17 @@
   translate: -50% -50%;
   inline-size: 110%;
   aspect-ratio: 1;
-  background: conic-gradient(var(--urunline), var(--signal-cyan), var(--signal-blue), var(--signal-violet), var(--urunline) 44%, var(--urunline) 60%, var(--signal-blue), var(--signal-cyan), var(--urunline) 96%);
+  background: conic-gradient(
+    var(--urunline),
+    var(--signal-cyan),
+    var(--signal-blue),
+    var(--signal-violet),
+    var(--urunline) 44%,
+    var(--urunline) 60%,
+    var(--signal-blue),
+    var(--signal-cyan),
+    var(--urunline) 96%
+  );
 }
 
 .probe-light {
@@ -165,24 +197,80 @@
     radial-gradient(ellipse 24% 60% at 30% 70%, #4285ff, transparent),
     radial-gradient(ellipse 22% 60% at 54% 32%, #b24ce5, transparent),
     radial-gradient(ellipse 20% 60% at 72% 80%, #17b4d1, transparent);
-  opacity: .3;
+  opacity: 0.3;
 }
 
-.probe-running .label { color: var(--ufg); transition: none; font: 600 14px var(--font-ui); }
-.probe-elapsed { font: 12px var(--font-mono); font-variant-numeric: tabular-nums; }
-.probe-stop { inline-size: 9px; block-size: 9px; border-radius: 2px; background: currentColor; }
-.probe-signal { display: flex; gap: 3px; align-items: center; }
-.probe-signal i { inline-size: 3px; block-size: 16px; border-radius: 3px; background: var(--signal-cyan); }
-.probe-signal i:nth-child(2) { background: var(--signal-blue); animation-delay: -.18s; }
-.probe-signal i:nth-child(3) { background: var(--data-secondary); animation-delay: -.36s; }
-.probe-signal i:nth-child(4) { background: var(--signal-violet); animation-delay: -.54s; }
+.probe-running .label {
+  color: var(--ufg);
+  transition: none;
+  font: 600 14px var(--font-ui);
+}
+.probe-elapsed {
+  font: 12px var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+.probe-stop {
+  inline-size: 9px;
+  block-size: 9px;
+  border-radius: 2px;
+  background: currentColor;
+}
+.probe-signal {
+  display: flex;
+  gap: 3px;
+  align-items: center;
+}
+.probe-signal i {
+  inline-size: 3px;
+  block-size: 16px;
+  border-radius: 3px;
+  background: var(--signal-cyan);
+}
+.probe-signal i:nth-child(2) {
+  background: var(--signal-blue);
+  animation-delay: -0.18s;
+}
+.probe-signal i:nth-child(3) {
+  background: var(--data-secondary);
+  animation-delay: -0.36s;
+}
+.probe-signal i:nth-child(4) {
+  background: var(--signal-violet);
+  animation-delay: -0.54s;
+}
 
 @media (prefers-reduced-motion: no-preference) {
-  .probe-running::before { animation: probe-orbit 3.8s linear infinite; }
-  .probe-light::before { animation: probe-drift 3.5s ease-in-out infinite alternate; }
-  .probe-signal i { animation: probe-pulse 1.35s ease-in-out infinite; }
+  .probe-running::before {
+    animation: probe-orbit 3.8s linear infinite;
+  }
+  .probe-light::before {
+    animation: probe-drift 3.5s ease-in-out infinite alternate;
+  }
+  .probe-signal i {
+    animation: probe-pulse 1.35s ease-in-out infinite;
+  }
 }
 
-@keyframes probe-orbit { to { rotate: 1turn; } }
-@keyframes probe-drift { from { translate: -20% 12%; } to { translate: 19% -14%; } }
-@keyframes probe-pulse { 0%, 65%, 100% { scale: 1 .27; } 32% { scale: 1 1.12; } }
+@keyframes probe-orbit {
+  to {
+    rotate: 1turn;
+  }
+}
+@keyframes probe-drift {
+  from {
+    translate: -20% 12%;
+  }
+  to {
+    translate: 19% -14%;
+  }
+}
+@keyframes probe-pulse {
+  0%,
+  65%,
+  100% {
+    scale: 1 0.27;
+  }
+  32% {
+    scale: 1 1.12;
+  }
+}
