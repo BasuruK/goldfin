@@ -10,8 +10,22 @@ export interface GraphPosition {
   y: number;
 }
 
+export type PortSide = 'top' | 'right' | 'bottom' | 'left';
+export type Ports = { source: PortSide; target: PortSide };
+export interface NodeSettings {
+  operation?: 'toon-json' | 'display';
+  format?: 'text' | 'toon' | 'json';
+  displayId?: number;
+  inactive?: boolean;
+  ports?: Record<string, Ports>;
+}
+
+export function isSide(value: unknown): value is PortSide {
+  return value === 'left' || value === 'right' || value === 'top' || value === 'bottom';
+}
+
 /** One node of a Workflow graph as the client holds it. */
-export interface GraphNode {
+export interface GraphNode extends NodeSettings {
   id: string;
   name: string;
   connectorId: string;
@@ -31,6 +45,9 @@ export interface GraphNodeOutcome {
 
 /** What one node card on the canvas shows and does. */
 export type GraphNodeCardData = {
+  remove?: () => void;
+  onstatus?: (id: string) => void;
+  detail: string;
   nodeId: string;
   name: string;
   badge: string;
@@ -47,7 +64,9 @@ export const GRAPH_NAME_MAX_RUNES = 80;
 /** Role a Connector plays in a graph. */
 export type GraphNodeKind = 'document' | 'llm';
 
-export function nodeKindForConnector(connector: ConnectorWithKind | undefined): GraphNodeKind | null {
+export function nodeKindForConnector(
+  connector: ConnectorWithKind | undefined
+): GraphNodeKind | null {
   const kind = connectorKind(connector);
   if (kind === 'llm') return 'llm';
   if (kind === 'ocr' || kind === 'fused') return 'document';
@@ -56,10 +75,14 @@ export function nodeKindForConnector(connector: ConnectorWithKind | undefined): 
 
 export function badgeForConnector(connector: ConnectorWithKind | undefined): string {
   switch (connectorKind(connector)) {
-    case 'llm': return 'LLM';
-    case 'ocr': return 'OCR';
-    case 'fused': return 'REST';
-    default: return 'Unset';
+    case 'llm':
+      return 'LLM';
+    case 'ocr':
+      return 'OCR';
+    case 'fused':
+      return 'REST';
+    default:
+      return 'Unset';
   }
 }
 
@@ -77,11 +100,11 @@ const LAYER_GAP = 56;
 const NODE_GAP = 24;
 
 function normalizeInputs(inputs: readonly string[]): string[] {
-  return inputs.map(id => id.trim()).filter(id => id !== '');
+  return inputs.map((id) => id.trim()).filter((id) => id !== '');
 }
 
 function indexNodes(nodes: readonly GraphNode[]): Record<string, GraphNode> {
-  return Object.fromEntries(nodes.map(node => [node.id, node]));
+  return Object.fromEntries(nodes.map((node) => [node.id, node]));
 }
 
 function positionKey(position: GraphPosition): string {
@@ -105,7 +128,7 @@ function wireInputs(
 }
 
 function topoVisitCount(inDegree: Record<string, number>, edges: Record<string, string[]>): number {
-  const queue = Object.keys(inDegree).filter(id => inDegree[id] === 0);
+  const queue = Object.keys(inDegree).filter((id) => inDegree[id] === 0);
   let visited = 0;
   while (queue.length > 0) {
     const id = queue.shift();
@@ -132,7 +155,8 @@ export function detectCycle(nodes: readonly GraphNode[]): string | null {
     const wiring = wireInputs(node, byId, inDegree, edges);
     if (wiring) return wiring;
   }
-  if (topoVisitCount(inDegree, edges) !== nodes.length) return 'This Workflow cannot contain cycles.';
+  if (topoVisitCount(inDegree, edges) !== nodes.length)
+    return 'This Workflow cannot contain cycles.';
   return null;
 }
 
@@ -164,12 +188,14 @@ export function layeredLayout(nodes: readonly GraphNode[]): string[][] {
     layers[level]?.push(node.id);
   }
   for (const layer of layers) layer.sort((a, b) => a.localeCompare(b));
-  return layers.filter(layer => layer.length > 0);
+  return layers.filter((layer) => layer.length > 0);
 }
 
 function layeredPositions(nodes: readonly GraphNode[]): Record<string, GraphPosition> {
   const layout = layeredLayout(nodes);
-  const rowWidths = layout.map(layer => layer.length * GRAPH_NODE_WIDTH + (layer.length - 1) * NODE_GAP);
+  const rowWidths = layout.map(
+    (layer) => layer.length * GRAPH_NODE_WIDTH + (layer.length - 1) * NODE_GAP
+  );
   const widest = Math.max(GRAPH_NODE_WIDTH, ...rowWidths);
   const positions: Record<string, GraphPosition> = {};
   layout.forEach((layer, layerIndex) => {
@@ -203,7 +229,7 @@ export function seedMissingPositions(nodes: readonly GraphNode[]): GraphNode[] {
   for (const node of nodes) {
     if (node.position) taken.add(positionKey(node.position));
   }
-  return nodes.map(node => {
+  return nodes.map((node) => {
     if (node.position) return node;
     let position = positions[node.id] ?? { x: 0, y: 0 };
     while (taken.has(positionKey(position))) {
@@ -216,7 +242,7 @@ export function seedMissingPositions(nodes: readonly GraphNode[]): GraphNode[] {
 
 /** One edge per input, in each node's input order. */
 export function graphEdges(nodes: readonly Pick<GraphNode, 'id' | 'inputNodeIds'>[]): GraphEdge[] {
-  const ids = new Set(nodes.map(node => node.id));
+  const ids = new Set(nodes.map((node) => node.id));
   const edges: GraphEdge[] = [];
   for (const node of nodes) {
     for (const fromId of normalizeInputs(node.inputNodeIds)) {

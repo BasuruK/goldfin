@@ -9,8 +9,8 @@ export interface WorkflowDraft {
 export function draftFingerprint(draft: WorkflowDraft): string {
   return JSON.stringify({
     name: draft.name.trim(),
-    nodes: draft.nodes.map(node => ({
-      id: node.id,
+    nodes: draft.nodes.map((node) => ({
+      ...node,
       name: node.name.trim(),
       connectorId: node.connectorId,
       modelId: node.modelId.trim(),

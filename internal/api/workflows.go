@@ -29,6 +29,7 @@ type workflowResponse struct {
 func (s *server) registerWorkflowRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET "+WorkflowsPath, s.listWorkflows)
 	mux.HandleFunc("POST "+WorkflowsPath, s.createWorkflow)
+	mux.HandleFunc("POST "+WorkflowsPath+"/check-toon", checkToon)
 	mux.HandleFunc("GET "+WorkflowsPath+"/{id}", s.getWorkflow)
 	mux.HandleFunc("PUT "+WorkflowsPath+"/{id}", s.updateWorkflow)
 	mux.HandleFunc("PATCH "+WorkflowsPath+"/{id}", s.renameWorkflow)
@@ -116,8 +117,8 @@ func (s *server) renameWorkflow(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
-// workflowColor is the #rrggbb form an HTML colour input sends.
-var workflowColor = regexp.MustCompile(`^#[0-9a-f]{6}$`)
+// cardColor is the #rrggbb form an HTML colour input sends.
+var cardColor = regexp.MustCompile(`^#[0-9a-f]{6}$`)
 
 // decodeWorkflowPatch reads a rename, a colour change, or both; it returns "" for a field the body leaves out.
 func decodeWorkflowPatch(w http.ResponseWriter, r *http.Request) (name, color string, err error) {
@@ -140,7 +141,7 @@ func decodeWorkflowPatch(w http.ResponseWriter, r *http.Request) (name, color st
 		}
 	}
 	if body.Color != nil {
-		if color = *body.Color; !workflowColor.MatchString(color) {
+		if color = *body.Color; !cardColor.MatchString(color) {
 			return "", "", errInvalidWorkflow
 		}
 	}
@@ -243,7 +244,7 @@ func (c workflowCatalog) ModelEnabled(connectorID, modelID string) (bool, error)
 
 func (c workflowCatalog) PromptExists(id string) (bool, error) {
 	var one int
-	err := c.tx.QueryRow(c.ctx, `SELECT 1 FROM prompts WHERE id = $1`, id).Scan(&one)
+	err := c.tx.QueryRow(c.ctx, `SELECT 1 FROM prompts WHERE id = $1 FOR KEY SHARE`, id).Scan(&one)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, nil
 	}
@@ -380,4 +381,22 @@ func decodeWorkflowBody(w http.ResponseWriter, r *http.Request) (workflow.Graph,
 		nodes = append(nodes, node)
 	}
 	return workflow.Graph{Name: body.Name, Nodes: nodes}, nil
+}
+
+// checkToon exercises the same conversion as a Probe without returning any content.
+func checkToon(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
+	var samples map[string]string
+	if err != nil || json.Unmarshal(raw, &samples) != nil || samples == nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"message": "Invalid samples."})
+		return
+	}
+	invalid := []string{}
+	for id, sample := range samples {
+		if _, err := workflow.ToJSON(sample); err != nil {
+			invalid = append(invalid, id)
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string][]string{"invalid": invalid})
 }

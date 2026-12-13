@@ -2,16 +2,20 @@ import assert from 'node:assert/strict';
 import { afterEach, describe, it, mock } from 'node:test';
 import { ApiError } from '../../src/lib/request-core.ts';
 import {
-  appendPromptVersion,
   createPrompt,
   listPrompts,
-  planSave,
-  renamePrompt,
+  copyName,
+  patchPrompt,
   validatePromptDraft
 } from '../../src/lib/prompts/api.ts';
 
 const VERSION = { id: 'v1', version: 1, content: 'Extract.', createdAt: '2026-01-01T00:00:00Z' };
-const PROMPT = { id: 'p1', name: 'Invoices', createdAt: '2026-01-01T00:00:00Z', latestVersion: VERSION };
+const PROMPT = {
+  id: 'p1',
+  name: 'Invoices',
+  createdAt: '2026-01-01T00:00:00Z',
+  latestVersion: VERSION
+};
 
 function jsonResponse(status: number, body: unknown) {
   return {
@@ -63,12 +67,18 @@ describe('validatePromptDraft', () => {
 
   it('allows an 80-character name and rejects 81', () => {
     assert.equal(validatePromptDraft('a'.repeat(80), 'body'), null);
-    assert.equal(validatePromptDraft('a'.repeat(81), 'body'), 'Prompt name must be 80 characters or fewer.');
+    assert.equal(
+      validatePromptDraft('a'.repeat(81), 'body'),
+      'Prompt name must be 80 characters or fewer.'
+    );
   });
 
   it('allows 512 KiB of content and rejects one byte more', () => {
     assert.equal(validatePromptDraft('A', 'a'.repeat(512 * 1024)), null);
-    assert.equal(validatePromptDraft('A', 'a'.repeat(512 * 1024 + 1)), 'Prompt content is too large.');
+    assert.equal(
+      validatePromptDraft('A', 'a'.repeat(512 * 1024 + 1)),
+      'Prompt content is too large.'
+    );
   });
 
   it('counts content in UTF-8 bytes, as the API does', () => {
@@ -78,29 +88,17 @@ describe('validatePromptDraft', () => {
   });
 });
 
-describe('planSave', () => {
-  const loaded = { selection: 'p1', name: 'Invoices', content: 'Extract.', loadedName: 'Invoices', loadedContent: 'Extract.' };
-
-  it('reports the validation message instead of a plan', () => {
-    assert.deepEqual(planSave({ ...loaded, name: '  ' }), { kind: 'invalid', message: 'Enter a Prompt name before saving.' });
+describe('copyName', () => {
+  it('continues a suffix, skips taken names and preserves custom names', () => {
+    const prompts = [PROMPT, { ...PROMPT, name: 'Invoices_v2' }];
+    assert.equal(copyName(' Invoices ', prompts), 'Invoices_v3');
+    assert.equal(copyName('Invoices_v2', prompts), 'Invoices_v3');
+    assert.equal(copyName('Receipts', prompts), 'Receipts');
   });
 
-  it('creates when no saved Prompt is selected', () => {
-    assert.deepEqual(planSave({ ...loaded, selection: null }), { kind: 'create' });
-  });
-
-  it('does nothing when the name differs only in outer whitespace and the content is unchanged', () => {
-    assert.deepEqual(planSave({ ...loaded, name: ' Invoices ' }), { kind: 'unchanged' });
-    assert.deepEqual(planSave({ ...loaded, loadedName: ' Invoices ' }), { kind: 'unchanged' });
-  });
-
-  it('renames, appends, or both, for exactly the fields that changed', () => {
-    assert.deepEqual(planSave({ ...loaded, name: 'Receipts' }), { kind: 'update', promptId: 'p1', rename: true, append: false });
-    assert.deepEqual(planSave({ ...loaded, content: 'Extract more.' }), { kind: 'update', promptId: 'p1', rename: false, append: true });
-    assert.deepEqual(
-      planSave({ ...loaded, name: 'Receipts', content: 'Extract more.' }),
-      { kind: 'update', promptId: 'p1', rename: true, append: true }
-    );
+  it('reserves space for a suffix without splitting a Unicode character', () => {
+    const name = '🦆'.repeat(80);
+    assert.equal(copyName(name, [{ ...PROMPT, name }]), '🦆'.repeat(77) + '_v2');
   });
 });
 
@@ -137,42 +135,38 @@ describe('createPrompt', () => {
   });
 });
 
-describe('appendPromptVersion', () => {
-  it('posts only the content to the encoded versions path', async () => {
-    const saved = { ...PROMPT, latestVersion: { ...VERSION, id: 'v2', version: 2, content: 'v2' } };
-    const request = replyWith(201, saved);
-    assert.deepEqual(await appendPromptVersion('a/b', 'v2'), saved);
-    assert.deepEqual(request(), { url: '/api/v1/prompts/a%2Fb/versions', method: 'POST', body: { content: 'v2' } });
+describe('patchPrompt', () => {
+  it('patches just the color and rejects a malformed color in a reply', async () => {
+    const request = replyWith(200, { ...PROMPT, color: '#123abc' });
+    assert.equal((await patchPrompt('p1', { color: '#123abc' })).color, '#123abc');
+    assert.deepEqual(request().body, { color: '#123abc' });
+    mock.restoreAll();
+    replyWith(200, { ...PROMPT, color: 'red' });
+    await assertApiError(patchPrompt('p1', { name: 'New' }), 'malformed', MALFORMED);
   });
 
-  it('rejects a reply that is not a Prompt or has no latestVersion', async () => {
-    for (const body of [{ id: 'p1' }, { ...PROMPT, latestVersion: undefined }]) {
-      replyWith(201, body);
-      await assertApiError(appendPromptVersion('p1', 'v2'), 'malformed', MALFORMED);
-      mock.restoreAll();
-    }
-  });
-});
-
-describe('renamePrompt', () => {
   it('patches the trimmed name at the encoded Prompt path', async () => {
     const request = replyWith(200, { ...PROMPT, name: 'New' });
-    assert.equal((await renamePrompt('a/b', ' New ')).name, 'New');
-    assert.deepEqual(request(), { url: '/api/v1/prompts/a%2Fb', method: 'PATCH', body: { name: 'New' } });
+    assert.equal((await patchPrompt('a/b', { name: ' New ' })).name, 'New');
+    assert.deepEqual(request(), {
+      url: '/api/v1/prompts/a%2Fb',
+      method: 'PATCH',
+      body: { name: 'New' }
+    });
   });
 
   it('rejects a reply that is not a Prompt', async () => {
     replyWith(200, { id: 'p1', createdAt: PROMPT.createdAt });
-    await assertApiError(renamePrompt('p1', 'New'), 'malformed', MALFORMED);
+    await assertApiError(patchPrompt('p1', { name: 'New' }), 'malformed', MALFORMED);
   });
 
   it('returns a Prompt without a version exactly as sent, and rejects a mis-shaped version', async () => {
     const bare = { id: 'p1', name: 'New', createdAt: PROMPT.createdAt };
     replyWith(200, bare);
-    assert.deepEqual(await renamePrompt('p1', 'New'), bare);
+    assert.deepEqual(await patchPrompt('p1', { name: 'New' }), bare);
     mock.restoreAll();
     replyWith(200, { ...bare, latestVersion: { ...VERSION, version: '1' } });
-    await assertApiError(renamePrompt('p1', 'New'), 'malformed', MALFORMED);
+    await assertApiError(patchPrompt('p1', { name: 'New' }), 'malformed', MALFORMED);
   });
 });
 
@@ -222,7 +216,11 @@ describe('request failures', () => {
 
   it('maps a 5xx, a network failure and a timeout to distinct messages', async () => {
     replyWith(503, { message: 'pool exhausted' });
-    await assertApiError(listPrompts(), 'unavailable', 'Goldfin is unavailable right now. Try again.');
+    await assertApiError(
+      listPrompts(),
+      'unavailable',
+      'Goldfin is unavailable right now. Try again.'
+    );
     mock.restoreAll();
     failWith('TypeError');
     await assertApiError(

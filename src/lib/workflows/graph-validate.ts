@@ -1,23 +1,33 @@
 import type { ConnectorWithKind } from '../connector-kind.ts';
-import { detectCycle, GRAPH_NAME_MAX_RUNES, nodeKindForConnector, type GraphNode } from '../graph-model.ts';
+import {
+  detectCycle,
+  GRAPH_NAME_MAX_RUNES,
+  nodeKindForConnector,
+  type GraphNode
+} from '../graph-model.ts';
 
 function connectorShowsModels(providerType: string): boolean {
-  return providerType === 'openai' || providerType === 'openai_compatible' || providerType === 'azure_foundry';
+  return (
+    providerType === 'openai' ||
+    providerType === 'openai_compatible' ||
+    providerType === 'azure_foundry'
+  );
 }
 
-export type GraphValidation =
-  | { kind: 'valid' }
-  | { kind: 'invalid'; message: string };
+export type GraphValidation = { kind: 'valid' } | { kind: 'invalid'; message: string };
 
 function normalizeInputs(inputs: readonly string[]): string[] {
-  return inputs.map(id => id.trim()).filter(id => id !== '');
+  return inputs.map((id) => id.trim()).filter((id) => id !== '');
 }
 
 function validateWorkflowName(name: string): GraphValidation | null {
   const trimmed = name.trim();
   if (!trimmed) return { kind: 'invalid', message: 'Enter a Workflow name before saving.' };
   if ([...trimmed].length > GRAPH_NAME_MAX_RUNES) {
-    return { kind: 'invalid', message: `Workflow name must be ${GRAPH_NAME_MAX_RUNES} characters or fewer.` };
+    return {
+      kind: 'invalid',
+      message: `Workflow name must be ${GRAPH_NAME_MAX_RUNES} characters or fewer.`
+    };
   }
   return null;
 }
@@ -40,12 +50,18 @@ function validateDocumentNode(
   return null;
 }
 
-function validateLlmNode(nodeName: string, node: GraphNode, nodeIds: Record<string, true>): GraphValidation | null {
-  if (!node.promptId.trim()) return { kind: 'invalid', message: `Choose a Prompt for ${nodeName}.` };
+function validateLlmNode(
+  nodeName: string,
+  node: GraphNode,
+  nodeIds: Record<string, true>
+): GraphValidation | null {
+  if (!node.promptId.trim())
+    return { kind: 'invalid', message: `Choose a Prompt for ${nodeName}.` };
   if (!node.modelId.trim()) return { kind: 'invalid', message: `Choose a model for ${nodeName}.` };
   const inputs = normalizeInputs(node.inputNodeIds);
-  if (inputs.length === 0) return { kind: 'invalid', message: `${nodeName} needs at least one upstream input.` };
-  const missing = inputs.some(fromId => !nodeIds[fromId]);
+  if (inputs.length === 0)
+    return { kind: 'invalid', message: `${nodeName} needs at least one upstream input.` };
+  const missing = inputs.some((fromId) => !nodeIds[fromId]);
   if (missing) return { kind: 'invalid', message: 'Invalid Workflow.' };
   return null;
 }
@@ -58,9 +74,16 @@ function validateSingleNode(
 ): GraphValidation | null {
   const nodeName = node.name.trim();
   if (!nodeName) return { kind: 'invalid', message: 'Every node needs a name.' };
-  if (names[nodeName]) return { kind: 'invalid', message: 'Node names must be unique within a Workflow.' };
+  if (names[nodeName])
+    return { kind: 'invalid', message: 'Node names must be unique within a Workflow.' };
   names[nodeName] = true;
-  if (!node.connectorId.trim()) return { kind: 'invalid', message: 'Every node needs a Connector.' };
+  if (node.operation) {
+    return node.inputNodeIds.length === 1
+      ? null
+      : { kind: 'invalid', message: nodeName + ' needs one input.' };
+  }
+  if (!node.connectorId.trim())
+    return { kind: 'invalid', message: 'Every node needs a Connector.' };
   const connector = connectorById(node.connectorId);
   if (!connector) return { kind: 'invalid', message: 'Every node needs a saved Connector.' };
   const kind = nodeKindForConnector(connector);
@@ -76,11 +99,18 @@ export function validateWorkflowGraph(
 ): GraphValidation {
   const nameError = validateWorkflowName(name);
   if (nameError) return nameError;
-  const nodeIds = Object.fromEntries(nodes.map(node => [node.id, true as const]));
+  const nodeIds = Object.fromEntries(nodes.map((node) => [node.id, true as const]));
   const names: Record<string, true> = {};
+  const byId = new Map(nodes.map((node) => [node.id, node]));
   for (const node of nodes) {
     const nodeError = validateSingleNode(node, nodeIds, names, connectorById);
     if (nodeError) return nodeError;
+    if (node.operation === 'toon-json' && byId.get(node.inputNodeIds[0] ?? '')?.format !== 'toon') {
+      return { kind: 'invalid', message: node.name + ' requires TOON output.' };
+    }
+    if (node.inputNodeIds.some((id) => byId.get(id)?.operation === 'display')) {
+      return { kind: 'invalid', message: 'Display has no output.' };
+    }
   }
   const cycle = detectCycle(nodes);
   if (cycle) return { kind: 'invalid', message: cycle };

@@ -17,6 +17,7 @@ type promptVersion struct {
 type prompt struct {
 	ID            string         `json:"id"`
 	Name          string         `json:"name"`
+	Color         string         `json:"color"`
 	CreatedAt     string         `json:"createdAt"`
 	LatestVersion *promptVersion `json:"latestVersion"`
 }
@@ -130,5 +131,96 @@ func TestAPIRejectsInvalidPrompt(t *testing.T) {
 	var n int
 	if err := pool.QueryRow(t.Context(), "SELECT count(*) FROM prompts").Scan(&n); err != nil || n != 0 {
 		t.Fatalf("invalid inserts: %d err=%v", n, err)
+	}
+}
+
+func TestPromptCardEditsPreserveVersion(t *testing.T) {
+	handler, _, _ := newAPI(t)
+	created := request(t, handler, http.MethodPost, "/api/v1/prompts", `{"name":"Original","content":"body"}`)
+	var first prompt
+	if err := json.Unmarshal(created.Body.Bytes(), &first); err != nil {
+		t.Fatal(err)
+	}
+	path := "/api/v1/prompts/" + first.ID
+	for _, tc := range []struct{ body, name, color string }{
+		{`{"color":"#123abc"}`, "Original", "#123abc"},
+		{`{"name":"Updated"}`, "Updated", "#123abc"},
+		{`{"name":" Final ","color":"#fefefe"}`, "Final", "#fefefe"},
+	} {
+		res := request(t, handler, http.MethodPatch, path, tc.body)
+		var got prompt
+		if err := json.Unmarshal(res.Body.Bytes(), &got); err != nil || res.Code != http.StatusOK || got.Name != tc.name || got.Color != tc.color || got.LatestVersion == nil || got.LatestVersion.ID != first.LatestVersion.ID {
+			t.Fatalf("patch %s: %d %s", tc.body, res.Code, res.Body.String())
+		}
+	}
+	for _, body := range []string{`{}`, `{"color":null}`, `{"color":"red","name":"Wrong"}`, `{"name":" ","color":"#111111"}`, `{"color":"#123456","content":"new"}`} {
+		if res := request(t, handler, http.MethodPatch, path, body); res.Code != http.StatusBadRequest {
+			t.Fatalf("accepted invalid patch %s", body)
+		}
+	}
+	listed := request(t, handler, http.MethodGet, "/api/v1/prompts", "")
+	var list struct {
+		Prompts []prompt `json:"prompts"`
+	}
+	if err := json.Unmarshal(listed.Body.Bytes(), &list); err != nil || len(list.Prompts) != 1 || list.Prompts[0].Color != "#fefefe" || list.Prompts[0].Name != "Final" || list.Prompts[0].LatestVersion.Version != 1 {
+		t.Fatalf("list after edits: %s", listed.Body.String())
+	}
+}
+
+func TestDeletePromptProtectsWorkflowsAndDeletesAllVersions(t *testing.T) {
+	handler, pool, _ := newAPI(t)
+	ocr, llm, id := seedOCRAndLLM(t, handler)
+	path := "/api/v1/prompts/" + id
+	if res := request(t, handler, http.MethodPost, path+"/versions", `{"content":"Second"}`); res.Code != http.StatusCreated {
+		t.Fatal(res.Body.String())
+	}
+	res := request(t, handler, http.MethodPost, "/api/v1/workflows", validWorkflowBody(ocr, llm, id))
+	var graph workflowItem
+	if res.Code != http.StatusCreated || json.Unmarshal(res.Body.Bytes(), &graph) != nil {
+		t.Fatal(res.Body.String())
+	}
+	versions := func(want int) {
+		t.Helper()
+		var n int
+		if err := pool.QueryRow(t.Context(), `SELECT count(*) FROM prompt_versions WHERE prompt_id=$1`, id).Scan(&n); err != nil || n != want {
+			t.Fatalf("versions %d, want %d: %v", n, want, err)
+		}
+	}
+	if res := request(t, handler, http.MethodDelete, path, ""); res.Code != http.StatusConflict || !strings.Contains(res.Body.String(), "Invoices") {
+		t.Fatalf("in use: %d %s", res.Code, res.Body)
+	}
+	versions(2)
+	if res := request(t, handler, http.MethodDelete, "/api/v1/workflows/"+graph.ID, ""); res.Code != http.StatusNoContent {
+		t.Fatal(res.Body.String())
+	}
+	if res := request(t, handler, http.MethodDelete, path, ""); res.Code != http.StatusNoContent {
+		t.Fatalf("delete: %d %s", res.Code, res.Body)
+	}
+	versions(0)
+	if res := request(t, handler, http.MethodDelete, path, ""); res.Code != http.StatusNotFound {
+		t.Fatalf("repeat delete: %d", res.Code)
+	}
+}
+
+func TestPromptDeleteRollsBackVersionsWhenPromptDeleteFails(t *testing.T) {
+	handler, pool, _ := newAPI(t)
+	res := request(t, handler, http.MethodPost, "/api/v1/prompts", `{"name":"Locked","content":"keep this version"}`)
+	var created prompt
+	if err := json.Unmarshal(res.Body.Bytes(), &created); err != nil || res.Code != http.StatusCreated {
+		t.Fatalf("create: %d %s", res.Code, res.Body)
+	}
+	if _, err := pool.Exec(t.Context(), "CREATE TABLE prompt_delete_guard (prompt_id text REFERENCES prompts(id))"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(t.Context(), "INSERT INTO prompt_delete_guard VALUES ($1)", created.ID); err != nil {
+		t.Fatal(err)
+	}
+	res = request(t, handler, http.MethodDelete, "/api/v1/prompts/"+created.ID, "")
+	if res.Code != http.StatusServiceUnavailable || !strings.Contains(res.Body.String(), "Could not delete the Prompt.") {
+		t.Fatalf("delete: %d %s", res.Code, res.Body)
+	}
+	var count int
+	if err := pool.QueryRow(t.Context(), "SELECT count(*) FROM prompt_versions WHERE prompt_id = $1", created.ID).Scan(&count); err != nil || count != 1 {
+		t.Fatalf("remaining versions: %d, error: %v", count, err)
 	}
 }

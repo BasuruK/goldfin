@@ -436,3 +436,30 @@ func TestAPIRejectsNULInWorkflowName(t *testing.T) {
 		t.Fatalf("nul name: %d %s", rec.Code, rec.Body.String())
 	}
 }
+
+func TestCheckTOONReturnsOnlyInvalidSampleIDs(t *testing.T) {
+	handler, _, _ := newAPI(t)
+	const path = "/api/v1/workflows/check-toon"
+	res := request(t, handler, http.MethodPost, path, `{"pre":"plain text","valid":"total: 4.50","post":"q[2]: 1"}`)
+	if res.Code != http.StatusOK || res.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("check: %d %s %v", res.Code, res.Body, res.Header())
+	}
+	var result map[string][]string
+	if err := json.Unmarshal(res.Body.Bytes(), &result); err != nil {
+		t.Fatal(err)
+	}
+	invalid := result["invalid"]
+	if len(result) != 1 || len(invalid) != 2 || !strings.Contains(strings.Join(invalid, ","), "pre") || !strings.Contains(strings.Join(invalid, ","), "post") {
+		t.Fatalf("invalid IDs: %v", result)
+	}
+	for _, body := range []string{"null", "[]", `{"sample":1}`, "{", "{}" + strings.Repeat(" ", 1<<20)} {
+		res := request(t, handler, http.MethodPost, path, body)
+		if res.Code != http.StatusBadRequest || strings.TrimSpace(res.Body.String()) != `{"message":"Invalid samples."}` {
+			t.Fatalf("invalid request: %d %s", res.Code, res.Body)
+		}
+	}
+	res = request(t, handler, http.MethodPost, path, "{}"+strings.Repeat(" ", (1<<20)-2))
+	if res.Code != http.StatusOK || strings.TrimSpace(res.Body.String()) != `{"invalid":[]}` {
+		t.Fatalf("empty set within size limit: %d %s", res.Code, res.Body)
+	}
+}

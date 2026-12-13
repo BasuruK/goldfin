@@ -1,3 +1,4 @@
+import { isJsonRecord } from './request-core.ts';
 import { browser } from '$app/env';
 
 /* Everything the shell owns above the content: the sidebar's state, the two
@@ -30,8 +31,9 @@ interface ShellState {
   mobile: boolean;
   drawerOpen: boolean;
   profileOpen: boolean;
-  integrationsOpen: boolean;
-  integrationsAnimate: boolean;
+  groups: Record<string, boolean>;
+  animatedGroup: string | null;
+  profile: Profile;
 }
 
 interface ShellHandles {
@@ -40,7 +42,8 @@ interface ShellHandles {
   profileButton: HTMLElement | null;
 }
 
-type NavIcon = 'home' | 'file' | 'plug' | 'branch' | 'link';
+type NavIcon =
+  'home' | 'file' | 'plug' | 'flow' | 'link' | 'play' | 'table' | 'tube' | 'flask' | 'pickaxe';
 
 interface NavItem {
   href: string;
@@ -50,34 +53,80 @@ interface NavItem {
 
 interface NavGroup {
   label?: string;
+  icon?: NavIcon;
   items: NavItem[];
 }
 
-export const SIDES: ReadonlyArray<{ value: SidebarMode; label: string }> = [
-  { value: 'expanded', label: 'Expanded' },
-  { value: 'collapsed', label: 'Collapsed' }
-];
+interface Profile {
+  name: string;
+  photo: string;
+}
 
-/* Nav is grouped so the sidebar can head each block with a separator. The group
-   label is not a second source of truth for what exists — only the sections
-   below decide that. */
-export function isGroupedNavPath(pathname: string): boolean {
-  return NAV.some(
-    group => group.label && group.items.some(item => pathname.startsWith(item.href))
-  );
+function loadProfile(): Profile {
+  const fallback = { name: 'Ada Fields', photo: '' };
+  try {
+    const value: unknown = JSON.parse(read('goldfin.profile', 'null'));
+    if (
+      isJsonRecord(value) &&
+      typeof value.name === 'string' &&
+      value.name.trim() &&
+      value.name.length <= 80 &&
+      typeof value.photo === 'string' &&
+      (!value.photo || /^data:image\/(webp|png);base64,/.test(value.photo))
+    ) {
+      return { name: value.name, photo: value.photo };
+    }
+  } catch {
+    // Ignore a corrupt local preference.
+  }
+  return fallback;
+}
+
+export function saveProfile(profile: Profile): void {
+  localStorage.setItem('goldfin.profile', JSON.stringify(profile));
+  shell.profile = profile;
+}
+
+export function initials(name: string): string {
+  const words = name.trim().split(/\s+/);
+  const segmenter = new Intl.Segmenter();
+  const first = (word: string) => segmenter.segment(word).containing(0)?.segment ?? '';
+  return (
+    first(words[0] ?? '') + (words.length > 1 ? first(words.at(-1) ?? '') : '')
+  ).toUpperCase();
 }
 
 export const NAV: NavGroup[] = [
-  { items: [{ href: '/', label: 'Home', icon: 'home' }] },
+  {
+    items: [{ href: '/', label: 'Home', icon: 'home' }]
+  },
+  {
+    label: 'Build',
+    icon: 'pickaxe',
+    items: [
+      { href: '/workflows/', label: 'Workflows', icon: 'link' },
+      { href: '/graphs/', label: 'Node Graphs', icon: 'flow' }
+    ]
+  },
+  {
+    label: 'Context',
+    icon: 'file',
+    items: [
+      { href: '/prompts/', label: 'Prompts', icon: 'file' },
+      { href: '/playground/', label: 'Playground', icon: 'play' }
+    ]
+  },
+  {
+    label: 'Evaluations',
+    icon: 'flask',
+    items: [
+      { href: '/evaluations/test-data/', label: 'Test Data', icon: 'table' },
+      { href: '/evaluations/tests-and-evals/', label: 'Tests & Evals', icon: 'tube' }
+    ]
+  },
   {
     label: 'Integrations',
-    items: [
-      { href: '/playground/', label: 'Playground', icon: 'file' },
-      { href: '/workflows/', label: 'Workflows', icon: 'link' },
-      { href: '/graphs/', label: 'Node Graphs', icon: 'branch' },
-      { href: '/prompts/', label: 'Prompts', icon: 'branch' },
-      { href: '/connectors/', label: 'Connectors', icon: 'plug' }
-    ]
+    items: [{ href: '/connectors/', label: 'Connectors', icon: 'plug' }]
   }
 ];
 
@@ -87,8 +136,9 @@ export const shell = $state<ShellState>({
   mobile: false,
   drawerOpen: false,
   profileOpen: false,
-  integrationsOpen: false,
-  integrationsAnimate: false
+  groups: {},
+  animatedGroup: null,
+  profile: loadProfile()
 });
 
 /* Svelte will not export derived state from a module, so this stays a function.
@@ -176,12 +226,12 @@ export function toggleProfile(): void {
   if (shell.profileOpen && !isExpanded() && !shell.mobile) shell.sidebarMode = 'expanded';
 }
 
-export function toggleIntegrations(event: { detail: number }): void {
-  shell.integrationsAnimate = event.detail > 0;
+export function toggleGroup(label: string, event: MouseEvent): void {
+  shell.animatedGroup = event.detail > 0 ? label : null;
   if (!isExpanded() && !shell.mobile) {
     shell.sidebarMode = 'expanded';
-    shell.integrationsOpen = true;
+    shell.groups[label] = true;
     return;
   }
-  shell.integrationsOpen = !shell.integrationsOpen;
+  shell.groups[label] = shell.groups[label] === false;
 }

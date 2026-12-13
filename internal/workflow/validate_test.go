@@ -493,3 +493,35 @@ func TestNodePositionNullIsAbsent(t *testing.T) {
 		t.Fatalf("null position must be absent: %+v", node.Position)
 	}
 }
+
+func TestDisplaySettings(t *testing.T) {
+	g := validLinearGraph()
+	g.Nodes[1].Format = "toon"
+	g.Nodes = append(g.Nodes, workflow.Node{ID: "c", Name: "Convert", Operation: workflow.Convert, InputNodeIDs: []string{"b"}, Ports: map[string]workflow.Ports{"b": {Source: "left", Target: "bottom"}}},
+		workflow.Node{ID: "d", Name: "Result", Operation: workflow.Display, DisplayID: 10, Inactive: true, InputNodeIDs: []string{"c"}})
+	saved, order, err := workflow.Validate(g, baseCatalog())
+	if err != nil || strings.Join(order, "") != "abcd" || saved.Nodes[3].DisplayID != 10 || !saved.Nodes[3].Inactive || saved.Nodes[2].Ports["b"].Target != "bottom" {
+		t.Fatalf("settings lost: %v %v %v", saved, order, err)
+	}
+	for name, change := range map[string]func(*workflow.Graph){
+		"duplicate": func(g *workflow.Graph) { n := g.Nodes[3]; n.ID = "e"; n.Name = "Copy"; g.Nodes = append(g.Nodes, n) },
+		"invalid port": func(g *workflow.Graph) {
+			g.Nodes[2].Ports = map[string]workflow.Ports{"b": {Source: "bottom", Target: "middle"}}
+		},
+		"invalid Connector port": func(g *workflow.Graph) {
+			g.Nodes[1].Ports = map[string]workflow.Ports{"a": {Source: "bottom", Target: "middle"}}
+		},
+		"wrong format":     func(g *workflow.Graph) { g.Nodes[1].Format = "json" },
+		"display as input": func(g *workflow.Graph) { g.Nodes[1].InputNodeIDs = []string{"d"} },
+		"missing input":    func(g *workflow.Graph) { g.Nodes[3].InputNodeIDs = nil },
+		"missing ID":       func(g *workflow.Graph) { g.Nodes[3].DisplayID = 0 },
+	} {
+		t.Run(name, func(t *testing.T) {
+			copy := workflow.Graph{Name: g.Name, Nodes: append([]workflow.Node(nil), g.Nodes...)}
+			change(&copy)
+			if _, _, err := workflow.Validate(copy, baseCatalog()); !errors.Is(err, workflow.ErrInvalid) {
+				t.Fatalf("accepted invalid settings: %v", err)
+			}
+		})
+	}
+}

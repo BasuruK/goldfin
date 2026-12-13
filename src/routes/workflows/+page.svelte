@@ -26,16 +26,15 @@
   import GraphCanvas from '#lib/GraphCanvas.svelte';
   import ProbeWaterfall from '#lib/workflows/ProbeWaterfall.svelte';
   import {
-  badgeForConnector,
-  connectorShowsModels,
-  nodeKindForConnector,
-  type WorkflowNodeDraft
-} from '#lib/workflows/api.ts';
+    badgeForConnector,
+    connectorShowsModels,
+    nodeKindForConnector,
+    type WorkflowNodeDraft
+  } from '#lib/workflows/api.ts';
   import { layeredLayout } from '#lib/workflows/graph.ts';
   import { validateWorkflowGraph } from '#lib/workflows/graph.ts';
   import {
     disposeWorkflowsPage,
-    isPromptDirty,
     loadWorkflowPage,
     nodeLabel,
     probeStale,
@@ -78,7 +77,7 @@
   $effect(() => {
     const graphId = page.url.searchParams.get('graph');
     if (workflowStore.listState !== 'loaded') return;
-    if (graphId && workflowStore.workflows.some(workflow => workflow.id === graphId)) {
+    if (graphId && workflowStore.workflows.some((workflow) => workflow.id === graphId)) {
       if (workflowStore.selection !== graphId) selectWorkflow(graphId);
       return;
     }
@@ -128,7 +127,7 @@
   const selectItems = $derived(workflowSelectItems());
 
   function connectorById(connectorId: string) {
-    return workflowStore.connectors.find(connector => connector.id === connectorId);
+    return workflowStore.connectors.find((connector) => connector.id === connectorId);
   }
 
   const documentValidation = $derived(
@@ -176,17 +175,17 @@
   });
 
   const selectedNode = $derived(
-    workflowStore.draft?.nodes.find(node => node.id === workflowStore.selectedNodeId) ?? null
+    workflowStore.draft?.nodes.find((node) => node.id === workflowStore.selectedNodeId) ?? null
   );
 
   const probeByNodeId = $derived(
-    Object.fromEntries((workflowStore.probeResult?.nodes ?? []).map(item => [item.nodeId, item]))
+    Object.fromEntries((workflowStore.probeResult?.nodes ?? []).map((item) => [item.nodeId, item]))
   );
 
   const executionIds = $derived.by(() => {
     const draft = workflowStore.draft;
     if (!draft) return [];
-    return layeredLayout(draft.nodes).flatMap(layer => layer);
+    return layeredLayout(draft.nodes).flatMap((layer) => layer);
   });
 
   const failStopIndex = $derived.by(() => {
@@ -260,17 +259,15 @@
     return Object.keys(priceKeysRecord).length;
   }
 
-  const distinctPriceKeys = $derived(
-    [...new Set(Object.values(priceKeysRecord))]
-  );
+  const distinctPriceKeys = $derived([...new Set(Object.values(priceKeysRecord))]);
 
   const waterfallNodes = $derived.by(() => {
     const draft = workflowStore.draft;
     if (!draft) return [];
     return executionIds
-      .map(id => draft.nodes.find(node => node.id === id))
+      .map((id) => draft.nodes.find((node) => node.id === id))
       .filter((node): node is NonNullable<typeof node> => Boolean(node))
-      .map(node => {
+      .map((node) => {
         const connector = connectorById(node.connectorId);
         const kind = nodeKindForConnector(connector) === 'llm' ? 'llm' : 'ocr';
         return { id: node.id, name: node.name.trim() || node.id, kind };
@@ -288,18 +285,25 @@
 
   const finishedClock = $derived(
     workflowStore.probeFinishedAt
-      ? new Date(workflowStore.probeFinishedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+      ? new Date(workflowStore.probeFinishedAt).toLocaleTimeString([], {
+          hour: '2-digit',
+          minute: '2-digit'
+        })
       : ''
   );
 
   const selectedNodeCost = $derived.by(() => {
-    const key = workflowStore.selectedNodeId ? priceKeysRecord[workflowStore.selectedNodeId] : undefined;
+    const key = workflowStore.selectedNodeId
+      ? priceKeysRecord[workflowStore.selectedNodeId]
+      : undefined;
     if (!key || !selectedProbe?.usage) return null;
     return estimateCost(selectedProbe.usage, workflowStore.pricing[key]);
   });
 
   const hasNodePrices = $derived.by(() => {
-    const key = workflowStore.selectedNodeId ? priceKeysRecord[workflowStore.selectedNodeId] : undefined;
+    const key = workflowStore.selectedNodeId
+      ? priceKeysRecord[workflowStore.selectedNodeId]
+      : undefined;
     if (!key) return false;
     const price = workflowStore.pricing[key];
     if (!price) return false;
@@ -326,8 +330,8 @@
       const file = workflowStore.probeDocument;
       return file ? `${file.name} · ${(file.size / 1024).toFixed(1)} KB` : '';
     }
-  return node.inputNodeIds
-      .map(fromId => {
+    return node.inputNodeIds
+      .map((fromId) => {
         const name = nodeLabel(fromId);
         const text = probeByNodeId[fromId]?.text ?? '';
         return `## ${name}\n\n${text}`;
@@ -336,11 +340,9 @@
   }
 
   function llmRunsLabel(node: WorkflowNodeDraft): string {
-    const prompt = workflowStore.prompts.find(p => p.id === node.promptId);
+    const prompt = workflowStore.prompts.find((p) => p.id === node.promptId);
     const ver = prompt?.latestVersion?.version;
-    const dirty = isPromptDirty(node.promptId);
     if (ver === undefined) return '· no Prompt';
-    if (dirty) return `· Prompt v${ver + 1} (saves on run)`;
     return `· Prompt v${ver}`;
   }
 
@@ -432,7 +434,6 @@
     setModelPrice(key, 'input', '');
     setModelPrice(key, 'output', '');
   }
-
 </script>
 
 <svelte:head>
@@ -476,7 +477,9 @@
     </div>
   {:else if !workflowStore.draft}
     <div class="wf-loading">
-      <p class="note">Create a Node Graph in <a href="/graphs/">Node Graphs</a>, then pick it here to run a Probe.</p>
+      <p class="note">
+        Create a Node Graph in <a href="/graphs/">Node Graphs</a>, then pick it here to run a Probe.
+      </p>
     </div>
   {:else}
     <div
@@ -490,7 +493,10 @@
           <h2 class="wf-col-title">{workflowStore.draft.name}</h2>
           <span class="wf-meta">{workflowStore.draft.nodes.length} nodes</span>
           <span class="wf-col-spacer"></span>
-          <a class="wf-edit-graph" href="/graphs/editor/?id={encodeURIComponent(workflowStore.draft.workflowId ?? '')}">
+          <a
+            class="wf-edit-graph"
+            href="/graphs/editor/?id={encodeURIComponent(workflowStore.draft.workflowId ?? '')}"
+          >
             Edit in Node Graphs
           </a>
         </header>
@@ -553,10 +559,14 @@
             {#if stale}
               <Pill class="wf-stale">Workflow changed since this Probe</Pill>
             {/if}
-            <Pill>Latency <span class="mono">{formatDuration(selectedProbe.durationMs)}</span></Pill>
+            <Pill>
+              Latency <span class="mono">{formatDuration(selectedProbe.durationMs)}</span>
+            </Pill>
             {#if selectedProbe.usage}
               <Pill
-                title={selectedProbe.usage.inputTokens === null ? 'This Probe did not report token usage' : undefined}
+                title={selectedProbe.usage.inputTokens === null
+                  ? 'This Probe did not report token usage'
+                  : undefined}
               >
                 Tokens
                 <span class="mono k">{formatTokens(selectedProbe.usage.inputTokens)}</span>
@@ -585,14 +595,21 @@
               </Pill>
             {/if}
             {#if nullLines.length > 0}
-              <button type="button" class="wf-null-jump" aria-label={nullJumpAriaLabel} onclick={jumpNextNull}>
+              <button
+                type="button"
+                class="wf-null-jump"
+                aria-label={nullJumpAriaLabel}
+                onclick={jumpNextNull}
+              >
                 {nullLines.length} null<span class="sub">· next</span>
               </button>
             {/if}
           </div>
         {:else if selectedProbe && selectedProbe.status === 'failed'}
           <div class="wf-summary">
-            <Pill>Latency <span class="mono">{formatDuration(selectedProbe.durationMs)}</span></Pill>
+            <Pill>
+              Latency <span class="mono">{formatDuration(selectedProbe.durationMs)}</span>
+            </Pill>
           </div>
         {/if}
 
@@ -618,7 +635,9 @@
             <div class="wf-empty">
               <Icon name="file" size={20} />
               <p class="wf-empty-title">No Probe yet</p>
-              <p class="wf-empty-body">Choose a Document and run the Workflow. Each node's output appears here.</p>
+              <p class="wf-empty-body">
+                Choose a Document and run the Workflow. Each node's output appears here.
+              </p>
               <p class="wf-empty-hint">
                 <kbd>{isMac ? '⌘' : 'Ctrl'}</kbd><kbd>↵</kbd>
               </p>
@@ -652,7 +671,10 @@
               </p>
             </div>
           {:else if workflowStore.resultTab === 'input'}
-            <div class="wf-viewer-box wf-result-inner wf-input-pane" class:dimmed={workflowStore.probeBusy}>
+            <div
+              class="wf-viewer-box wf-result-inner wf-input-pane"
+              class:dimmed={workflowStore.probeBusy}
+            >
               {#if selectedNode}
                 {@const connector = connectorById(selectedNode.connectorId)}
                 {@const kind = nodeKindForConnector(connector)}
@@ -661,7 +683,14 @@
                     {@const upstream = probeByNodeId[fromId]}
                     <section class="wf-input-section">
                       <h3 class="wf-input-head">
-                        <span class="wf-kind">{badgeForConnector(connectorById(workflowStore.draft?.nodes.find(n => n.id === fromId)?.connectorId ?? ''))}</span>
+                        <span class="wf-kind">
+                          {badgeForConnector(
+                            connectorById(
+                              workflowStore.draft?.nodes.find((n) => n.id === fromId)
+                                ?.connectorId ?? ''
+                            )
+                          )}
+                        </span>
                         {nodeLabel(fromId)}
                       </h3>
                       {#if upstream?.text}
@@ -688,7 +717,10 @@
               {#if selectedParse?.kind === 'json'}
                 <header class="wf-output-subhead">
                   <span class="wf-output-label">Output</span>
-                  <span class="wf-meta" title="Numbers and key order as JSON.parse reads them. Text shows the exact bytes.">
+                  <span
+                    class="wf-meta"
+                    title="Numbers and key order as JSON.parse reads them. Text shows the exact bytes."
+                  >
                     {selectedParse.lines} lines · parsed view
                   </span>
                   <SegmentedControl
@@ -724,7 +756,11 @@
                 <header class="wf-output-subhead">
                   <span class="wf-output-label">Output</span>
                 </header>
-                <MarkdownField fill value={selectedProbe.text} class="embedded wf-md wf-viewer-box" />
+                <MarkdownField
+                  fill
+                  value={selectedProbe.text}
+                  class="embedded wf-md wf-viewer-box"
+                />
               {/if}
             </div>
           {:else}
@@ -759,7 +795,7 @@
 
           <FieldGroup label="What runs" aside={`${workflowStore.draft.nodes.length} nodes`}>
             {#each executionIds as nodeId (nodeId)}
-              {@const node = workflowStore.draft?.nodes.find(n => n.id === nodeId)}
+              {@const node = workflowStore.draft?.nodes.find((n) => n.id === nodeId)}
               {#if node}
                 <ReadRow
                   label={`${badgeForConnector(connectorById(node.connectorId))} · ${node.name.trim() || node.id}`}
@@ -772,7 +808,8 @@
           <FieldGroup label="Sent with the prompt">
             <ReadRow label="Extras" value="Nothing else" />
             <p class="field-desc">
-              No output schema, response format, temperature or token limit. Provider defaults apply.
+              No output schema, response format, temperature or token limit. Provider defaults
+              apply.
             </p>
           </FieldGroup>
 
@@ -789,7 +826,10 @@
                   inputmode="decimal"
                   label="Input"
                   error={pricingError(key, 'input')}
-                  bind:value={() => String(workflowStore.pricing[key]?.input ?? ''), (raw: string) => setModelPrice(key, 'input', raw)}
+                  bind:value={
+                    () => String(workflowStore.pricing[key]?.input ?? ''),
+                    (raw: string) => setModelPrice(key, 'input', raw)
+                  }
                 >
                   {#snippet prefix()}<span>$</span>{/snippet}
                   {#snippet suffix()}<span class="unit">/ 1M in</span>{/snippet}
@@ -802,14 +842,19 @@
                   inputmode="decimal"
                   label="Output"
                   error={pricingError(key, 'output')}
-                  bind:value={() => String(workflowStore.pricing[key]?.output ?? ''), (raw: string) => setModelPrice(key, 'output', raw)}
+                  bind:value={
+                    () => String(workflowStore.pricing[key]?.output ?? ''),
+                    (raw: string) => setModelPrice(key, 'output', raw)
+                  }
                 >
                   {#snippet prefix()}<span>$</span>{/snippet}
                   {#snippet suffix()}<span class="unit">/ 1M out</span>{/snippet}
                 </Input>
               </div>
               {#if (workflowStore.pricing[key]?.input ?? null) !== null || (workflowStore.pricing[key]?.output ?? null) !== null}
-                <Button type="button" variant="link" onclick={() => clearPricing(key)}>Clear</Button>
+                <Button type="button" variant="link" onclick={() => clearPricing(key)}>
+                  Clear
+                </Button>
               {/if}
             {/each}
           </FieldGroup>
@@ -827,7 +872,11 @@
               <div class="wf-legend">
                 {#each workflowStore.probeResult.nodes as item (item.nodeId)}
                   <ReadRow label={item.nodeName} value={formatDuration(item.durationMs)}>
-                    <span class="wf-swatch" data-kind={item.kind} data-failed={item.status === 'failed'}></span>
+                    <span
+                      class="wf-swatch"
+                      data-kind={item.kind}
+                      data-failed={item.status === 'failed'}
+                    ></span>
                   </ReadRow>
                 {/each}
               </div>

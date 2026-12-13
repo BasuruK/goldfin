@@ -7,7 +7,7 @@
     expanded: boolean;
     controls: string;
     label: string;
-    onclick: () => void;
+    onclick: (event: MouseEvent) => void;
   }
 
   let { class: className, side, expanded, controls, label, onclick }: Props = $props();

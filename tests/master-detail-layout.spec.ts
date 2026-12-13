@@ -39,14 +39,22 @@ async function assertDesktopMasterDetailGeometry(page: Page) {
   const toggle = layout.getByRole('button', { name: /side panel/i });
 
   async function clickToggle() {
-    await layout.locator('.master-detail-toggle').evaluate(node => (node as HTMLButtonElement).click());
+    await toggle.click();
   }
 
   await expect(sidebar).toBeVisible();
   await expect(main).toBeVisible();
   await expect(toggle).toBeVisible();
 
+  const resize = layout.getByRole('button', { name: 'Resize configuration panel' });
+  const handle = await boxOf(resize);
+  const initial = await boxOf(sidebar);
+  await page.mouse.move(handle.x + 5, handle.y + 100);
+  await page.mouse.down();
+  await page.mouse.move(handle.x + 45, handle.y + 100);
+  await page.mouse.up();
   const sidebarBox = await boxOf(sidebar);
+  expect(sidebarBox.width).toBe(initial.width + 40);
   const mainBox = await boxOf(main);
   const toggleBox = await boxOf(toggle);
 
@@ -62,16 +70,30 @@ async function assertDesktopMasterDetailGeometry(page: Page) {
 
   await clickToggle();
   await expect(layout).toHaveAttribute('data-panel-collapsed', 'true');
-  await expect(sidebar).toBeHidden();
+  await expect(sidebar).toBeVisible();
+  await expect(sidebar.locator('.master-detail-sidebar-body')).toBeHidden();
 
+  const railBox = await boxOf(sidebar);
   const collapsedMainBox = await boxOf(main);
-  expect(collapsedMainBox.width).toBeGreaterThan(expandedMainWidth + expandedSidebarWidth - 8);
+  const expandBox = await boxOf(layout.getByRole('button', { name: 'Expand side panel' }));
+  expect(railBox.width).toBeCloseTo(20);
+  expect(
+    Math.abs(expandBox.y + expandBox.height / 2 - railBox.y - railBox.height / 2)
+  ).toBeLessThan(2);
+  expect(expandBox.x + expandBox.width / 2).toBeCloseTo(railBox.x + railBox.width / 2);
+  expect(railBox.height).toBeCloseTo(sidebarBox.height);
+  expect(expandBox.x).toBeGreaterThan(railBox.x);
+  expect(expandBox.x + expandBox.width).toBeLessThan(railBox.x + railBox.width);
+  expect(collapsedMainBox.width).toBeCloseTo(
+    expandedMainWidth + expandedSidebarWidth - railBox.width
+  );
 
   await clickToggle();
   await expect(layout).toHaveAttribute('data-panel-collapsed', 'false');
 
   const restoredSidebar = await boxOf(sidebar);
   const restoredMain = await boxOf(main);
+  await expect(sidebar.locator('.master-detail-sidebar-body')).toBeVisible();
   expect(restoredSidebar.x).toBeLessThan(restoredMain.x);
   expect(restoredSidebar.width).toBeLessThan(restoredMain.width);
 }
@@ -79,9 +101,7 @@ async function assertDesktopMasterDetailGeometry(page: Page) {
 async function assertMobileMasterDetailDoesNotOverflow(page: Page) {
   const layout = page.locator('.master-detail-layout');
   await expect(layout).toBeVisible();
-  expect(
-    await layout.evaluate(el => el.scrollWidth <= el.clientWidth + 1)
-  ).toBe(true);
+  expect(await layout.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
 }
 
 test.describe('master-detail column order', () => {
@@ -99,24 +119,39 @@ test.describe('master-detail column order', () => {
     await mockOcrApi(page);
     await page.goto('/playground/');
     await assertDesktopMasterDetailGeometry(page);
+
+    const resize = page.getByRole('button', { name: 'Resize configuration panel' });
+    const sidebar = page.locator('.master-detail-sidebar');
+    await resize.press('End');
+    expect((await boxOf(sidebar)).width).toBeCloseTo(600);
+    await page.setViewportSize({ width: 900, height: 900 });
+    const clamped = (await boxOf(sidebar)).width;
+    expect(clamped).toBeLessThan(600);
+    await resize.press('ArrowLeft');
+    expect((await boxOf(sidebar)).width).toBeCloseTo(clamped - 16);
+    await resize.press('End');
+    expect((await boxOf(sidebar)).width).toBeCloseTo(clamped);
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await resize.press('End');
+    expect((await boxOf(sidebar)).width).toBeCloseTo(600);
   });
 
   test('workflows workbench orders Node, Result, then Probe', async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.emulateMedia({ reducedMotion: 'reduce' });
-    await page.route('**/api/v1/connectors', async route => {
+    await page.route('**/api/v1/connectors', async (route) => {
       if (route.request().method() === 'GET') {
         return route.fulfill({ json: { connectors: [azureConnector, llmConnector] } });
       }
       return route.fulfill({ status: 405, json: { message: 'Method not allowed.' } });
     });
-    await page.route('**/api/v1/prompts', async route => {
+    await page.route('**/api/v1/prompts', async (route) => {
       if (route.request().method() === 'GET') {
         return route.fulfill({ json: { prompts: [invoices] } });
       }
       return route.fulfill({ status: 405, json: { message: 'Method not allowed.' } });
     });
-    await page.route('**/api/v1/workflows', async route => {
+    await page.route('**/api/v1/workflows', async (route) => {
       if (route.request().method() === 'GET') {
         return route.fulfill({
           json: {
@@ -148,11 +183,12 @@ test.describe('master-detail column order', () => {
     expect(resultBox.x).toBeLessThan(probeBox.x);
   });
 
-  test('prompts keeps library on the left and editor on the right', async ({ page }) => {
+  test('the Prompt editor uses the full workspace', async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await mockPromptListApi(page, [invoices]);
-    await page.goto('/prompts/');
-    await assertDesktopMasterDetailGeometry(page);
+    await page.goto('/prompts/editor/?id=p1');
+    await expect(page.getByRole('complementary')).toHaveCount(0);
+    await expect(page.getByLabel('System instructions')).toBeVisible();
   });
 });
 
@@ -167,7 +203,7 @@ test.describe('master-detail mobile stack', () => {
       await mockPromptListApi(page, [invoices]);
       await mockLlmApi(page);
       await mockOcrApi(page);
-      await page.route('**/api/v1/workflows', async route => {
+      await page.route('**/api/v1/workflows', async (route) => {
         if (route.request().method() === 'GET') {
           return route.fulfill({
             json: {
@@ -188,7 +224,16 @@ test.describe('master-detail mobile stack', () => {
       await page.goto(path === '/workflows/' ? '/workflows/?graph=w1' : path);
       if (path === '/workflows/') {
         await expect(page.getByRole('heading', { name: 'Invoices', level: 2 })).toBeVisible();
-        expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
+        expect(
+          await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)
+        ).toBe(true);
+        return;
+      }
+      if (path === '/prompts/') {
+        await page.getByRole('link', { name: 'Invoices' }).click();
+        const editor = page.locator('.prompts-page');
+        await expect(editor).toBeVisible();
+        expect(await editor.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
         return;
       }
       await assertMobileMasterDetailDoesNotOverflow(page);

@@ -1,102 +1,229 @@
 <script lang="ts">
-  import { Button, Icon, Input, Pill, Select } from '$goldfin/lib/index.js';
+  import { Button, Icon, Input, Pill, Select, Switch, Tabs } from '$goldfin/lib/index.js';
   import { enabledModelIds } from '../llm/api.ts';
-  import { badgeForConnector, connectorShowsModels, nodeKindForConnector, type WorkflowNodeDraft } from '../workflows/api.ts';
+  import { graphEdges, isSide, type Ports } from '../graph-model.ts';
+  import {
+    badgeForConnector,
+    connectorShowsModels,
+    nodeKindForConnector,
+    type WorkflowNodeDraft
+  } from '../workflows/api.ts';
   import {
     connectorSelectItems,
-    graphEditorStore,
+    disconnectGraphEdge,
+    graphEditorStore as store,
     patchGraphNode,
     promptSelectItems,
-    removeGraphNode
+    removeGraphNode,
+    sampleFor,
+    setSample
   } from './editor-store.svelte.js';
 
   let { node }: { node: WorkflowNodeDraft } = $props();
-
-  const connector = $derived(graphEditorStore.connectors.find(entry => entry.id === node.connectorId));
+  const connector = $derived(store.connectors.find((entry) => entry.id === node.connectorId));
   const kind = $derived(nodeKindForConnector(connector));
-  const badge = $derived(badgeForConnector(connector));
-  const showModels = $derived(connector ? connectorShowsModels(connector.providerType) : false);
-  const showPrompt = $derived(kind === 'llm');
+  const nodes = $derived(store.draft?.nodes ?? []);
+  const edges = $derived(
+    graphEdges(nodes).filter((edge) => edge.source === node.id || edge.target === node.id)
+  );
+  const formats = ['text', 'toon', 'json'].map((value) => ({
+    value,
+    label: value === 'text' ? 'Text' : value.toUpperCase()
+  }));
+  const sides = ['top', 'right', 'bottom', 'left'].map((value) => ({ value, label: value }));
+  const badge = $derived(
+    node.operation === 'display'
+      ? 'Display #' + node.displayId
+      : node.operation === 'toon-json'
+        ? 'TOON → JSON'
+        : badgeForConnector(connector)
+  );
 
-  const connectorItems = $derived(connectorSelectItems());
-  const modelItems = $derived(enabledModelIds(connector).map(id => ({ value: id, label: id })));
-  const promptItems = $derived(promptSelectItems());
+  function setFormat(format: string) {
+    if (format === 'text' || format === 'json' || format === 'toon')
+      patchGraphNode(node.id, { format });
+  }
 
-  const panelBusy = $derived(graphEditorStore.saving);
+  function changePort(target: WorkflowNodeDraft, source: string, key: keyof Ports, value: string) {
+    if (!isSide(value)) return;
+    const pair = target.ports?.[source] ?? { source: 'bottom', target: 'top' };
+    patchGraphNode(target.id, { ports: { ...target.ports, [source]: { ...pair, [key]: value } } });
+  }
 </script>
 
-<div class="wf-editor wf-node">
-  <header class="wf-editor-head">
-    <Pill>{badge}</Pill>
+<header>
+  <Pill>{badge}</Pill>
+  <Button
+    type="button"
+    class="icon"
+    aria-label="Remove node"
+    title="Delete node"
+    onclick={() => removeGraphNode(node.id)}
+  >
+    <Icon name="trash" size={16} />
+  </Button>
+</header>
+<Tabs
+  label="Node inspector"
+  items={[
+    { value: 'setup', label: 'Setup', children: setup },
+    { value: 'wiring', label: 'Wiring', children: wiring },
+    { value: 'sample', label: 'Sample', children: sample }
+  ]}
+/>
+
+{#snippet setup()}
+  <div class="fields">
     <Input
       label="Node name"
       maxlength={80}
-      bind:value={() => node.name, (value: string) => patchGraphNode(node.id, { name: value })}
-      disabled={panelBusy}
+      bind:value={() => node.name, (name: string) => patchGraphNode(node.id, { name })}
     />
-    <Button
-      type="button"
-      class="icon"
-      aria-label="Remove node"
-      disabled={panelBusy}
-      onclick={() => removeGraphNode(node.id)}
-    >
-      <Icon name="trash" size={16} />
-    </Button>
-  </header>
-
-  {#if kind === 'document'}
-    <p class="note">This node reads the Document.</p>
-  {/if}
-
-  <div class="wf-connection-body">
-    <Select
-      label="Connector"
-      items={connectorItems}
-      bind:value={() => node.connectorId, (value: string) => patchGraphNode(node.id, { connectorId: value })}
-      disabled={panelBusy || connectorItems.length === 0}
-    />
-    {#if showModels}
-      <Select
-        label="Model"
-        items={modelItems}
-        bind:value={() => node.modelId, (value: string) => patchGraphNode(node.id, { modelId: value })}
-        disabled={panelBusy || modelItems.length === 0}
+    {#if node.operation === 'display'}
+      <Switch
+        label="Active"
+        bind:checked={
+          () => !node.inactive, (active: boolean) => patchGraphNode(node.id, { inactive: !active })
+        }
       />
-    {/if}
-    {#if showPrompt}
+      <p>Workflows shows active Displays in numeric order.</p>
+    {:else if node.operation === 'toon-json'}
+      <p>
+        Converts a TOON object or array to JSON. Use two spaces per level. Connect a Display to show
+        the result in Workflows.
+      </p>
+    {:else}
       <Select
-        label="Prompt"
-        items={promptItems}
-        bind:value={() => node.promptId, (value: string) => patchGraphNode(node.id, { promptId: value })}
-        disabled={panelBusy || promptItems.length === 0}
+        label="Connector"
+        items={connectorSelectItems()}
+        bind:value={
+          () => node.connectorId, (connectorId: string) => patchGraphNode(node.id, { connectorId })
+        }
       />
+      {#if connector && connectorShowsModels(connector.providerType)}
+        <Select
+          label="Model"
+          items={enabledModelIds(connector).map((id) => ({ value: id, label: id }))}
+          bind:value={() => node.modelId, (modelId: string) => patchGraphNode(node.id, { modelId })}
+        />
+      {/if}
+      {#if kind === 'llm'}
+        <Select
+          label="Prompt"
+          items={promptSelectItems()}
+          bind:value={
+            () => node.promptId, (promptId: string) => patchGraphNode(node.id, { promptId })
+          }
+        />
+        <Select
+          label="Expected output"
+          items={formats}
+          bind:value={() => node.format ?? 'text', setFormat}
+        />
+        <p>Match the format requested by your Prompt. This leaves the Prompt unchanged.</p>
+      {:else}
+        <p>This node reads the Document.</p>
+      {/if}
     {/if}
   </div>
-</div>
+{/snippet}
+
+{#snippet wiring()}
+  <div class="fields">
+    {#each edges as edge (edge.id)}
+      {@const target = nodes.find((item) => item.id === edge.target)}
+      {@const source = nodes.find((item) => item.id === edge.source)}
+      {#if target && source}
+        <header>
+          <strong>{source.name} → {target.name}</strong>
+          <Button
+            class="icon"
+            aria-label="Remove connection"
+            onclick={() => disconnectGraphEdge(source.id, target.id)}
+          >
+            <Icon name="close" />
+          </Button>
+        </header>
+        <div class="pair">
+          <Select
+            label="From"
+            items={sides}
+            bind:value={
+              () => target.ports?.[source.id]?.source ?? 'bottom',
+              (side: string) => changePort(target, source.id, 'source', side)
+            }
+          />
+          <Select
+            label="To"
+            items={sides}
+            bind:value={
+              () => target.ports?.[source.id]?.target ?? 'top',
+              (side: string) => changePort(target, source.id, 'target', side)
+            }
+          />
+        </div>
+      {/if}
+    {:else}
+      <p>No connections yet.</p>
+    {/each}
+    <p>Drag between any two ports. Select × on the line to disconnect.</p>
+  </div>
+{/snippet}
+
+{#snippet sample()}
+  <div class="fields">
+    <strong>{store.checks[node.id]?.text ?? 'Unchecked'}</strong>
+    {#if !node.operation}
+      <label>
+        Sample response · {(node.format ?? 'text').toUpperCase()}
+        <textarea
+          rows="6"
+          value={sampleFor(node)}
+          oninput={(event) => setSample(node.id, event.currentTarget.value)}></textarea>
+      </label>
+    {:else}
+      <p>Uses the upstream sample.</p>
+    {/if}
+    <p>
+      Check paths uses sample responses without contacting providers. Goldfin checks TOON on the
+      API. Samples are never saved.
+    </p>
+  </div>
+{/snippet}
 
 <style>
-  .wf-editor {
+  header {
     display: flex;
-    flex-direction: column;
-    gap: 16px;
-    flex: 1 1 auto;
-    min-block-size: 0;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    overflow-wrap: anywhere;
   }
-  .wf-editor-head {
+  .fields {
     display: grid;
-    grid-template-columns: auto minmax(0, 1fr) auto;
-    align-items: end;
+    gap: 14px;
+    padding-block-start: 12px;
+  }
+  .pair {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
     gap: 10px;
   }
-  .wf-editor-head > :global(.pill) {
-    margin-block-end: 6px;
+  p {
+    font: 400 12px/1.5 var(--font-ui);
+    color: var(--ufg3);
+    margin: 0;
   }
-  .wf-editor-head :global(.field) {
-    min-inline-size: 0;
-  }
-  .wf-connection-body {
-    display: grid;
-    gap: 12px;
+  textarea {
+    display: block;
+    width: 100%;
+    margin-block-start: 8px;
+    resize: vertical;
+    background: var(--ubg);
+    color: var(--ufg);
+    border: 1px solid var(--uline);
+    border-radius: 8px;
+    padding: 10px;
+    font: 12px/1.5 var(--font-mono);
   }
 </style>

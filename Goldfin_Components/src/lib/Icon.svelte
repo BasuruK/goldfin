@@ -1,16 +1,33 @@
 <script lang="ts">
-  import { glyphForName } from './icons.js';
+  import { glyphForName, outlines } from './icons.js';
 
   let { name = 'chevron', size = undefined }: { name?: string; size?: number } = $props();
 
+  const path = $derived(outlines.get(name));
   const glyph = $derived(glyphForName(name));
 </script>
 
-<span
-  class="icon lni lni-{glyph}"
-  style:--icon-size={size !== undefined ? `${size}px` : undefined}
-  aria-hidden="true"
-></span>
+{#if path}
+  <svg
+    class="icon"
+    style:--icon-size={size !== undefined ? `${size}px` : undefined}
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    stroke-width="1.8"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+    aria-hidden="true"
+  >
+    <path d={path} />
+  </svg>
+{:else}
+  <span
+    class="icon lni lni-{glyph}"
+    style:--icon-size={size !== undefined ? `${size}px` : undefined}
+    aria-hidden="true"
+  ></span>
+{/if}
 
 <style>
   .icon {

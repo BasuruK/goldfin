@@ -1,122 +1,185 @@
 <script lang="ts">
   import { Handle, Position, type Node, type NodeProps } from '@xyflow/svelte';
+  import { ContextMenu } from 'bits-ui';
+  import { Icon } from '$goldfin/lib/index.js';
   import type { GraphNodeCardData } from './graph-model.ts';
 
   let { data }: NodeProps<Node<GraphNodeCardData, 'graph'>> = $props();
+  const icon = $derived(
+    data.badge === 'LLM'
+      ? 'plug'
+      : data.badge.startsWith('Display #')
+        ? 'panel'
+        : data.badge === 'TOON → JSON'
+          ? 'branch'
+          : 'file'
+  );
 </script>
 
-<!-- The target handle stays connectable so the canvas can refuse a connection and say why. -->
-<Handle type="target" position={Position.Top} />
-<button
-  type="button"
-  class="graph-node"
-  class:selected={data.selected}
-  class:not-reached={data.outcome?.tone === 'muted'}
-  aria-pressed={data.selected}
-  title={data.name}
-  aria-label={data.label}
-  onclick={() => data.onselect(data.nodeId)}
->
-  <span class="graph-node-kind">
-    {data.badge}
-    {#if data.sink}<span class="graph-node-sink">output</span>{/if}
-  </span>
-  <span class="graph-node-name">{data.name}</span>
-  {#if data.outcome}
-    <span class="graph-node-status" data-tone={data.outcome.tone}>
-      <span class="graph-node-dot" aria-hidden="true"></span>
-      {data.outcome.text}
-    </span>
-  {/if}
-</button>
-<Handle type="source" position={Position.Bottom} />
+{#each Object.values(Position) as position (position)}
+  <Handle id={position} type="source" {position} />
+{/each}
+{#if data.onstatus}
+  <ContextMenu.Root>
+    <ContextMenu.Trigger>
+      {#snippet child({ props })}
+        {@render face(props)}
+      {/snippet}
+    </ContextMenu.Trigger>
+    <ContextMenu.Portal>
+      <ContextMenu.Content class="dd-menu gf-menu node-status-menu">
+        <ContextMenu.Item class="dd-opt" onSelect={() => data.onstatus?.(data.nodeId)}>
+          <Icon name="info" size={14} /> View status
+        </ContextMenu.Item>
+      </ContextMenu.Content>
+    </ContextMenu.Portal>
+  </ContextMenu.Root>
+{:else}
+  {@render face({})}
+{/if}
 
+{#snippet face(attrs: Record<string, unknown>)}
+  <button
+    {...attrs}
+    type="button"
+    class="graph-node"
+    class:selected={data.selected}
+    aria-pressed={data.selected}
+    title={data.name}
+    aria-label={data.label}
+    onclick={() => data.onselect(data.nodeId)}
+  >
+    <span
+      class="node-icon"
+      class:transform={icon === 'branch'}
+      class:display={icon === 'panel'}
+      class:llm={icon === 'plug'}
+    >
+      <Icon name={icon} size={16} />
+    </span>
+    <span class="graph-node-kind">{data.badge} {data.detail}</span>
+    <span class="graph-node-name">{data.name}</span>
+    {#if data.outcome}
+      <span class="graph-node-status" data-tone={data.outcome.tone}>{data.outcome.text}</span>
+    {:else if data.remove}
+      <span class="graph-node-status">Unchecked</span>
+    {/if}
+  </button>
+{/snippet}
+{#if data.remove}
+  <button
+    type="button"
+    class="trash nodrag nopan"
+    aria-label={'Delete ' + data.name}
+    title="Delete node"
+    onclick={data.remove}
+  >
+    <Icon name="trash" size={13} />
+  </button>
+{/if}
 <style>
+  :global(.gf-menu.dd-menu.node-status-menu) {
+    min-inline-size: 0;
+    inline-size: max-content;
+    padding: 3px;
+  }
+  :global(.node-status-menu .dd-opt) {
+    padding: 5px 8px;
+    gap: 5px;
+    font-size: 12px;
+  }
   .graph-node {
     display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto auto auto;
-    align-content: start;
-    gap: 2px;
-    inline-size: 200px;
-    min-block-size: 96px;
-    padding: 6px 10px;
-    border: 1px solid var(--uline);
-    border-radius: 8px;
+    grid-template-columns: 28px minmax(0, 1fr);
+    column-gap: 9px;
+    align-content: center;
+    row-gap: 2px;
+    width: 100%;
+    height: 100%;
+    padding: 7px 12px;
+    border: 1px solid var(--ufg3);
+    border-radius: 10px;
     background: var(--uhead);
+    color: var(--ufg);
     text-align: start;
     cursor: pointer;
-    transition:
-      background-color var(--duration-press) ease,
-      border-color var(--duration-press) ease;
   }
   .graph-node.selected {
-    background: var(--uhl);
-    border-color: var(--ufg);
+    border-color: var(--key);
+    box-shadow: 0 0 0 3px color-mix(in oklch, var(--key) 18%, transparent);
   }
-  .graph-node.not-reached {
-    border-style: dashed;
-    opacity: 0.7;
-  }
-  @media (hover: hover) and (pointer: fine) {
-    .graph-node:hover {
-      border-color: var(--ufg3);
-    }
-  }
-  .graph-node:active {
-    background-image: linear-gradient(var(--hover), var(--hover));
-  }
-  .graph-node-kind {
-    grid-column: 1;
-    font: 600 10px var(--font-mono);
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
-    color: var(--ufg3);
-    display: flex;
-    gap: 6px;
-    align-items: center;
-  }
-  .graph-node-sink {
-    color: var(--ufg2);
-    text-transform: lowercase;
-  }
-  .graph-node-name {
-    grid-column: 1;
-    font: 600 13px var(--font-ui);
-    color: var(--ufg);
+  span {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .graph-node-status {
-    grid-column: 1;
-    grid-row: 3;
-    max-inline-size: 100%;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    font: 500 11px var(--font-mono);
-    font-variant-numeric: tabular-nums;
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
+  .node-icon {
+    display: grid;
+    place-items: center;
+    grid-row: 1 / span 3;
+    align-self: center;
+    height: 28px;
+    color: var(--key);
+    background: color-mix(in oklch, currentColor 12%, transparent);
+    border-radius: 7px;
   }
-  .graph-node-dot {
-    inline-size: 6px;
-    block-size: 6px;
-    border-radius: 50%;
-    background: currentColor;
-  }
-  .graph-node-status[data-tone='ok'] {
-    color: var(--ok);
-  }
-  .graph-node-status[data-tone='warn'] {
+  .node-icon.transform {
     color: var(--warn);
   }
-  .graph-node-status[data-tone='bad'] {
+  .node-icon.display {
+    color: var(--ok);
+  }
+  .node-icon.llm {
+    color: color-mix(in oklch, var(--key) 65%, var(--bad));
+  }
+  .graph-node-name {
+    font: 600 13px/18px var(--font-ui);
+  }
+  .graph-node-kind,
+  .graph-node-status {
+    font: 500 11px/15px var(--font-ui);
+    color: var(--ufg3);
+  }
+  .graph-node-kind {
+    padding-inline-end: 12px;
+  }
+  .trash {
+    position: absolute;
+    inset-inline-end: 4px;
+    inset-block-start: 3px;
+    inline-size: 24px;
+    block-size: 24px;
+    padding: 0;
+    color: var(--ufg3);
+    background: transparent;
+    border: none;
+    cursor: pointer;
+  }
+  .trash:focus-visible,
+  [data-tone='bad'] {
     color: var(--bad);
   }
-  .graph-node-status[data-tone='muted'] {
-    color: var(--ufg3);
+  @media (hover: hover) and (pointer: fine) {
+    .trash:hover {
+      color: var(--bad);
+    }
+  }
+  [data-tone='ok'] {
+    color: var(--ok);
+  }
+  [data-tone='warn'] {
+    color: var(--warn);
+  }
+  :global(.svelte-flow__node-graph .svelte-flow__handle) {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: var(--key);
+    border: 2px solid var(--uhead);
+  }
+  :global(.svelte-flow__node-graph .svelte-flow__handle::before) {
+    content: '';
+    position: absolute;
+    inset: -6px;
   }
 </style>

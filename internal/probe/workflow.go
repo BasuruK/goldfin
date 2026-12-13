@@ -107,51 +107,31 @@ func (h *workflowHandler) serveWorkflowProbe(w http.ResponseWriter, r *http.Requ
 	_ = rc.SetReadDeadline(routeDeadline)
 	_ = rc.SetWriteDeadline(routeDeadline)
 
+	results, runErr := h.runWorkflowNodes(r.Context(), wf, order, document, documentMIME)
+	if runErr != nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"message": "Could not run the Workflow Probe."})
+		return
+	}
+	writeJSON(w, http.StatusOK, workflowProbeResponse{WorkflowID: workflowID, Nodes: results})
+}
+
+func (h *workflowHandler) runWorkflowNodes(ctx context.Context, wf storedWorkflow, order []string, document []byte, documentMIME string) ([]workflowNodeProbe, error) {
 	byID := make(map[string]workflow.Node, len(wf.Nodes))
+	names := make(map[string]string, len(wf.Nodes))
+	hasDisplays := false
 	for _, node := range wf.Nodes {
-		byID[strings.TrimSpace(node.ID)] = node
+		id := strings.TrimSpace(node.ID)
+		byID[id] = node
+		names[id] = strings.TrimSpace(node.Name)
+		hasDisplays = hasDisplays || node.Operation == workflow.Display
 	}
 	outputs := make(map[string]string, len(order))
-	names := make(map[string]string, len(wf.Nodes))
-	for _, node := range wf.Nodes {
-		names[strings.TrimSpace(node.ID)] = strings.TrimSpace(node.Name)
-	}
+	stopped := make(map[string]string)
 	results := make([]workflowNodeProbe, 0, len(order))
 	for _, nodeID := range order {
-		node := byID[nodeID]
-		connectorID := strings.TrimSpace(node.ConnectorID)
-		modelID := strings.TrimSpace(node.ModelID)
-		started := time.Now()
-		kindCtx, kindCancel := context.WithTimeout(r.Context(), workflowResolveBudget)
-		kind, kindErr := h.nodeKind(kindCtx, connectorID)
-		kindCancel()
-		item := workflowNodeProbe{
-			NodeID:   nodeID,
-			NodeName: names[nodeID],
-			ModelID:  modelID,
-		}
-		if kindErr != nil {
-			if isInvalidConnectorID(kindErr) || errors.Is(kindErr, pgx.ErrNoRows) {
-				item.Status = "failed"
-				item.DurationMs = time.Since(started).Milliseconds()
-				item.Error = "The Connector cannot run this node."
-				results = append(results, item)
-				break
-			}
-			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"message": "Could not run the Workflow Probe."})
-			return
-		}
-		item.Kind = kind
-		switch kind {
-		case workflow.KindOCR:
-			item = h.runOCRNode(r.Context(), document, documentMIME, item, started, connectorID, modelID)
-		case workflow.KindLLM:
-			input := joinNodeInputs(node, outputs, names)
-			item = h.runLLMNode(r.Context(), item, started, connectorID, modelID, input, strings.TrimSpace(node.PromptID))
-		default:
-			item.Status = "failed"
-			item.DurationMs = time.Since(started).Milliseconds()
-			item.Error = "The Connector cannot run this node."
+		item, err := h.runWorkflowNode(ctx, nodeID, byID[nodeID], names, outputs, stopped, document, documentMIME)
+		if err != nil {
+			return nil, err
 		}
 		results = append(results, item)
 		if item.Status == "failed" {
@@ -159,9 +139,68 @@ func (h *workflowHandler) serveWorkflowProbe(w http.ResponseWriter, r *http.Requ
 		}
 		if item.Status == "completed" || item.Status == "incomplete" {
 			outputs[nodeID] = item.Text
+			stopped[nodeID] = item.StopReason
 		}
 	}
-	writeJSON(w, http.StatusOK, workflowProbeResponse{WorkflowID: workflowID, Nodes: results})
+	if hasDisplays {
+		clearHiddenWorkflowOutputs(results, wf.Nodes)
+	}
+	return results, nil
+}
+
+func (h *workflowHandler) runWorkflowNode(ctx context.Context, nodeID string, node workflow.Node, names, outputs, stopped map[string]string, document []byte, documentMIME string) (workflowNodeProbe, error) {
+	connectorID := strings.TrimSpace(node.ConnectorID)
+	modelID := strings.TrimSpace(node.ModelID)
+	started := time.Now()
+	kind := node.Operation
+	if kind == "" {
+		kindCtx, cancel := context.WithTimeout(ctx, workflowResolveBudget)
+		resolved, err := h.nodeKind(kindCtx, connectorID)
+		cancel()
+		if err != nil {
+			if isInvalidConnectorID(err) || errors.Is(err, pgx.ErrNoRows) {
+				return failedWorkflowNode(nodeID, names[nodeID], modelID, started), nil
+			}
+			return workflowNodeProbe{}, err
+		}
+		kind = resolved
+	}
+	item := workflowNodeProbe{NodeID: nodeID, NodeName: names[nodeID], ModelID: modelID, Kind: kind}
+	switch kind {
+	case workflow.Convert, workflow.Display:
+		source := strings.TrimSpace(node.InputNodeIDs[0])
+		item = runOperation(node, item, outputs[source], stopped[source])
+		item.DurationMs = time.Since(started).Milliseconds()
+	case workflow.KindOCR:
+		item = h.runOCRNode(ctx, document, documentMIME, item, started, connectorID, modelID)
+	case workflow.KindLLM:
+		input := joinNodeInputs(node, outputs, names)
+		item = h.runLLMNode(ctx, item, started, connectorID, modelID, input, strings.TrimSpace(node.PromptID))
+	default:
+		item = failedWorkflowNode(nodeID, names[nodeID], modelID, started)
+	}
+	return item, nil
+}
+
+func failedWorkflowNode(nodeID, nodeName, modelID string, started time.Time) workflowNodeProbe {
+	return workflowNodeProbe{
+		NodeID: nodeID, NodeName: nodeName, ModelID: modelID, Status: "failed",
+		DurationMs: time.Since(started).Milliseconds(), Error: "The Connector cannot run this node.",
+	}
+}
+
+func clearHiddenWorkflowOutputs(results []workflowNodeProbe, nodes []workflow.Node) {
+	byID := make(map[string]workflow.Node, len(nodes))
+	for _, node := range nodes {
+		byID[strings.TrimSpace(node.ID)] = node
+	}
+	for i := range results {
+		node := byID[results[i].NodeID]
+		if node.Operation == workflow.Display && !node.Inactive {
+			continue
+		}
+		results[i].Text = ""
+	}
 }
 
 func workflowRouteBudget(nodeCount int) time.Duration {
@@ -405,4 +444,28 @@ func workflowNodeLLMError(err error) string {
 	default:
 		return "Could not complete the LLM request."
 	}
+}
+
+func runOperation(node workflow.Node, item workflowNodeProbe, input, stopped string) workflowNodeProbe {
+	item.Status = "completed"
+	if stopped != "" {
+		item.Status = "incomplete"
+		item.StopReason = stopped
+		item.Text = input
+		return item
+	}
+	if node.Operation == workflow.Display {
+		if !node.Inactive {
+			item.Text = input
+		}
+		return item
+	}
+	converted, err := workflow.ToJSON(input)
+	if err != nil {
+		item.Status = "failed"
+		item.Error = "Could not convert the TOON response to JSON.\n" + err.Error()
+		return item
+	}
+	item.Text = converted
+	return item
 }

@@ -1,7 +1,9 @@
 <script lang="ts">
   import type { ConnectorWithKind } from './connector-kind.ts';
   import {
-    MarkerType,
+    Controls,
+    ConnectionMode,
+    ConnectionLineType,
     Position,
     SvelteFlow,
     type Connection,
@@ -9,6 +11,9 @@
     type Node
   } from '@xyflow/svelte';
   import '@xyflow/svelte/dist/base.css';
+  import FitGraph from './FitGraph.svelte';
+  import GraphEdgeView from './GraphEdgeView.svelte';
+  import { isSide, type Ports } from './graph-model.ts';
   import GraphNodeCard from './GraphNodeCard.svelte';
   import {
     GRAPH_NODE_HEIGHT,
@@ -29,6 +34,7 @@
     outcomes = {},
     sinkIds = {},
     onselect,
+    onstatus,
     editable = false,
     label = 'Workflow graph',
     connectRefusal,
@@ -44,11 +50,12 @@
     outcomes?: Record<string, GraphNodeOutcome>;
     sinkIds?: Record<string, true>;
     onselect?: (id: string) => void;
+    onstatus?: (id: string) => void;
     editable?: boolean;
     label?: string;
     connectRefusal?: (sourceId: string, targetId: string) => string | null;
     onposition?: (nodeId: string, position: GraphPosition) => void;
-    onconnect?: (sourceId: string, targetId: string) => void;
+    onconnect?: (sourceId: string, targetId: string, ports: Ports) => void;
     ondisconnect?: (sourceId: string, targetId: string) => void;
     onremovenodes?: (nodeIds: string[]) => void;
     connectionHint?: string;
@@ -56,13 +63,14 @@
 
   const nodeTypes = { graph: GraphNodeCard };
 
-  const defaultEdgeOptions = {
-    markerEnd: { type: MarkerType.ArrowClosed, width: 20, height: 20 }
-  };
+  const edgeTypes = { wire: GraphEdgeView };
 
   type CanvasNode = Node<GraphNodeCardData, 'graph'>;
 
-  function badgeFor(connectorId: string): string {
+  function badgeFor(node: GraphNode): string {
+    if (node.operation === 'display') return 'Display #' + node.displayId;
+    if (node.operation === 'toon-json') return 'TOON → JSON';
+    const connectorId = node.connectorId;
     const connector = connectorById(connectorId);
     if (!connector) return 'No Connector';
     return badgeForConnector(connector);
@@ -72,12 +80,12 @@
     const name = node.name.trim() || 'Unnamed';
     const sink = sinkIds[node.id] ? ', output' : '';
     const status = outcomes[node.id]?.text;
-    return `${name}, ${badgeFor(node.connectorId)} node${sink}${status ? `, ${status}` : ''}`;
+    return `${name}, ${badgeFor(node)} node${sink}${status ? `, ${status}` : ''}`;
   }
 
   const flowNodes = $derived.by<CanvasNode[]>(() => {
     const placed = seedMissingPositions(nodes);
-    return placed.flatMap(node => {
+    return placed.flatMap((node) => {
       const position = node.position;
       if (!position) return [];
       return [
@@ -90,9 +98,17 @@
           sourcePosition: Position.Bottom,
           targetPosition: Position.Top,
           data: {
+            onstatus,
             nodeId: node.id,
             name: node.name.trim() || 'Unnamed',
-            badge: badgeFor(node.connectorId),
+            badge: badgeFor(node),
+            detail:
+              node.operation === 'display'
+                ? node.inactive
+                  ? 'Off'
+                  : 'On'
+                : (node.format ?? '').toUpperCase(),
+            remove: editable ? () => onremovenodes?.([node.id]) : undefined,
             sink: Boolean(sinkIds[node.id]),
             selected: selectedId === node.id,
             outcome: outcomes[node.id] ?? null,
@@ -104,11 +120,24 @@
     });
   });
 
-  const flowEdges = $derived<Edge[]>(graphEdges(nodes));
+  const flowEdges = $derived.by<Edge[]>(() => {
+    const byId = new Map(nodes.map((node) => [node.id, node]));
+    return graphEdges(nodes).map((edge) => {
+      const ports = byId.get(edge.target)?.ports?.[edge.source];
+      return {
+        ...edge,
+        type: 'wire',
+        sourceHandle: ports?.source ?? 'bottom',
+        targetHandle: ports?.target ?? 'top',
+        data: {
+          label: byId.get(edge.source)?.name + ' → ' + byId.get(edge.target)?.name,
+          remove: editable ? () => ondisconnect?.(edge.source, edge.target) : undefined
+        }
+      };
+    });
+  });
 
-  const fitViewKey = $derived(
-    nodes.map(node => node.id).join(',') + graphEdges(nodes).map(edge => edge.id).join(',')
-  );
+  const fitViewKey = $derived(JSON.stringify(nodes.map((node) => node.id)));
 
   type FlowConnection = Connection | Edge;
 
@@ -126,23 +155,12 @@
     const target = connection.target;
     if (!source || !target) return;
     connectionHint = '';
-    onconnect?.(source, target);
+    if (!isSide(connection.sourceHandle) || !isSide(connection.targetHandle)) return;
+    onconnect?.(source, target, {
+      source: connection.sourceHandle,
+      target: connection.targetHandle
+    });
   }
-
-  type PositionChange = {
-    type: string;
-    id: string;
-    dragging?: boolean;
-    position?: GraphPosition;
-  };
-
-  const handleNodesChange = (changes: Iterable<PositionChange>): void => {
-    if (!editable || !onposition) return;
-    for (const change of changes) {
-      if (change.type !== 'position' || change.dragging || !change.position) continue;
-      onposition(change.id, change.position);
-    }
-  };
 
   function handleDelete({
     nodes: removedNodes,
@@ -151,17 +169,19 @@
     nodes: Node[];
     edges: Edge[];
   }): void {
+    const ids = removedNodes.map((node) => node.id).filter((id) => id !== '');
     for (const edge of removedEdges) {
+      if (ids.includes(edge.source) || ids.includes(edge.target)) continue;
       if (edge.source && edge.target) ondisconnect?.(edge.source, edge.target);
     }
-    const ids = removedNodes.map(node => node.id).filter(id => id !== '');
     if (ids.length > 0) onremovenodes?.(ids);
   }
-
 </script>
 
 {#if nodes.length === 0}
-  <p class="graph-empty">{editable ? 'Add a node to start the Node Graph.' : 'This graph has no nodes yet.'}</p>
+  <p class="graph-empty">
+    {editable ? 'Add a node to start the Node Graph.' : 'This graph has no nodes yet.'}
+  </p>
 {:else}
   <div class="graph-canvas" class:editable role="group" aria-label={label}>
     {#if editable && connectionHint}
@@ -172,24 +192,42 @@
         nodes={flowNodes}
         edges={flowEdges}
         {nodeTypes}
-        {defaultEdgeOptions}
+        {edgeTypes}
+        connectionMode={ConnectionMode.Loose}
+        connectionLineType={ConnectionLineType.SmoothStep}
+        minZoom={editable ? 0.25 : 0.01}
+        maxZoom={1.6}
         fitView
-        fitViewOptions={{ padding: 0.2 }}
-        nodesDraggable={editable}
+        fitViewOptions={{ padding: 0.24, maxZoom: 1.1 }}
+        nodesDraggable
         nodesConnectable={editable}
         elementsSelectable={editable}
         edgesFocusable={editable}
         deleteKey={editable ? 'Backspace' : null}
-        zoomOnScroll={editable}
-        zoomOnPinch={editable}
-        zoomOnDoubleClick={editable}
-        panOnDrag={editable}
-        preventScrolling={editable}
+        zoomOnScroll
+        zoomOnPinch
+        zoomOnDoubleClick
+        panOnDrag
+        preventScrolling
         {isValidConnection}
-        onconnect={handleConnect}
-        onnodeschange={handleNodesChange as never}
+        onbeforeconnect={handleConnect}
+        onnodedragstop={({ nodes: moved }) => {
+          for (const node of moved) onposition?.(node.id, node.position);
+        }}
         ondelete={editable ? handleDelete : undefined}
-      />
+      >
+        <Controls
+          showLock={false}
+          orientation="horizontal"
+          buttonBgColor="var(--uhead)"
+          buttonColor="var(--ufg)"
+          buttonBorderColor="var(--uline)"
+          buttonBgColorHover="var(--uhl)"
+        />
+        {#if !editable}
+          <FitGraph />
+        {/if}
+      </SvelteFlow>
     {/key}
   </div>
 {/if}
@@ -206,9 +244,12 @@
     position: relative;
     inline-size: 100%;
     block-size: 100%;
+  }
+  .graph-canvas.editable {
     min-block-size: 240px;
   }
   .graph-canvas :global(.svelte-flow) {
+    background: radial-gradient(var(--uline) 1px, transparent 1px) 0 0 / 18px 18px;
     --xy-edge-stroke: var(--ufg3);
     --xy-edge-stroke-width: 1.5;
     --xy-edge-stroke-selected: var(--ufg2);
