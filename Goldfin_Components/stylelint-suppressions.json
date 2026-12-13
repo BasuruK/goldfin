@@ -146,14 +146,6 @@
       "count": 1
     }
   },
-  "src/styles/timeline.css": {
-    "selector-max-compound-selectors": {
-      "count": 1
-    },
-    "selector-max-specificity": {
-      "count": 16
-    }
-  },
   "src/lib/SegmentedControl.svelte": {
     "selector-max-specificity": {
       "count": 1
