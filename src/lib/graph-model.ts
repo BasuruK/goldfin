@@ -93,8 +93,8 @@ export interface GraphEdge {
 }
 
 /** Canvas box the layered layout assumes for a node. */
-export const GRAPH_NODE_WIDTH = 164;
-export const GRAPH_NODE_HEIGHT = 76;
+export const GRAPH_NODE_WIDTH = 200;
+export const GRAPH_NODE_HEIGHT = 96;
 
 const LAYER_GAP = 56;
 const NODE_GAP = 24;
