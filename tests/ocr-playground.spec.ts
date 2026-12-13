@@ -53,6 +53,7 @@ test('Foundry OCR shows model select, runs with the first enabled model, and swi
     await route.fulfill({ json: { content: 'Foundry OCR text', pages: 2 } });
   });
   await page.goto('/playground/');
+  await page.getByRole('button', { name: 'OCR', exact: true }).click();
   await expect(ocrControls(page).getByLabel('Model', { exact: true })).toBeVisible();
   await page.locator('input[type="file"]').setInputFiles(blankPdf);
   await page.getByRole('button', { name: 'Analyze', exact: true }).click();
@@ -70,6 +71,7 @@ test('Analyze shows OCR text and rejects stale replies after Stop', async ({ pag
   await mockConnectorApi(page, { saved: [azureConnector] });
   await mockOcrApi(page, { content: 'Known OCR text', pages: 1, delayMs: 800 });
   await page.goto('/playground/');
+  await page.getByRole('button', { name: 'OCR', exact: true }).click();
   await page.locator('input[type="file"]').setInputFiles(blankPdf);
   await page.getByRole('button', { name: 'Analyze', exact: true }).click();
   await expect(page.getByText('Running OCR…')).toBeVisible();
@@ -85,6 +87,7 @@ test('provider failure shows a mapped message without fabricating text', async (
   await mockConnectorApi(page, { saved: [azureConnector] });
   await mockOcrApi(page, { reject: { status: 502, message: 'Could not extract the Document.' } });
   await page.goto('/playground/');
+  await page.getByRole('button', { name: 'OCR', exact: true }).click();
   await page.locator('input[type="file"]').setInputFiles(blankPdf);
   await page.getByRole('button', { name: 'Analyze', exact: true }).click();
   await expect(page.getByRole('alert')).toContainText('Could not extract the Document.');
@@ -99,6 +102,7 @@ for (const viewport of [{ width: 1280, height: 800 }, { width: 375, height: 720 
     await mockPromptListApi(page, []);
     await mockLlmApi(page);
     await page.goto('/playground/');
+    await page.getByRole('button', { name: 'OCR', exact: true }).click();
     if (viewport.width < 768) {
       await page.getByRole('button', { name: 'Open navigation', exact: true }).click();
     }

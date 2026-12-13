@@ -45,11 +45,39 @@ function llmConfig(page: import('@playwright/test').Page) {
   return page.locator('.master-detail-sidebar');
 }
 
-async function runOcrThenLlm(page: import('@playwright/test').Page) {
+test('the LLM Playground runs with pasted text and no OCR Connector', async ({ page }) => {
+  await mockConnectorApi(page, { saved: [llmConnector] });
+  await mockPromptListApi(page, []);
+  await mockLlmApi(page);
   await page.goto('/playground/');
+
+  await expect(page.getByRole('button', { name: 'OCR', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'LLM', exact: true }).click();
+  const run = llmConfig(page).getByRole('button', { name: 'Run', exact: true });
+  await expect(run).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Analyze', exact: true })).toHaveCount(0);
+  await page.getByRole('textbox', { name: 'Input text' }).fill('Invoice total: 42');
+  const request = page.waitForRequest('**/api/v1/probes/llm');
+  await run.click();
+  expect((await request).postDataJSON()).toMatchObject({ input: 'Invoice total: 42' });
+  await expect(llmSection(page).locator('.playground-text')).toHaveText('Parsed LLM text');
+
+  await page.getByRole('button', { name: 'Back to Playground' }).click();
+  await expect(page.getByRole('button', { name: 'OCR', exact: true })).toBeVisible();
+});
+
+async function openLlmWithOcrText(page: import('@playwright/test').Page) {
+  await page.goto('/playground/');
+  await page.getByRole('button', { name: 'OCR', exact: true }).click();
   await page.locator('input[type="file"]').setInputFiles(blankPdf);
   await page.getByRole('button', { name: 'Analyze', exact: true }).click();
-  await expect(page.locator('.playground-text').first()).toHaveText('Known OCR text', { timeout: 5_000 });
+  await expect(page.locator('.playground-text')).toHaveText('Known OCR text', { timeout: 5_000 });
+  await page.getByRole('button', { name: 'Use in LLM' }).click();
+  await expect(page.getByRole('textbox', { name: 'Input text' })).toHaveValue('Known OCR text');
+}
+
+async function runOcrThenLlm(page: import('@playwright/test').Page) {
+  await openLlmWithOcrText(page);
   await llmConfig(page).getByRole('button', { name: 'Run', exact: true }).click();
 }
 
@@ -66,10 +94,7 @@ test('OCR then LLM shows parsed output, metadata, and Full output without a seco
     usage: { inputTokens: 12, outputTokens: 4, totalTokens: 16 }
   });
   await mockOcrApi(page, { content: 'Known OCR text', pages: 1 });
-  await page.goto('/playground/');
-  await page.locator('input[type="file"]').setInputFiles(blankPdf);
-  await page.getByRole('button', { name: 'Analyze', exact: true }).click();
-  await expect(page.locator('.playground-text').first()).toHaveText('Known OCR text', { timeout: 5_000 });
+  await openLlmWithOcrText(page);
   await llmConfig(page).getByLabel('Prompt', { exact: true }).click();
   await page.getByRole('option', { name: 'Invoices', exact: true }).click();
   await llmConfig(page).getByRole('button', { name: 'Run', exact: true }).click();

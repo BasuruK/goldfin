@@ -1,0 +1,53 @@
+.view:has(.playground-start) {
+  max-inline-size: none;
+}
+
+.playground-page,
+.playground-connector-state {
+  display: grid;
+  gap: 24px;
+}
+
+.playground-empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.playground-extraction,
+.playground-llm {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  flex: 1 1 auto;
+  min-block-size: 0;
+}
+
+.playground-busy {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  color: var(--ufg2);
+}
+
+.playground-output {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  position: relative;
+  min-inline-size: 0;
+  flex: 1 1 auto;
+  min-block-size: 0;
+}
+
+.playground-output .playground-busy {
+  position: absolute;
+  inset-block-start: 16px;
+  inset-inline-start: 16px;
+  z-index: 3;
+}
+
+.playground-page .note.error {
+  color: var(--bad);
+}
