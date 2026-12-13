@@ -1,5 +1,5 @@
 import { listConnectors, type SavedConnector } from '../connectors/api.ts';
-import { appendPromptVersion, listPrompts, type SavedPrompt } from '../prompts/api.ts';
+import { listPrompts, type SavedPrompt } from '../prompts/api.ts';
 import { ApiError } from '../request-core.ts';
 import {
   createWorkflow,
@@ -41,7 +41,6 @@ export interface WorkflowStoreState {
   probeResult: WorkflowProbeResult | null;
   probeSinkIds: Record<string, true>;
   selectedNodeId: string | null;
-  promptDrafts: Record<string, string>;
   pricing: Record<string, ModelPricing>;
   probeFingerprint: string | null;
   probeStartedAt: number | null;
@@ -71,7 +70,6 @@ export const workflowStore = $state<WorkflowStoreState>({
   probeResult: null,
   probeSinkIds: {},
   selectedNodeId: null,
-  promptDrafts: {},
   pricing: {},
   probeFingerprint: null,
   probeStartedAt: null,
@@ -197,7 +195,6 @@ export function selectWorkflow(id: string): void {
   cancelProbe();
   workflowStore.selection = id;
   workflowStore.draft = { workflowId: id, name: saved.name, nodes: draftFromSaved(saved) };
-  workflowStore.promptDrafts = {};
   workflowStore.saveError = '';
   workflowStore.saveNotice = '';
   clearProbeState();
@@ -305,41 +302,15 @@ async function runWorkflowProbeFromStore(): Promise<void> {
 export async function saveAndRunProbe(): Promise<void> {
   const draft = workflowStore.draft;
   if (!draft) throw new Error('No Workflow draft.');
-  const dirtyPrompts = Object.keys(workflowStore.promptDrafts).filter(id => isPromptDirty(id));
   if (isWorkflowDraftDirty() || !draft.workflowId) {
     await saveWorkflowDraft();
     if (workflowStore.saveError) throw new Error(workflowStore.saveError);
-  }
-  for (const promptId of dirtyPrompts) {
-    const content = workflowStore.promptDrafts[promptId];
-    if (content === undefined) continue;
-    const appended = await appendPromptVersion(promptId, content);
-    const index = workflowStore.prompts.findIndex(p => p.id === promptId);
-    if (index >= 0) {
-      workflowStore.prompts[index] = {
-        ...workflowStore.prompts[index]!,
-        latestVersion: appended.latestVersion
-      };
-    }
-    if (workflowStore.promptDrafts[promptId] === content) {
-      const next = { ...workflowStore.promptDrafts };
-      delete next[promptId];
-      workflowStore.promptDrafts = next;
-    }
   }
   await runWorkflowProbeFromStore();
 }
 
 export function selectNode(nodeId: string): void {
   workflowStore.selectedNodeId = nodeId;
-}
-
-export function isPromptDirty(promptId: string): boolean {
-  if (!promptId) return false;
-  const draft = workflowStore.promptDrafts[promptId];
-  if (draft === undefined) return false;
-  const prompt = workflowStore.prompts.find(p => p.id === promptId);
-  return draft !== (prompt?.latestVersion?.content ?? '');
 }
 
 export function setModelPrice(key: string, field: 'input' | 'output', raw: string): void {
