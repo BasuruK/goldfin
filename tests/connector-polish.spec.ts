@@ -1,7 +1,9 @@
 import { expect, test } from '@playwright/test';
 import { boxOf, mockConnectorApi, selectProvider } from './support.ts';
 
-test('Integrations opens and closes through intermediate sizes and keyboard activation is instant', async ({ page }) => {
+test('Integrations opens and closes through intermediate sizes and keyboard activation is instant', async ({
+  page
+}) => {
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await page.goto('/');
   const group = page.getByRole('button', { name: 'Integrations', exact: true });
@@ -15,7 +17,7 @@ test('Integrations opens and closes through intermediate sizes and keyboard acti
       /** @type {number[]} */
       const sizes = [];
       for (let frame = 0; frame < 24; frame++) {
-        await new Promise(resolve => requestAnimationFrame(resolve));
+        await new Promise((resolve) => requestAnimationFrame(resolve));
         sizes.push(reveal.getBoundingClientRect().height);
       }
       return sizes;
@@ -28,8 +30,8 @@ test('Integrations opens and closes through intermediate sizes and keyboard acti
   });
   const fullHeight = frames.opening.at(-1) ?? 0;
   expect(fullHeight).toBeGreaterThan(0);
-  expect(frames.opening.some(height => height > 0 && height < fullHeight)).toBe(true);
-  expect(frames.closing.some(height => height > 0 && height < fullHeight)).toBe(true);
+  expect(frames.opening.some((height) => height > 0 && height < fullHeight)).toBe(true);
+  expect(frames.closing.some((height) => height > 0 && height < fullHeight)).toBe(true);
   expect(frames.closing.at(-1)).toBe(0);
   await group.focus();
   await page.keyboard.press('Enter');
@@ -39,7 +41,10 @@ test('Integrations opens and closes through intermediate sizes and keyboard acti
 
 test('menu items never shrink while pressed', async ({ page }) => {
   await page.goto('/connectors/');
-  for (const item of [page.getByRole('link', { name: 'Connectors', exact: true }), page.getByRole('button', { name: 'Integrations', exact: true })]) {
+  for (const item of [
+    page.getByRole('link', { name: 'Connectors', exact: true }),
+    page.getByRole('button', { name: 'Integrations', exact: true })
+  ]) {
     await item.hover();
     await page.mouse.down();
     await expect(item).toHaveCSS('transform', 'none');
@@ -48,7 +53,9 @@ test('menu items never shrink while pressed', async ({ page }) => {
 });
 
 for (const providerLabel of ['OpenAI', 'OpenAI Compatible']) {
-  test(`custom models are available for ${providerLabel} and keep toggle state`, async ({ page }) => {
+  test(`custom models are available for ${providerLabel} and keep toggle state`, async ({
+    page
+  }) => {
     await mockConnectorApi(page);
     await page.goto('/connectors/');
     await page.getByRole('button', { name: 'Add connector', exact: true }).click();
@@ -77,10 +84,15 @@ test('a Select label is styled like an Input label', async ({ page }) => {
   const name = labels.filter({ hasText: /^Name/ });
   await expect(provider).toHaveCSS('font-weight', '600');
   await expect(provider).toHaveCSS('font-size', '13px');
-  await expect(provider).toHaveCSS('color', await name.evaluate(node => getComputedStyle(node).color));
+  await expect(provider).toHaveCSS(
+    'color',
+    await name.evaluate((node) => getComputedStyle(node).color)
+  );
 });
 
-test('model table puts names before small toggles and scrolls without growing the panel', async ({ page }) => {
+test('model table puts names before small toggles and scrolls without growing the panel', async ({
+  page
+}) => {
   await mockConnectorApi(page);
   await page.goto('/connectors/');
   await page.getByRole('button', { name: 'Add connector', exact: true }).click();
@@ -90,9 +102,15 @@ test('model table puts names before small toggles and scrolls without growing th
     await entry.fill(`model-${index}`);
     await entry.press('Enter');
   }
-  await expect.poll(() => page.getByRole('dialog').evaluate(node =>
-    node.getAnimations().every(animation => animation.playState !== 'running')
-  )).toBe(true);
+  await expect
+    .poll(() =>
+      page
+        .getByRole('dialog')
+        .evaluate((node) =>
+          node.getAnimations().every((animation) => animation.playState !== 'running')
+        )
+    )
+    .toBe(true);
   const table = page.getByRole('table', { name: 'Models', exact: true });
   const row = table.getByRole('row').nth(1);
   const name = await boxOf(row.getByRole('rowheader'));
@@ -103,25 +121,33 @@ test('model table puts names before small toggles and scrolls without growing th
   expect(toggleBox.height).toBe(16);
   const scroll = page.getByRole('region', { name: 'Model list', exact: true });
   const before = await boxOf(scroll);
-  expect(await scroll.evaluate(node => node.scrollHeight > node.clientHeight)).toBe(true);
-  await scroll.evaluate(node => { node.scrollTop = node.scrollHeight; });
+  expect(await scroll.evaluate((node) => node.scrollHeight > node.clientHeight)).toBe(true);
+  await scroll.evaluate((node) => {
+    node.scrollTop = node.scrollHeight;
+  });
   await expect(table.getByRole('switch', { name: 'model-59', exact: true })).toBeInViewport();
   expect((await boxOf(scroll)).height).toBe(before.height);
 });
 
 for (const theme of ['light', 'dark']) {
-  for (const viewport of [{ width: 1280, height: 800 }, { width: 375, height: 720 }]) {
+  for (const viewport of [
+    { width: 1280, height: 800 },
+    { width: 375, height: 720 }
+  ]) {
     test(`compact Model ID entry fits ${viewport.width}px in ${theme} theme`, async ({ page }) => {
       await page.setViewportSize(viewport);
       await page.emulateMedia({ reducedMotion: 'reduce' });
-      await page.addInitScript(value => localStorage.setItem('goldfin.theme', value), theme);
+      await page.addInitScript((value) => localStorage.setItem('goldfin.theme', value), theme);
       await mockConnectorApi(page);
       await page.goto('/connectors/');
-      if (viewport.width < 768) await page.getByRole('button', { name: 'Open navigation', exact: true }).click();
-      const parentBox = await boxOf(page.getByRole('button', { name: 'Integrations', exact: true }));
+      if (viewport.width < 768)
+        await page.getByRole('button', { name: 'Open navigation', exact: true }).click();
+      const parentBox = await boxOf(
+        page.getByRole('button', { name: 'Integrations', exact: true })
+      );
       const childBox = await boxOf(page.getByRole('link', { name: 'Connectors', exact: true }));
       expect(childBox.x - parentBox.x).toBe(28);
-      const stem = await page.locator('#integrations-links').evaluate(sublist => {
+      const stem = await page.locator('#integrations-links').evaluate((sublist) => {
         const rail = getComputedStyle(sublist, '::before');
         const row = sublist.querySelector('a[href="/connectors/"]')?.closest('li');
         if (!row) throw new Error('Connectors nav row missing');
@@ -142,35 +168,50 @@ for (const theme of ['light', 'dark']) {
       expect(stem.end).toBe(-3);
       expect(stem.curve).toBeGreaterThan(0);
       expect(stem.stemEnd).toBeCloseTo(stem.rowHeight / 2 + stem.curve);
-      await page.locator('#primary-nav').screenshot({ path: `test-results/nav-${theme}-${viewport.width}.png` });
-      if (viewport.width < 768) await page.getByRole('link', { name: 'Connectors', exact: true }).click();
+      await page
+        .locator('#primary-nav')
+        .screenshot({ path: `test-results/nav-${theme}-${viewport.width}.png` });
+      if (viewport.width < 768)
+        await page.getByRole('link', { name: 'Connectors', exact: true }).click();
       await page.getByRole('button', { name: 'Add connector', exact: true }).click();
       const dialog = page.getByRole('dialog');
-      await expect(dialog.getByRole('button', { name: 'Add model ID', exact: true })).toHaveCount(0);
-      await expect(dialog.getByText('Sample and unverified IDs cannot be used in a Run.', { exact: true })).toHaveCount(0);
+      await expect(dialog.getByRole('button', { name: 'Add model ID', exact: true })).toHaveCount(
+        0
+      );
+      await expect(
+        dialog.getByText('Sample and unverified IDs cannot be used in a Run.', { exact: true })
+      ).toHaveCount(0);
       const entry = dialog.getByLabel('Model ID', { exact: true });
       await entry.fill('custom-model');
       await entry.press('Enter');
       await expect(entry).toHaveValue('');
-      await expect(dialog.getByRole('switch', { name: 'custom-model', exact: true })).toHaveAttribute('aria-checked', 'false');
+      await expect(
+        dialog.getByRole('switch', { name: 'custom-model', exact: true })
+      ).toHaveAttribute('aria-checked', 'false');
       await entry.press('Enter');
       await entry.fill('custom-model');
       await entry.press('Enter');
-      await expect(dialog.getByRole('switch', { name: 'custom-model', exact: true })).toHaveCount(1);
+      await expect(dialog.getByRole('switch', { name: 'custom-model', exact: true })).toHaveCount(
+        1
+      );
       const formBox0 = await boxOf(dialog.locator('.connector-form'));
       const footerBox = await boxOf(dialog.locator('.connector-dialog-foot'));
       expect(footerBox.y - (formBox0.y + formBox0.height)).toBeLessThanOrEqual(24);
       const formBox = await boxOf(dialog.locator('.connector-form-panel'));
       const modelsBox = await boxOf(dialog.locator('.model-panel'));
       if (viewport.width >= 768) {
-        expect(Math.abs((formBox.y + formBox.height / 2) - (modelsBox.y + modelsBox.height / 2))).toBeLessThanOrEqual(1);
+        expect(
+          Math.abs(formBox.y + formBox.height / 2 - (modelsBox.y + modelsBox.height / 2))
+        ).toBeLessThanOrEqual(1);
       } else {
         expect(modelsBox.y).toBeGreaterThanOrEqual(formBox.y + formBox.height);
       }
-      await dialog.locator('.connector-form-panel').evaluate(node => node.scrollIntoView({ block: 'start' }));
+      await dialog
+        .locator('.connector-form-panel')
+        .evaluate((node) => node.scrollIntoView({ block: 'start' }));
       await page.screenshot({ path: `test-results/compact-${theme}-${viewport.width}.png` });
       const scroll = dialog.getByRole('region', { name: 'Model list', exact: true });
-      expect(await scroll.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+      expect(await scroll.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
     });
   }
 }

@@ -33,7 +33,9 @@ test('a stored desktop collapse does not shrink the mobile drawer', async ({ pag
   await expect(page.locator('.profile-meta')).toHaveCSS('display', 'grid');
 });
 
-test('the profile menu leads with a theme button that states the theme by icon', async ({ page }) => {
+test('the profile menu leads with a theme button that states the theme by icon', async ({
+  page
+}) => {
   await page.goto('/');
   await page.locator('.profile').click();
 
@@ -41,7 +43,7 @@ test('the profile menu leads with a theme button that states the theme by icon',
   const swap = menu.locator('.theme-swap');
 
   // Top of the menu, with the separator below it and Settings after that.
-  const order = await menu.evaluate(node => [...node.children].map(n => n.className));
+  const order = await menu.evaluate((node) => [...node.children].map((n) => n.className));
   expect(order[0]).toContain('theme-swap');
   expect(order[1]).toContain('menu-sep');
   expect(order[2]).toContain('dd-opt');
@@ -49,7 +51,7 @@ test('the profile menu leads with a theme button that states the theme by icon',
   // Icon-only means no text content at all, and the name carries the action.
   await expect(swap).toHaveText('');
   await expect(swap).toHaveAttribute('aria-label', 'Switch to light theme');
-  expect(await swap.evaluate(n => getComputedStyle(n).boxShadow)).toContain('inset');
+  expect(await swap.evaluate((n) => getComputedStyle(n).boxShadow)).toContain('inset');
 
   // The icon names the theme you are in (Lineicons moon in dark, sun in light).
   await expect(swap.locator('.icon')).toHaveClass(/lni-moon-half-right-5/);
@@ -71,16 +73,16 @@ test('the theme button repaints the shell, not just the attribute', async ({ pag
      This is the check that would have caught it. */
   const nav = page.locator('#primary-nav');
   const swap = page.locator('.theme-swap');
-  const darkBg = await nav.evaluate(n => getComputedStyle(n).backgroundColor);
+  const darkBg = await nav.evaluate((n) => getComputedStyle(n).backgroundColor);
 
   await swap.click();
 
   await expect
-    .poll(() => nav.evaluate(n => getComputedStyle(n).backgroundColor))
+    .poll(() => nav.evaluate((n) => getComputedStyle(n).backgroundColor))
     .not.toBe(darkBg);
   // And back again, so the toggle is not one-way.
   await swap.click();
-  await expect.poll(() => nav.evaluate(n => getComputedStyle(n).backgroundColor)).toBe(darkBg);
+  await expect.poll(() => nav.evaluate((n) => getComputedStyle(n).backgroundColor)).toBe(darkBg);
 });
 
 test('the theme button is compact, not stretched across the menu', async ({ page }) => {
@@ -102,7 +104,9 @@ test('the theme button is compact, not stretched across the menu', async ({ page
     return box.x + box.width / 2;
   };
   expect(await centre(swap.locator('.icon'))).toBeCloseTo(
-    await centre(menu.locator('.dd-opt .icon')), 0);
+    await centre(menu.locator('.dd-opt .icon')),
+    0
+  );
 });
 
 test('Settings carries no theme control', async ({ page }) => {
@@ -120,7 +124,7 @@ test('the collapsed rail centres every icon on the rail', async ({ page }) => {
   await page.goto('/');
   await page.locator('#primary-nav').getByRole('button', { name: 'Collapse navigation' }).click();
   await expect
-    .poll(() => page.locator('#primary-nav').evaluate(n => n.getBoundingClientRect().width))
+    .poll(() => page.locator('#primary-nav').evaluate((n) => n.getBoundingClientRect().width))
     .toBe(64);
 
   const centres = await page.evaluate(() => {
@@ -138,7 +142,8 @@ test('the collapsed rail centres every icon on the rail', async ({ page }) => {
       rail: +(nav.x + nav.width / 2).toFixed(1),
       mark: mid(find('.brand-mark')),
       links: [...document.querySelectorAll('.nav-link > .icon, .nav-disclosure > svg')]
-        .filter(el => getComputedStyle(el).visibility !== 'hidden').map(mid),
+        .filter((el) => getComputedStyle(el).visibility !== 'hidden')
+        .map(mid),
       avatar: mid(find('.profile-avatar'))
     };
   });
@@ -171,14 +176,18 @@ test('the rail is collapsed from inside the rail, not from the top bar', async (
 
   // Above the breakpoint the top bar holds only the theme control, so the
   // rail toggle is not duplicated there.
-  await expect(page.locator('.topbar').getByRole('button', { name: 'Open navigation' })).toBeHidden();
+  await expect(
+    page.locator('.topbar').getByRole('button', { name: 'Open navigation' })
+  ).toBeHidden();
 
   await toggle.click();
 
   await expect(nav.getByRole('button', { name: 'Expand navigation' })).toBeVisible();
 });
 
-test('the brand row carries the Goldfin mark and an edge-straddling collapse toggle', async ({ page }) => {
+test('the brand row carries the Goldfin mark and an edge-straddling collapse toggle', async ({
+  page
+}) => {
   await page.goto('/');
 
   // The real mark, not the placeholder ring it replaced.
@@ -193,7 +202,7 @@ test('the brand row carries the Goldfin mark and an edge-straddling collapse tog
   // not merely positive. A margin alone can push a button past an edge but
   // cannot centre it on one.
   expect(box.x + box.width - (nav.x + nav.width)).toBeGreaterThan(box.width / 2 - 2);
-  const radius = await toggle.evaluate(node => getComputedStyle(node).borderRadius);
+  const radius = await toggle.evaluate((node) => getComputedStyle(node).borderRadius);
   expect(radius).toBe('7px');
   expect(box.height).toBeGreaterThan(box.width);
 });
@@ -210,7 +219,9 @@ test('the collapse handle keeps at least a 40px desktop hit area', async ({ page
   expect(target.height).toBeGreaterThanOrEqual(40);
 });
 
-test('the rail text exits on a transition rather than being removed from the DOM', async ({ page }) => {
+test('the rail text exits on a transition rather than being removed from the DOM', async ({
+  page
+}) => {
   await page.goto('/');
   const label = page.locator('.nav-label').first();
   // Still the link's accessible name once collapsed, so it must stay in the DOM.
@@ -222,12 +233,15 @@ test('the rail text exits on a transition rather than being removed from the DOM
      some frame in between is neither opaque nor gone. */
   const trace = await page.evaluate(async () => {
     const node = document.querySelector('.nav-label');
-    const toggle = document.querySelector('#primary-nav .brand button[aria-controls="primary-nav"]');
-    if (!node || !(toggle instanceof HTMLElement)) throw new Error('nav label or brand toggle is missing');
+    const toggle = document.querySelector(
+      '#primary-nav .brand button[aria-controls="primary-nav"]'
+    );
+    if (!node || !(toggle instanceof HTMLElement))
+      throw new Error('nav label or brand toggle is missing');
     toggle.click();
     const seen: number[] = [];
     for (let i = 0; i < 20; i++) {
-      await new Promise(r => requestAnimationFrame(r));
+      await new Promise((r) => requestAnimationFrame(r));
       seen.push(+getComputedStyle(node).opacity);
     }
     const collapsed = getComputedStyle(node);
@@ -244,10 +258,12 @@ test('the rail text exits on a transition rather than being removed from the DOM
   // restarting. A keyframe would report `animation`, not `transition`.
   expect(trace.transition).toContain('opacity');
   expect(parseFloat(trace.duration)).toBeGreaterThan(0);
-  expect(trace.seen.some(o => o > 0.02 && o < 0.98)).toBe(true);
+  expect(trace.seen.some((o) => o > 0.02 && o < 0.98)).toBe(true);
 
   // And the collapsed rail keeps the name for assistive tech at zero width.
-  await expect.poll(() => label.evaluate(n => +n.getBoundingClientRect().width.toFixed(1))).toBe(0);
+  await expect
+    .poll(() => label.evaluate((n) => +n.getBoundingClientRect().width.toFixed(1)))
+    .toBe(0);
   await expect(page.getByRole('link', { name: 'Home', exact: true })).toHaveCount(1);
 });
 
@@ -255,11 +271,13 @@ test('the collapse toggle straddles the edge in the collapsed rail too', async (
   await page.goto('/');
   await page.locator('#primary-nav').getByRole('button', { name: 'Collapse navigation' }).click();
   await expect
-    .poll(() => page.locator('#primary-nav').evaluate(node => node.getBoundingClientRect().width))
+    .poll(() => page.locator('#primary-nav').evaluate((node) => node.getBoundingClientRect().width))
     .toBe(64);
 
   const nav = await boxOf(page.locator('#primary-nav'));
-  const box = await boxOf(page.locator('#primary-nav').getByRole('button', { name: 'Expand navigation' }));
+  const box = await boxOf(
+    page.locator('#primary-nav').getByRole('button', { name: 'Expand navigation' })
+  );
   // Absolute positioning is what keeps this true at both widths.
   expect(box.x + box.width - (nav.x + nav.width)).toBeGreaterThan(box.width / 2 - 2);
 });
@@ -272,9 +290,23 @@ test('work links follow Home and are available while Integrations is closed', as
     await expect(nav.getByRole('button', { name: label })).toHaveAttribute('aria-expanded', 'true');
   }
   await group.click();
-  await expect(nav.getByRole('link')).toHaveText(['Home', 'Workflows', 'Node Graphs', 'Prompts', 'Playground', 'Test Data', 'Tests & Evals']);
-  await expect(nav.locator('#context-links').getByRole('link')).toHaveText(['Prompts', 'Playground']);
-  await expect(nav.getByRole('link', { name: 'Playground', exact: true })).toHaveAttribute('aria-current', 'page');
+  await expect(nav.getByRole('link')).toHaveText([
+    'Home',
+    'Workflows',
+    'Node Graphs',
+    'Prompts',
+    'Playground',
+    'Test Data',
+    'Tests & Evals'
+  ]);
+  await expect(nav.locator('#context-links').getByRole('link')).toHaveText([
+    'Prompts',
+    'Playground'
+  ]);
+  await expect(nav.getByRole('link', { name: 'Playground', exact: true })).toHaveAttribute(
+    'aria-current',
+    'page'
+  );
 });
 
 test('Evaluations links open their own pages and mark the current link', async ({ page }) => {
@@ -296,7 +328,9 @@ test('Connectors is grouped under the Integrations disclosure', async ({ page })
   await expect(page.locator('#integrations-links').getByRole('link')).toHaveText(['Connectors']);
 });
 
-test('a collapsed rail keeps the Integrations control without showing child links', async ({ page }) => {
+test('a collapsed rail keeps the Integrations control without showing child links', async ({
+  page
+}) => {
   await page.goto('/');
   await page.locator('#primary-nav').getByRole('button', { name: 'Collapse navigation' }).click();
 
@@ -306,14 +340,16 @@ test('a collapsed rail keeps the Integrations control without showing child link
   // grid column animates, so this waits for the rail rather than sampling it
   // mid-slide.
   await expect
-    .poll(() => page.locator('#primary-nav').evaluate(node => node.getBoundingClientRect().width))
+    .poll(() => page.locator('#primary-nav').evaluate((node) => node.getBoundingClientRect().width))
     .toBe(64);
 });
 
 test.describe('on a touch device', () => {
   test.use({ viewport: { width: 375, height: 720 }, hasTouch: true, isMobile: true });
 
-  test('the controls that open and close navigation meet the 44px touch target', async ({ page }) => {
+  test('the controls that open and close navigation meet the 44px touch target', async ({
+    page
+  }) => {
     await page.goto('/');
 
     await expect(page.locator('#primary-nav .brand-knob')).toBeHidden();
@@ -333,7 +369,7 @@ test.describe('on a touch device', () => {
    `.nav-pill` and the toggle keep a small visible box and a larger target, so
    the visible box alone under-reports what the user can actually press. */
 async function hitArea(locator: Locator): Promise<{ width: number; height: number }> {
-  return locator.evaluate(node => {
+  return locator.evaluate((node) => {
     const r = node.getBoundingClientRect();
     const after = getComputedStyle(node, '::after');
     const px = (value: string) => parseFloat(value) || 0;
@@ -349,9 +385,17 @@ test('profile persists a long name and a picture and supports removal', async ({
   const name = 'Aleksandra Wiśniewska-Kowalczyk de la Cruz';
   await page.getByLabel('Display name').fill(name);
   const file = page.locator('input[type=file]');
-  await file.setInputFiles({ name: 'broken.png', mimeType: 'image/png', buffer: Buffer.from('broken') });
+  await file.setInputFiles({
+    name: 'broken.png',
+    mimeType: 'image/png',
+    buffer: Buffer.from('broken')
+  });
   await expect(page.getByRole('alert')).toContainText('Could not read');
-  await file.setInputFiles({ name: 'avatar.png', mimeType: 'image/png', buffer: await page.locator('.avatar').screenshot() });
+  await file.setInputFiles({
+    name: 'avatar.png',
+    mimeType: 'image/png',
+    buffer: await page.locator('.avatar').screenshot()
+  });
   await page.getByRole('button', { name: 'Save profile' }).click();
   await page.reload();
   await expect(page.locator('.profile-name')).toHaveText(name);
@@ -362,5 +406,5 @@ test('profile persists a long name and a picture and supports removal', async ({
   await expect(page.locator('.profile-avatar')).toHaveText('李');
   await page.setViewportSize({ width: 320, height: 700 });
   await expect(page.getByRole('button', { name: 'Save profile' })).toBeInViewport();
-  expect(await page.locator('main').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  expect(await page.locator('main').evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
 });

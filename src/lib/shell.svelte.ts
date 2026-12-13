@@ -42,7 +42,8 @@ interface ShellHandles {
   profileButton: HTMLElement | null;
 }
 
-type NavIcon = 'home' | 'file' | 'plug' | 'flow' | 'link' | 'play' | 'table' | 'tube' | 'flask' | 'pickaxe';
+type NavIcon =
+  'home' | 'file' | 'plug' | 'flow' | 'link' | 'play' | 'table' | 'tube' | 'flask' | 'pickaxe';
 
 interface NavItem {
   href: string;
@@ -65,9 +66,14 @@ function loadProfile(): Profile {
   const fallback = { name: 'Ada Fields', photo: '' };
   try {
     const value: unknown = JSON.parse(read('goldfin.profile', 'null'));
-    if (isJsonRecord(value) && typeof value.name === 'string'
-      && value.name.trim() && value.name.length <= 80 && typeof value.photo === 'string'
-      && (!value.photo || /^data:image\/(webp|png);base64,/.test(value.photo))) {
+    if (
+      isJsonRecord(value) &&
+      typeof value.name === 'string' &&
+      value.name.trim() &&
+      value.name.length <= 80 &&
+      typeof value.photo === 'string' &&
+      (!value.photo || /^data:image\/(webp|png);base64,/.test(value.photo))
+    ) {
       return { name: value.name, photo: value.photo };
     }
   } catch {
@@ -85,7 +91,9 @@ export function initials(name: string): string {
   const words = name.trim().split(/\s+/);
   const segmenter = new Intl.Segmenter();
   const first = (word: string) => segmenter.segment(word).containing(0)?.segment ?? '';
-  return (first(words[0] ?? '') + (words.length > 1 ? first(words.at(-1) ?? '') : '')).toUpperCase();
+  return (
+    first(words[0] ?? '') + (words.length > 1 ? first(words.at(-1) ?? '') : '')
+  ).toUpperCase();
 }
 
 export const NAV: NavGroup[] = [
