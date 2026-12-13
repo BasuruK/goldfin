@@ -24,12 +24,13 @@
   import MarkdownField from '#lib/MarkdownField.svelte';
   import { DOCUMENT_ACCEPT, validateDocument } from '#lib/ocr/documents.js';
   import GraphCanvas from '#lib/GraphCanvas.svelte';
-  import ProbeWaterfall from '#lib/workflows/ProbeWaterfall.svelte';
+  import ProbeTimeline from '#lib/workflows/ProbeTimeline.svelte';
   import {
     badgeForConnector,
     connectorShowsModels,
     nodeKindForConnector,
-    type WorkflowNodeDraft
+    type WorkflowNodeDraft,
+    type WorkflowProbeNode
   } from '#lib/workflows/api.ts';
   import { layeredLayout } from '#lib/workflows/graph.ts';
   import { validateWorkflowGraph } from '#lib/workflows/graph.ts';
@@ -261,19 +262,6 @@
 
   const distinctPriceKeys = $derived([...new Set(Object.values(priceKeysRecord))]);
 
-  const waterfallNodes = $derived.by(() => {
-    const draft = workflowStore.draft;
-    if (!draft) return [];
-    return executionIds
-      .map((id) => draft.nodes.find((node) => node.id === id))
-      .filter((node): node is NonNullable<typeof node> => Boolean(node))
-      .map((node) => {
-        const connector = connectorById(node.connectorId);
-        const kind = nodeKindForConnector(connector) === 'llm' ? 'llm' : 'ocr';
-        return { id: node.id, name: node.name.trim() || node.id, kind };
-      });
-  });
-
   const lastProbeSummary = $derived.by(() => {
     const nodes = workflowStore.probeResult?.nodes ?? [];
     return probeSummary(nodes, workflowStore.pricing, priceKeysRecord, llmNodeCount());
@@ -299,6 +287,11 @@
     if (!key || !selectedProbe?.usage) return null;
     return estimateCost(selectedProbe.usage, workflowStore.pricing[key]);
   });
+
+  function costFor(node: WorkflowProbeNode): number | null {
+    const key = priceKeysRecord[node.nodeId];
+    return key ? estimateCost(node.usage, workflowStore.pricing[key]) : null;
+  }
 
   const hasNodePrices = $derived.by(() => {
     const key = workflowStore.selectedNodeId
@@ -864,10 +857,12 @@
             aside={workflowStore.probeResult ? `${finishedClock} · ${wallLabel}` : 'No Probe yet'}
           >
             {#if workflowStore.probeResult}
-              <ProbeWaterfall
-                nodes={waterfallNodes}
-                probeNodes={workflowStore.probeResult.nodes}
+              <ProbeTimeline
+                nodes={workflowStore.probeResult.nodes}
+                busy={workflowStore.probeBusy}
+                selected={workflowStore.selectedNodeId}
                 onselect={selectNode}
+                {costFor}
               />
               <div class="wf-legend">
                 {#each workflowStore.probeResult.nodes as item (item.nodeId)}
