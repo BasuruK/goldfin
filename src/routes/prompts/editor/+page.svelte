@@ -141,9 +141,11 @@
     text-decoration: none;
     justify-self: start;
   }
-  a:hover {
-    color: var(--ufg);
-    text-decoration: underline;
+  @media (hover: hover) and (pointer: fine) {
+    a:hover {
+      color: var(--ufg);
+      text-decoration: underline;
+    }
   }
 
   .prompt-toolbar {
@@ -157,7 +159,7 @@
     margin-inline-end: auto;
   }
   .prompts-page,
-  .prompts-page :global(#prompt-content) {
+  .prompts-page :global([id='prompt-content']) {
     min-inline-size: 0;
     grid-template-columns: minmax(0, 1fr);
   }
