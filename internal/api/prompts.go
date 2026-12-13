@@ -29,6 +29,7 @@ type promptVersionResponse struct {
 type promptResponse struct {
 	ID            string                 `json:"id"`
 	Name          string                 `json:"name"`
+	Color         string                 `json:"color,omitempty"`
 	CreatedAt     time.Time              `json:"createdAt"`
 	LatestVersion *promptVersionResponse `json:"latestVersion,omitempty"`
 }
@@ -36,13 +37,14 @@ type promptResponse struct {
 func (s *server) registerPromptRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET "+PromptsPath, s.listPrompts)
 	mux.HandleFunc("POST "+PromptsPath, s.createPrompt)
-	mux.HandleFunc("PATCH /api/v1/prompts/{id}", s.renamePrompt)
+	mux.HandleFunc("PATCH /api/v1/prompts/{id}", s.patchPrompt)
+	mux.HandleFunc("DELETE /api/v1/prompts/{id}", s.deletePrompt)
 	mux.HandleFunc("POST /api/v1/prompts/{id}/versions", s.appendPromptVersion)
 }
 
 func (s *server) listPrompts(w http.ResponseWriter, r *http.Request) {
 	rows, err := s.pool.Query(r.Context(), `
-		SELECT p.id, p.name, p.created_at,
+		SELECT p.id, p.name, COALESCE(p.color, ''), p.created_at,
 		       v.id, v.version, v.content, v.created_at
 		FROM prompts p
 		LEFT JOIN LATERAL (
@@ -65,7 +67,7 @@ func (s *server) listPrompts(w http.ResponseWriter, r *http.Request) {
 		var versionNum *int
 		var content *string
 		var versionCreated *time.Time
-		if err := rows.Scan(&p.ID, &p.Name, &p.CreatedAt, &versionID, &versionNum, &content, &versionCreated); err != nil {
+		if err := rows.Scan(&p.ID, &p.Name, &p.Color, &p.CreatedAt, &versionID, &versionNum, &content, &versionCreated); err != nil {
 			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"message": "Could not load Prompts."})
 			return
 		}
@@ -100,18 +102,18 @@ func (s *server) createPrompt(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, out)
 }
 
-func (s *server) renamePrompt(w http.ResponseWriter, r *http.Request) {
+func (s *server) patchPrompt(w http.ResponseWriter, r *http.Request) {
 	id := strings.TrimSpace(r.PathValue("id"))
 	if id == "" {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"message": "Invalid Prompt."})
 		return
 	}
-	name, err := decodePromptRename(w, r)
+	name, color, err := decodePromptPatch(w, r)
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"message": "Invalid Prompt."})
 		return
 	}
-	out, err := s.updatePromptName(r, id, name)
+	out, err := s.updatePrompt(r, id, name, color)
 	if errors.Is(err, errPromptNotFound) {
 		writeJSON(w, http.StatusNotFound, map[string]string{"message": "Prompt not found."})
 		return
@@ -121,6 +123,50 @@ func (s *server) renamePrompt(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+func (s *server) deletePrompt(w http.ResponseWriter, r *http.Request) {
+	id := strings.TrimSpace(r.PathValue("id"))
+	ctx := r.Context()
+	failure := map[string]string{"message": "Could not delete the Prompt."}
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		writeJSON(w, http.StatusServiceUnavailable, failure)
+		return
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	// Workflow saves take a key-share lock while validating the Prompt reference.
+	var one int
+	err = tx.QueryRow(ctx, `SELECT 1 FROM prompts WHERE id = $1 FOR UPDATE`, id).Scan(&one)
+	if errors.Is(err, pgx.ErrNoRows) {
+		writeJSON(w, http.StatusNotFound, map[string]string{"message": "Prompt not found."})
+		return
+	}
+	if err != nil {
+		writeJSON(w, http.StatusServiceUnavailable, failure)
+		return
+	}
+	names, err := referencingWorkflows(ctx, tx, "promptId", id)
+	if err != nil {
+		writeJSON(w, http.StatusServiceUnavailable, failure)
+		return
+	}
+	if len(names) > 0 {
+		writeJSON(w, http.StatusConflict, map[string]string{"message": "Remove this Prompt from these Workflows before deleting it: " + strings.Join(names, ", ")})
+		return
+	}
+	if _, err = tx.Exec(ctx, `DELETE FROM prompt_versions WHERE prompt_id = $1`, id); err == nil {
+		_, err = tx.Exec(ctx, `DELETE FROM prompts WHERE id = $1`, id)
+	}
+	if err == nil {
+		err = tx.Commit(ctx)
+	}
+	if err != nil {
+		writeJSON(w, http.StatusServiceUnavailable, failure)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (s *server) appendPromptVersion(w http.ResponseWriter, r *http.Request) {
@@ -187,8 +233,8 @@ func (s *server) insertPromptVersion(ctx context.Context, promptID, content stri
 	defer func() { _ = tx.Rollback(ctx) }()
 	var out promptResponse
 	err = tx.QueryRow(ctx, `
-		SELECT id, name, created_at FROM prompts WHERE id = $1 FOR UPDATE`, promptID,
-	).Scan(&out.ID, &out.Name, &out.CreatedAt)
+		SELECT id, name, COALESCE(color, ''), created_at FROM prompts WHERE id = $1 FOR UPDATE`, promptID,
+	).Scan(&out.ID, &out.Name, &out.Color, &out.CreatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return promptResponse{}, errPromptNotFound
 	}
@@ -218,12 +264,14 @@ func (s *server) insertPromptVersion(ctx context.Context, promptID, content stri
 	return out, nil
 }
 
-func (s *server) updatePromptName(r *http.Request, promptID, name string) (promptResponse, error) {
+func (s *server) updatePrompt(r *http.Request, promptID, name, color string) (promptResponse, error) {
 	var out promptResponse
 	err := s.pool.QueryRow(r.Context(), `
-		UPDATE prompts SET name = $2 WHERE id = $1
-		RETURNING id, name, created_at`, promptID, name,
-	).Scan(&out.ID, &out.Name, &out.CreatedAt)
+		UPDATE prompts
+		SET name = COALESCE(NULLIF($2, ''), name), color = COALESCE(NULLIF($3, ''), color)
+		WHERE id = $1
+		RETURNING id, name, COALESCE(color, ''), created_at`, promptID, name, color,
+	).Scan(&out.ID, &out.Name, &out.Color, &out.CreatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return promptResponse{}, errPromptNotFound
 	}
@@ -272,20 +320,32 @@ func decodePromptCreate(w http.ResponseWriter, r *http.Request) (string, string,
 	return normalizePromptName(name), content, validatePromptFields(normalizePromptName(name), content)
 }
 
-func decodePromptRename(w http.ResponseWriter, r *http.Request) (string, error) {
+func decodePromptPatch(w http.ResponseWriter, r *http.Request) (name, color string, err error) {
 	body, err := readPromptBody(w, r)
-	if err != nil {
-		return "", err
+	if err != nil || len(body) == 0 {
+		return "", "", errInvalidPrompt
 	}
-	name, ok := body["name"].(string)
-	if !ok {
-		return "", errInvalidPrompt
+	for field, raw := range body {
+		value, ok := raw.(string)
+		if !ok {
+			return "", "", errInvalidPrompt
+		}
+		switch field {
+		case "name":
+			name = normalizePromptName(value)
+			if err := validatePromptName(name); err != nil {
+				return "", "", err
+			}
+		case "color":
+			if !cardColor.MatchString(value) {
+				return "", "", errInvalidPrompt
+			}
+			color = value
+		default:
+			return "", "", errInvalidPrompt
+		}
 	}
-	name = normalizePromptName(name)
-	if err := validatePromptName(name); err != nil {
-		return "", err
-	}
-	return name, nil
+	return name, color, nil
 }
 
 func decodePromptVersionBody(w http.ResponseWriter, r *http.Request) (string, error) {

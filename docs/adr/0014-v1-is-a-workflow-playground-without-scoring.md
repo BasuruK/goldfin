@@ -19,7 +19,7 @@ prototype does not make, or makes differently.
   template with `{{credential}}`, response path). A REST node takes the Document, as an OCR node does, unless its
   definition says otherwise. Each Azure Foundry Connector has one kind, OCR or LLM.
 - **One Document per execution.** Many Documents is the v2 Dataset.
-- **Prompt versions, no execution history.** Saving a Prompt appends an immutable Prompt version. An execution's
+- **Prompt versions, no execution history.** The Prompt editor creates a separate Prompt with an immutable first version on each save. Existing Workflows retain their original Prompt. An execution's
   output is shown and then discarded; it is a Probe, not a Run.
 - **Show what came back.** An LLM reply that stopped early (`status: incomplete`, `finish_reason != stop`) is shown
   as extracted, labelled with how it stopped. This reverses the first case of the prototype test *LLM failures never
