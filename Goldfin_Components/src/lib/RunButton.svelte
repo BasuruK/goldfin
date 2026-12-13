@@ -10,6 +10,7 @@
     runningText = 'Running main LLM test case…',
     doneText = 'Test case complete.',
     stoppedText = 'Run stopped.',
+    probeElapsed,
     keyshortcuts,
     sample = false
   }: {
@@ -21,6 +22,7 @@
     runningText?: string;
     doneText?: string;
     stoppedText?: string;
+    probeElapsed?: string;
     keyshortcuts?: string;
     sample?: boolean;
   } = $props();
@@ -40,6 +42,7 @@
     if (!alive) return;
     busy = false;
     status = message;
+    if (probeElapsed !== undefined) return;
     sinking = true;
     clearTimeout(sinkTimer);
     sinkTimer = setTimeout(() => {
@@ -61,13 +64,12 @@
     status = runningText;
     try {
       if (onRun) await onRun();
-      else if (sample) await new Promise(resolve => (timer = setTimeout(resolve, 1900)));
+      else if (sample) await new Promise((resolve) => (timer = setTimeout(resolve, 1900)));
       else throw new Error('Connect the main LLM test-case runner.');
       if (thisRun === currentRun) settle(sample ? 'Sample test case complete.' : doneText);
     } catch (error) {
       if (alive && thisRun === currentRun) {
-        busy = false;
-        status = error instanceof Error ? error.message : 'Test case failed. Try again.';
+        settle(error instanceof Error ? error.message : 'Test case failed. Try again.');
       }
     }
   }
@@ -85,11 +87,24 @@
     aria-label={busy ? `Stop: ${ariaLabel}` : ariaLabel}
     aria-busy={busy}
     aria-keyshortcuts={keyshortcuts}
-    data-wave={busy || sinking}
+    data-wave={probeElapsed === undefined && (busy || sinking)}
+    class:probe-running={busy && probeElapsed !== undefined}
     onclick={run}
   >
-    <span class="label"><span>{busy ? 'Stop' : label}</span></span>
-    <Sea {sinking} />
+    {#if busy && probeElapsed !== undefined}
+      <span class="probe-light" aria-hidden="true"></span>
+      <span class="label" aria-hidden="true">
+        <span class="probe-signal"><i></i><i></i><i></i><i></i></span>
+        Running Probe
+        <span class="probe-elapsed">{probeElapsed}</span>
+        <span class="probe-stop"></span>
+      </span>
+    {:else}
+      <span class="label"><span>{busy ? 'Stop' : label}</span></span>
+      {#if probeElapsed === undefined}<Sea {sinking} />{/if}
+    {/if}
   </button>
-  <span class="field-desc" role="status">{status || (sample ? 'Local sample · no model call' : '')}</span>
+  <span class="field-desc" role="status">
+    {status || (sample ? 'Local sample · no model call' : '')}
+  </span>
 </div>

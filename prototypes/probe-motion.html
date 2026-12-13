@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Goldfin · Probe motion</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font:14px/1.45 var(--font-sans,system-ui);color:var(--foreground,inherit)}
+main{display:grid;gap:12px}
+section{display:grid;grid-template-columns:minmax(0,1fr) minmax(270px,310px);align-items:center;gap:16px;padding:16px;background:var(--card,#f4f4f4);border:1px solid var(--border,#ddd);border-radius:var(--radius,12px)}
+h3,p{margin:0}h3{font-size:14px;font-weight:600}p{font-size:13px;margin-top:4px;color:var(--muted-foreground,#696969)}
+.demo{background:#1f1f1f;border-radius:10px;padding:16px;display:grid;place-items:center}
+.probe{position:relative;isolation:isolate;overflow:hidden;width:100%;max-width:267px;height:44px;border-radius:10px;display:flex;align-items:center;justify-content:center;gap:10px;color:#fafafa;font-size:14px;font-weight:600;background:#303033}
+time{font:12px var(--font-mono,monospace);color:#c7c7ce;font-variant-numeric:tabular-nums}
+.orbit:before,.orbit:after,.wave:before{content:"";position:absolute;z-index:-1}
+.orbit:before{width:120%;aspect-ratio:1;background:conic-gradient(#494953,#494953 15%,#76e0ff,#8390ff,#df97fd,#494953 48%,#494953 67%,#749fff,#494953 98%);animation:spin 3.8s linear infinite}
+.orbit:after{inset:2px;background:#242427;border-radius:8px}
+svg{width:19px;height:19px;fill:#a9baff;animation:breathe 2s ease-in-out infinite}
+.wave{background:#252734}
+.wave:before{inset:-100% -75%;background:radial-gradient(ellipse 18% 55% at 35% 70%,#4376c7,transparent),radial-gradient(ellipse 20% 52% at 54% 28%,#8453a5,transparent),radial-gradient(ellipse 18% 52% at 65% 80%,#286d87,transparent);animation:drift 3.5s ease-in-out infinite alternate}
+.wave time{color:#fff}
+.signal{display:flex;align-items:center;gap:3px;height:20px}
+i{height:16px;width:3px;border-radius:8px;background:#83cfff;animation:pulse 1.35s ease-in-out infinite}
+i:nth-child(2){animation-delay:-.18s;background:#86a2ff}
+i:nth-child(3){animation-delay:-.36s;background:#b697fa}
+i:nth-child(4){animation-delay:-.54s;background:#eda7df}
+footer{display:flex;align-items:center;justify-content:flex-end;gap:8px}
+button{cursor:pointer;border:1px solid var(--border,#ddd);background:var(--secondary,#eee);color:inherit;font:inherit;padding:6px 14px;border-radius:8px}
+@keyframes spin{to{transform:rotate(1turn)}}
+@keyframes breathe{50%{transform:scale(.75) rotate(12deg);fill:#f7c4ff}}
+@keyframes drift{from{transform:translate(-20%,12%)}to{transform:translate(19%,-14%)}}
+@keyframes pulse{0%,65%,100%{transform:scaleY(.27)}32%{transform:scaleY(1.12)}}
+.paused *,.paused *:before{animation-play-state:paused!important}
+@media(max-width:570px){section{grid-template-columns:1fr;gap:10px}}
+@media(prefers-reduced-motion:reduce){*,*:before{animation:none!important}}
+</style></head>
+<body><main>
+<section><div><h3>A · Orbit</h3><p>A fine ribbon of light travels around the edge. The label stays still.</p></div>
+<div class="demo"><div class="probe orbit"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 0Q13 11 24 12Q13 13 12 24Q11 13 0 12Q11 11 12 0Z"/></svg>Running Probe <time>0.0 s</time></div></div></section>
+<section><div><h3>B · Aurora</h3><p>Soft color moves across the whole button in a slow wave.</p></div>
+<div class="demo"><div class="probe wave">Running Probe <time>0.0 s</time></div></div></section>
+<section><div><h3>C · Pulse</h3><p>Four small bars rise in sequence. The rest of the button stays quiet.</p></div>
+<div class="demo"><div class="probe"><span class="signal"><i></i><i></i><i></i><i></i></span>Running Probe <time>0.0 s</time></div></div></section>
+<footer><button id="pause">Pause</button><button id="replay">Replay</button></footer></main>
+<script>
+let start=performance.now(), pausedAt=null;
+const pause=document.querySelector('#pause');
+function render(){
+ const seconds=((pausedAt??performance.now())-start)/1000;
+ document.querySelectorAll('time').forEach(t=>t.textContent=seconds.toFixed(1)+' s');
+}
+setInterval(render,100);
+pause.onclick=()=>{
+ const now=performance.now();
+ if(pausedAt===null)pausedAt=now;
+ else{start+=now-pausedAt;pausedAt=null}
+ document.body.classList.toggle('paused',pausedAt!==null);
+ pause.textContent=pausedAt===null?'Pause':'Resume';
+};
+document.querySelector('#replay').onclick=()=>{
+ if(pausedAt!==null)pause.click();
+ start=performance.now();
+ document.getAnimations().forEach(a=>a.currentTime=0);
+ render();
+};
+</script></body></html>
