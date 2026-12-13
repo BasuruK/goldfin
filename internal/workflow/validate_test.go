@@ -508,6 +508,9 @@ func TestDisplaySettings(t *testing.T) {
 		"invalid port": func(g *workflow.Graph) {
 			g.Nodes[2].Ports = map[string]workflow.Ports{"b": {Source: "bottom", Target: "middle"}}
 		},
+		"invalid Connector port": func(g *workflow.Graph) {
+			g.Nodes[1].Ports = map[string]workflow.Ports{"a": {Source: "bottom", Target: "middle"}}
+		},
 		"wrong format":     func(g *workflow.Graph) { g.Nodes[1].Format = "json" },
 		"display as input": func(g *workflow.Graph) { g.Nodes[1].InputNodeIDs = []string{"d"} },
 		"missing input":    func(g *workflow.Graph) { g.Nodes[3].InputNodeIDs = nil },
