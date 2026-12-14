@@ -391,6 +391,7 @@ describe('Workflow Probe protocol', () => {
     mock.method(globalThis, 'fetch', async (url: string, init?: RequestInit) => {
       assert.match(String(url), /\/api\/v1\/workflows\/workflow%201\/probe$/);
       assert.equal(init?.method, 'POST');
+      assert.equal(new Headers(init.headers).get('Goldfin-Node-Outputs'), 'true');
       assert.ok(init.body instanceof FormData);
       assert.deepEqual([...init.body.keys()], ['document']);
       const document = init.body.get('document');

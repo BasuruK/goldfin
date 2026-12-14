@@ -345,7 +345,7 @@ export async function runWorkflowProbe(
   form.set('document', document, document.name);
   const { record } = await fetchApiRequest({
     path: `${WORKFLOWS_PATH}/${encodeURIComponent(workflowId)}/probe`,
-    init: { method: 'POST', body: form },
+    init: { method: 'POST', body: form, headers: { 'Goldfin-Node-Outputs': 'true' } },
     timeoutMs: probeTimeoutMs(nodeCount),
     callerSignal: signal,
     messages: {

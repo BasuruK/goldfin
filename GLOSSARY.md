@@ -107,7 +107,7 @@ A saved directed acyclic graph of nodes that one Document flows through. A node 
 _Avoid_: Flow, Graph, Chain, Pipeline (for a user-built graph)
 
 **Probe**:
-One execution of a Workflow over one Document. It returns per-node status and the active Display outputs. Without Displays, it returns each node’s output. It is all of v1, and nothing about it is stored: no Field, no Match, no Verdict, no Coverage, so no denominator and nothing to compare. It answers *does this parse, what did it cost, what came back*, which is a different question from *is v2 better than v1* and is answered by a Run. A Probe's output **never becomes a Verdict**: it was run by a person, against a prompt they were still editing, and promoting it to a score is Goldfin grading its own homework.
+One execution of a Workflow over one Document. It returns per-node status and the active Display outputs. Without Displays, it returns each node’s output. With Displays, Workflows also requests intermediate outputs for inspection. It is all of v1, and nothing about it is stored: no Field, no Match, no Verdict, no Coverage, so no denominator and nothing to compare. It answers *does this parse, what did it cost, what came back*, which is a different question from *is v2 better than v1* and is answered by a Run. A Probe's output **never becomes a Verdict**: it was run by a person, against a prompt they were still editing, and promoting it to a score is Goldfin grading its own homework.
 _Avoid_: Test, Try it, Quick run, Smoke test
 
 ### Talking to the outside
