@@ -56,6 +56,8 @@ func TestToJSONStructuredForms(t *testing.T) {
 func TestToJSONDiagnostics(t *testing.T) {
 	for _, tc := range []struct{ input, want string }{
 		{"  \n", "the TOON response is empty"},
+		{"```toon\n```", "the TOON response is empty"},
+		{"```toon\r\n```\r\n", "the TOON response is empty"},
 		{"```toon\ninvoice: A\nitems[3]: 1,2\n```", "line 2: inline array declares 3 values but carries 2"},
 		{"```toon\ninvoice: A", "line 1: expected a key-value line"},
 		{"```json\ninvoice: A\n```", "line 1: expected a key-value line"},
