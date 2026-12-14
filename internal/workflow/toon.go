@@ -13,6 +13,7 @@ import (
 
 // ToJSON requires a structured response so plain model prose cannot pass as TOON.
 func ToJSON(raw string) (string, error) {
+	raw = unwrapTOONFence(raw)
 	if strings.TrimSpace(raw) == "" {
 		return "", errors.New("the TOON response is empty")
 	}
@@ -44,6 +45,15 @@ func ToJSON(raw string) (string, error) {
 	}
 	data, err := json.MarshalIndent(value, "", "  ")
 	return string(data), err
+}
+
+func unwrapTOONFence(raw string) string {
+	opening, body, _ := strings.Cut(strings.TrimSpace(raw), "\n")
+	content, closed := strings.CutSuffix(body, "\n```")
+	if closed && strings.TrimSpace(opening) == "```toon" {
+		return content
+	}
+	return raw
 }
 
 func validateDecodedTOON(value any) error {
