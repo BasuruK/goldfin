@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { expect, test, type Page, type Request, type Route } from '@playwright/test';
+import { expect, test, type Locator, type Page, type Request, type Route } from '@playwright/test';
 
 interface WfNode {
   id: string;
@@ -64,6 +64,7 @@ async function fulfillWorkflowItemRoute(
   const id = path.split('/').filter(Boolean)[3] ?? '';
   const wf = workflows.find((item) => item.id === id);
   if (path.endsWith('/probe')) {
+    assert.equal(request.headers()['goldfin-node-outputs'], 'true');
     record(request);
     await route.fulfill({ json: { workflowId: id, nodes: defaultProbeNodes(wf?.nodes ?? []) } });
     return;
@@ -258,6 +259,12 @@ async function openDrawer(page: Page) {
   await page.getByRole('button', { name: /^Nodes /, expanded: false }).click();
 }
 
+async function viewNodeStatus(page: Page, node: Locator) {
+  await node.click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'View status' }).click();
+  return page.getByRole('dialog', { name: 'Execution status' });
+}
+
 async function selectDagNode(page: Page, name: string) {
   await openDrawer(page);
   await page.locator('button.graph-node').filter({ hasText: name }).first().click();
@@ -389,9 +396,7 @@ test('shows stopReason on an incomplete LLM node', async ({ page }) => {
   await expect(page.getByText('partial')).toBeVisible();
   await expect(page.getByText('Prompt v2')).toBeVisible();
   await openDrawer(page);
-  await page.getByRole('button', { name: /Extract, LLM/ }).click({ button: 'right' });
-  await page.getByRole('menuitem', { name: 'View status' }).click();
-  const drawer = page.getByRole('dialog', { name: 'Execution status' });
+  const drawer = await viewNodeStatus(page, page.getByRole('button', { name: /Extract, LLM/ }));
   await expect(drawer).toContainText('Output token limit');
   await expect(drawer.locator('pre')).toHaveText('partial');
 });
@@ -430,18 +435,16 @@ test('shows fail-fast error output without fabricated text', async ({ page }) =>
   await expect(page.getByRole('alert').getByLabel('Error details')).toHaveValue('OCR failed.');
   await expect(page.getByText('Parsed LLM text')).toHaveCount(0);
   await openDrawer(page);
-  await page.locator('button.graph-node').first().click({ button: 'right' });
-  await page.getByRole('menuitem', { name: 'View status' }).click();
-  const status = page.getByRole('dialog', { name: 'Execution status' });
+  const status = await viewNodeStatus(page, page.locator('button.graph-node').first());
   await expect(status.getByLabel('Error details')).toHaveValue('OCR failed.');
   await expect(status).toContainText('Failed');
   await page.keyboard.press('Escape');
   await expect(status).toBeHidden();
-  await page
-    .getByRole('button', { name: /Extract, LLM node.*Not reached/ })
-    .click({ button: 'right' });
-  await page.getByRole('menuitem', { name: 'View status' }).click();
-  await expect(status).toContainText('Not reached. The Probe stopped at OCR.');
+  const skipped = await viewNodeStatus(
+    page,
+    page.getByRole('button', { name: /Extract, LLM node.*Not reached/ })
+  );
+  await expect(skipped).toContainText('Not reached. The Probe stopped at OCR.');
 });
 
 test('defaults to the newest Node Graph and keeps graph in the URL', async ({ page }) => {
@@ -809,9 +812,10 @@ test('shows only active Displays, ordered by number even when the selected node 
   await expect(results.locator('pre')).toHaveText(['Parsed LLM text', 'Parsed LLM text']);
   await expect(results).not.toContainText('Known OCR text');
   await expect(results.getByRole('switch', { name: 'Node outputs' })).toHaveCount(0);
-  await page.locator('button.graph-node').filter({ hasText: 'OCR' }).click({ button: 'right' });
-  await page.getByRole('menuitem', { name: 'View status' }).click();
-  const drawer = page.getByRole('dialog', { name: 'Execution status' });
+  const drawer = await viewNodeStatus(
+    page,
+    page.locator('button.graph-node').filter({ hasText: 'OCR' })
+  );
   await expect(drawer.locator('pre')).toHaveText('Known OCR text');
   await drawer.getByRole('button', { name: 'Close' }).click();
   await expect(drawer).toBeHidden();
@@ -1007,6 +1011,7 @@ test('TOON failure shows the full parser message in Results and node status', as
   const reply = '```toon\nheader:\n  total: 100\n  total: 200\n```';
   let probes = 0;
   await page.route('**/api/v1/workflows/**/probe', (route) => {
+    assert.equal(route.request().headers()['goldfin-node-outputs'], 'true');
     probes++;
     return route.fulfill({
       json: {
@@ -1039,10 +1044,9 @@ test('TOON failure shows the full parser message in Results and node status', as
   await expect(page.getByLabel('Convert · Error details')).toHaveValue(error);
   await openDrawer(page);
   const extract = page.getByRole('button', { name: /Extract, LLM/ });
-  await extract.click({ button: 'right' });
-  await page.getByRole('menuitem', { name: 'View status' }).click();
-  const drawer = page.getByRole('dialog', { name: 'Execution status' });
+  const drawer = await viewNodeStatus(page, extract);
   await expect(drawer.locator('pre')).toHaveJSProperty('textContent', reply);
+  await expect(drawer.locator('pre')).toHaveCSS('overscroll-behavior', 'contain');
   await expect(drawer.getByRole('button', { name: 'Copy node output' })).toBeVisible();
   await expect
     .poll(async () => {
@@ -1061,9 +1065,11 @@ test('TOON failure shows the full parser message in Results and node status', as
   await expect(drawer).toBeHidden();
   await expect(extract).toBeFocused();
   expect(probes).toBe(1);
-  await page.getByRole('button', { name: /Convert, TOON.*Failed/ }).click({ button: 'right' });
-  await page.getByRole('menuitem', { name: 'View status' }).click();
-  const details = drawer.getByLabel('Error details');
+  const failed = await viewNodeStatus(
+    page,
+    page.getByRole('button', { name: /Convert, TOON.*Failed/ })
+  );
+  const details = failed.getByLabel('Error details');
   await expect(details).toHaveValue(error);
   await expect(details).not.toBeEditable();
   expect(

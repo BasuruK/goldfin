@@ -58,6 +58,15 @@ func workflowProbeRequest(t *testing.T, workflowID string, document []byte, mime
 	return req
 }
 
+func probeWithNodeOutputs(t *testing.T, h http.Handler, workflowID string) *httptest.ResponseRecorder {
+	t.Helper()
+	req := workflowProbeRequest(t, workflowID, syntheticPDFDocument(), "application/pdf")
+	req.Header.Set("Goldfin-Node-Outputs", "true")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	return rec
+}
+
 func createWorkflow(t *testing.T, h http.Handler, body string) string {
 	t.Helper()
 	rec := httptest.NewRecorder()
@@ -773,10 +782,7 @@ func TestWorkflowConversionErrorIncludesParserReason(t *testing.T) {
 		t.Fatalf("unexpected Probe failure: %d %s", rec.Code, rec.Body)
 	}
 
-	req := workflowProbeRequest(t, id, syntheticPDFDocument(), "application/pdf")
-	req.Header.Set("Goldfin-Node-Outputs", "true")
-	rec = httptest.NewRecorder()
-	h.ServeHTTP(rec, req)
+	rec = probeWithNodeOutputs(t, h, id)
 	var inspected struct {
 		Nodes []struct{ Text, Error string }
 	}
@@ -826,10 +832,7 @@ func TestWorkflowProbeDisplaysIncompleteTOONUnchanged(t *testing.T) {
 	if result.Nodes[3].NodeID != "display" || result.Nodes[4].NodeID != "inactive" {
 		t.Fatalf("missing Displays: %+v", result.Nodes)
 	}
-	req := workflowProbeRequest(t, id, syntheticPDFDocument(), "application/pdf")
-	req.Header.Set("Goldfin-Node-Outputs", "true")
-	rec = httptest.NewRecorder()
-	h.ServeHTTP(rec, req)
+	rec = probeWithNodeOutputs(t, h, id)
 	result.Nodes = nil
 	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &result) != nil || len(result.Nodes) != 5 ||
 		result.Nodes[1].Text != partial || result.Nodes[2].Text != partial || result.Nodes[3].Text != partial ||

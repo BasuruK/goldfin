@@ -1371,6 +1371,7 @@
   :global(.wf-status) .wf-raw {
     margin: 0;
     min-block-size: 6lh;
+    overscroll-behavior: contain;
     user-select: text;
   }
   @media (prefers-reduced-motion: no-preference) {
