@@ -388,6 +388,12 @@ test('shows stopReason on an incomplete LLM node', async ({ page }) => {
   await expect(page.getByText('max_output_tokens')).toBeVisible();
   await expect(page.getByText('partial')).toBeVisible();
   await expect(page.getByText('Prompt v2')).toBeVisible();
+  await openDrawer(page);
+  await page.getByRole('button', { name: /Extract, LLM/ }).click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'View status' }).click();
+  const drawer = page.getByRole('dialog', { name: 'Execution status' });
+  await expect(drawer).toContainText('Output token limit');
+  await expect(drawer.locator('pre')).toHaveText('partial');
 });
 
 test('shows fail-fast error output without fabricated text', async ({ page }) => {
@@ -802,6 +808,14 @@ test('shows only active Displays, ordered by number even when the selected node 
   await page.locator('button.graph-node').filter({ hasText: 'OCR' }).click();
   await expect(results.locator('pre')).toHaveText(['Parsed LLM text', 'Parsed LLM text']);
   await expect(results).not.toContainText('Known OCR text');
+  await expect(results.getByRole('switch', { name: 'Node outputs' })).toHaveCount(0);
+  await page.locator('button.graph-node').filter({ hasText: 'OCR' }).click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'View status' }).click();
+  const drawer = page.getByRole('dialog', { name: 'Execution status' });
+  await expect(drawer.locator('pre')).toHaveText('Known OCR text');
+  await drawer.getByRole('button', { name: 'Close' }).click();
+  await expect(drawer).toBeHidden();
+  await expect(results.locator('article h3')).toHaveText(['#2 · Result 2', '#10 · Result 10']);
 });
 
 test('What runs handles worst case data and missing model details', async ({ page }) => {
@@ -990,11 +1004,23 @@ test('TOON failure shows the full parser message in Results and node status', as
     'Could not convert the TOON response to JSON.\nline 24: duplicate sibling key "' +
     'amount'.repeat(80) +
     '"';
-  await page.route('**/api/v1/workflows/**/probe', (route) =>
-    route.fulfill({
+  const reply = '```toon\nheader:\n  total: 100\n  total: 200\n```';
+  let probes = 0;
+  await page.route('**/api/v1/workflows/**/probe', (route) => {
+    probes++;
+    return route.fulfill({
       json: {
         workflowId: 'w1',
         nodes: [
+          ...defaultProbeNodes([ocr]),
+          {
+            nodeId: llm.id,
+            nodeName: llm.name,
+            kind: 'llm',
+            status: 'completed',
+            text: reply,
+            durationMs: 20
+          },
           {
             nodeId: 'c',
             nodeName: 'Convert',
@@ -1005,18 +1031,39 @@ test('TOON failure shows the full parser message in Results and node status', as
           }
         ]
       }
-    })
-  );
+    });
+  });
   await openSeededWorkflow(page, workflows, nodes);
   await attachFixtureDocument(page);
   await clickRunProbe(page);
   await expect(page.getByLabel('Convert · Error details')).toHaveValue(error);
   await openDrawer(page);
+  const extract = page.getByRole('button', { name: /Extract, LLM/ });
+  await extract.click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'View status' }).click();
+  const drawer = page.getByRole('dialog', { name: 'Execution status' });
+  await expect(drawer.locator('pre')).toHaveJSProperty('textContent', reply);
+  await expect(drawer.getByRole('button', { name: 'Copy node output' })).toBeVisible();
+  await expect
+    .poll(async () => {
+      const box = await drawer.boundingBox();
+      const viewport = page.viewportSize();
+      return (
+        box &&
+        viewport &&
+        box.x > 0 &&
+        box.x + box.width === viewport.width &&
+        box.height === viewport.height
+      );
+    })
+    .toBe(true);
+  await page.keyboard.press('Escape');
+  await expect(drawer).toBeHidden();
+  await expect(extract).toBeFocused();
+  expect(probes).toBe(1);
   await page.getByRole('button', { name: /Convert, TOON.*Failed/ }).click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'View status' }).click();
-  const details = page
-    .getByRole('dialog', { name: 'Execution status' })
-    .getByLabel('Error details');
+  const details = drawer.getByLabel('Error details');
   await expect(details).toHaveValue(error);
   await expect(details).not.toBeEditable();
   expect(

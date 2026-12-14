@@ -772,6 +772,19 @@ func TestWorkflowConversionErrorIncludesParserReason(t *testing.T) {
 		result.Nodes[2].Error != "Could not convert the TOON response to JSON.\nline 2: inline array declares 3 values but carries 2" || strings.Contains(rec.Body.String(), "private-value") {
 		t.Fatalf("unexpected Probe failure: %d %s", rec.Code, rec.Body)
 	}
+
+	req := workflowProbeRequest(t, id, syntheticPDFDocument(), "application/pdf")
+	req.Header.Set("Goldfin-Node-Outputs", "true")
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	var inspected struct {
+		Nodes []struct{ Text, Error string }
+	}
+	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &inspected) != nil || len(inspected.Nodes) != 3 ||
+		inspected.Nodes[0].Text != "x" || inspected.Nodes[1].Text != "invoice: private-value\nitems[3]: 1,2" ||
+		inspected.Nodes[2].Error != result.Nodes[2].Error || inspected.Nodes[2].Text != "" {
+		t.Fatalf("unexpected node outputs: %d %s", rec.Code, rec.Body)
+	}
 }
 
 func TestWorkflowProbeDisplaysIncompleteTOONUnchanged(t *testing.T) {
@@ -812,6 +825,16 @@ func TestWorkflowProbeDisplaysIncompleteTOONUnchanged(t *testing.T) {
 	}
 	if result.Nodes[3].NodeID != "display" || result.Nodes[4].NodeID != "inactive" {
 		t.Fatalf("missing Displays: %+v", result.Nodes)
+	}
+	req := workflowProbeRequest(t, id, syntheticPDFDocument(), "application/pdf")
+	req.Header.Set("Goldfin-Node-Outputs", "true")
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	result.Nodes = nil
+	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &result) != nil || len(result.Nodes) != 5 ||
+		result.Nodes[1].Text != partial || result.Nodes[2].Text != partial || result.Nodes[3].Text != partial ||
+		result.Nodes[4].Text != "" {
+		t.Fatalf("unexpected incomplete outputs: %d %s", rec.Code, rec.Body)
 	}
 }
 

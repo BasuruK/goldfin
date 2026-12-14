@@ -535,7 +535,7 @@
   >
     <Dialog.Portal>
       <Dialog.Overlay class="gf-overlay" />
-      <Dialog.Content class="modal gf-modal wf-status">
+      <Dialog.Content class="modal wf-status">
         <DialogHeader parts={Dialog} title="Execution status" description={statusNode.name} close />
         <DialogBody>
           {#if workflowStore.probeBusy}
@@ -543,18 +543,30 @@
           {:else if workflowStore.probeError}
             {@render errorDetails(workflowStore.probeError)}
           {:else if statusItem}
-            <ReadRow
-              label={statusItem.status === 'completed'
-                ? 'Success'
-                : statusItem.status === 'failed'
-                  ? 'Failed'
-                  : 'Incomplete'}
-              value={formatDuration(statusItem.durationMs)}
-            />
-            {#if statusItem.status === 'failed'}{@render errorDetails(
-                statusItem.error || 'This node failed.'
-              )}{/if}
+            <ReadRow value={formatDuration(statusItem.durationMs)}>
+              {#if statusItem.status === 'failed'}
+                <Chip tone="error">Failed</Chip>
+              {:else if statusItem.status === 'incomplete'}
+                <Chip tone="stopped">Incomplete</Chip>
+              {:else}
+                <Chip>Success</Chip>
+              {/if}
+            </ReadRow>
             {#if statusItem.stopReason}<p>{stopReasonLabel(statusItem.stopReason)}</p>{/if}
+            {#if statusItem.status === 'failed'}
+              {@render errorDetails(statusItem.error || 'This node failed.')}
+            {:else if statusNode.inactive}
+              <p>This Display is inactive.</p>
+            {:else if statusItem.text}
+              <header class="wf-output-subhead">
+                <h3 class="wf-output-label">Raw output</h3>
+                <span class="wf-col-spacer"></span>
+                <CopyButton label="Copy node output" text={statusItem.text} />
+              </header>
+              <pre class="wf-raw">{statusItem.text}</pre>
+            {:else}
+              <p>No output for this node.</p>
+            {/if}
             {#if stale}<p>Workflow changed since this Probe.</p>{/if}
           {:else if failedNode}
             <p>Not reached. The Probe stopped at {failedNode.nodeName}.</p>
@@ -1330,6 +1342,46 @@
   .wf-price-caption,
   :global(.wf-status) {
     overflow-wrap: anywhere;
+  }
+  :global(.modal.wf-status) {
+    position: fixed;
+    inset-block: 0;
+    inset-inline-end: 0;
+    z-index: 1001;
+    inline-size: min(560px, 100%);
+    max-block-size: none;
+    border: 0;
+    border-inline-start: 1px solid var(--uline);
+    border-radius: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: auto;
+    overscroll-behavior: contain;
+  }
+  :global(.wf-status .modal-body) {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    min-block-size: 0;
+  }
+  :global(.wf-status) .wf-output-subhead {
+    padding: 0;
+  }
+  :global(.wf-status) .wf-raw {
+    margin: 0;
+    min-block-size: 6lh;
+    user-select: text;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    :global(.wf-status) {
+      animation: status-in var(--duration-panel) var(--ease-out);
+    }
+  }
+  @keyframes status-in {
+    from {
+      translate: 100% 0;
+    }
   }
   .wf-step > div {
     min-inline-size: 0;

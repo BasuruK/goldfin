@@ -107,7 +107,8 @@ func (h *workflowHandler) serveWorkflowProbe(w http.ResponseWriter, r *http.Requ
 	_ = rc.SetReadDeadline(routeDeadline)
 	_ = rc.SetWriteDeadline(routeDeadline)
 
-	results, runErr := h.runWorkflowNodes(r.Context(), wf, order, document, documentMIME)
+	includeNodeOutputs := r.Header.Get("Goldfin-Node-Outputs") == "true"
+	results, runErr := h.runWorkflowNodes(r.Context(), wf, order, document, documentMIME, includeNodeOutputs)
 	if runErr != nil {
 		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"message": "Could not run the Workflow Probe."})
 		return
@@ -115,7 +116,7 @@ func (h *workflowHandler) serveWorkflowProbe(w http.ResponseWriter, r *http.Requ
 	writeJSON(w, http.StatusOK, workflowProbeResponse{WorkflowID: workflowID, Nodes: results})
 }
 
-func (h *workflowHandler) runWorkflowNodes(ctx context.Context, wf storedWorkflow, order []string, document []byte, documentMIME string) ([]workflowNodeProbe, error) {
+func (h *workflowHandler) runWorkflowNodes(ctx context.Context, wf storedWorkflow, order []string, document []byte, documentMIME string, includeNodeOutputs bool) ([]workflowNodeProbe, error) {
 	byID := make(map[string]workflow.Node, len(wf.Nodes))
 	names := make(map[string]string, len(wf.Nodes))
 	hasDisplays := false
@@ -143,7 +144,7 @@ func (h *workflowHandler) runWorkflowNodes(ctx context.Context, wf storedWorkflo
 		}
 	}
 	if hasDisplays {
-		clearHiddenWorkflowOutputs(results, wf.Nodes)
+		clearHiddenWorkflowOutputs(results, byID, includeNodeOutputs)
 	}
 	return results, nil
 }
@@ -189,17 +190,16 @@ func failedWorkflowNode(nodeID, nodeName, modelID string, started time.Time) wor
 	}
 }
 
-func clearHiddenWorkflowOutputs(results []workflowNodeProbe, nodes []workflow.Node) {
-	byID := make(map[string]workflow.Node, len(nodes))
-	for _, node := range nodes {
-		byID[strings.TrimSpace(node.ID)] = node
-	}
+func clearHiddenWorkflowOutputs(results []workflowNodeProbe, byID map[string]workflow.Node, includeNodeOutputs bool) {
 	for i := range results {
 		node := byID[results[i].NodeID]
-		if node.Operation == workflow.Display && !node.Inactive {
-			continue
+		visible := includeNodeOutputs
+		if node.Operation == workflow.Display {
+			visible = !node.Inactive
 		}
-		results[i].Text = ""
+		if !visible {
+			results[i].Text = ""
+		}
 	}
 }
 
