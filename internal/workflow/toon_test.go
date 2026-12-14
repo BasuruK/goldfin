@@ -28,7 +28,12 @@ func TestToJSON(t *testing.T) {
 }
 
 func TestToJSONStructuredForms(t *testing.T) {
+	const invoice = "header:\n  total: -158.26\nitems[1]{id,qty}:\n  1,2"
+	const expected = `{"header":{"total":-158.26},"items":[{"id":1,"qty":2}]}`
 	for _, tc := range []struct{ input, want string }{
+		{invoice, expected},
+		{"```toon\n" + invoice + "\n```", expected},
+		{"\r\n```toon\r\ntotal: 12.00\r\n```\r\n", `{"total":12.00}`},
 		{`[2|]{sku|amount}:
   "A|B"|9007199254740992
   "001"|9007199254740993`, `[{"amount":9007199254740992,"sku":"A|B"},{"amount":9007199254740993,"sku":"001"}]`},
@@ -51,6 +56,9 @@ func TestToJSONStructuredForms(t *testing.T) {
 func TestToJSONDiagnostics(t *testing.T) {
 	for _, tc := range []struct{ input, want string }{
 		{"  \n", "the TOON response is empty"},
+		{"```toon\ninvoice: A\nitems[3]: 1,2\n```", "line 2: inline array declares 3 values but carries 2"},
+		{"```toon\ninvoice: A", "line 1: expected a key-value line"},
+		{"```json\ninvoice: A\n```", "line 1: expected a key-value line"},
 		{"invoice: A\nitems[3]: 1,2", "line 2: inline array declares 3 values but carries 2"},
 		{"invoice: A\ninvoice: B", `line 2: duplicate sibling key "invoice"`},
 	} {
