@@ -166,15 +166,13 @@ test('Azure Foundry saves an LLM Connector and restores its kind for editing', a
   await expect(kind).toHaveText('LLM');
 });
 
-test('Azure Foundry LLM Save asks to add /openai/v1 to a bare host', async ({ page }) => {
-  const api = await mockConnectorApi(page);
-  await page.goto('/connectors/');
+async function openFoundryLlmDraft(page: Page, name: string) {
   await page.getByRole('button', { name: 'Add connector', exact: true }).click();
   const dialog = page.getByRole('dialog');
   await selectProvider(dialog, 'Azure Foundry');
   await dialog.getByLabel('Connector kind', { exact: true }).click();
   await page.getByRole('option', { name: 'LLM', exact: true }).click();
-  await dialog.getByLabel('Name', { exact: true }).fill('Foundry prod');
+  await dialog.getByLabel('Name', { exact: true }).fill(name);
   const baseUrl = dialog.getByLabel('Base URL', { exact: true });
   await baseUrl.fill('https://my-resource.services.ai.azure.com/');
   await dialog.getByLabel('API Key', { exact: true }).fill('secret-token');
@@ -182,6 +180,14 @@ test('Azure Foundry LLM Save asks to add /openai/v1 to a bare host', async ({ pa
   await dialog.getByLabel('Model ID', { exact: true }).fill('gpt-prod');
   await dialog.getByLabel('Model ID', { exact: true }).press('Enter');
   await dialog.getByRole('switch', { name: 'gpt-prod', exact: true }).click();
+  return dialog;
+}
+
+test('Azure Foundry LLM Save asks to add /openai/v1 to a bare host', async ({ page }) => {
+  const api = await mockConnectorApi(page);
+  await page.goto('/connectors/');
+  const dialog = await openFoundryLlmDraft(page, 'Foundry prod');
+  const baseUrl = dialog.getByLabel('Base URL', { exact: true });
 
   await dialog.getByRole('button', { name: 'Save', exact: true }).click();
   const confirm = page.getByRole('alertdialog');
@@ -206,6 +212,34 @@ test('Azure Foundry LLM Save asks to add /openai/v1 to a bare host', async ({ pa
       models: [{ id: 'gpt-prod', enabled: true }]
     }
   ]);
+});
+
+test('a late Foundry save leaves the next Base URL confirmation open', async ({ page }) => {
+  await mockConnectorApi(page);
+  let releaseSave!: () => void;
+  const pendingSave = new Promise<void>((resolve) => (releaseSave = resolve));
+  await page.route('**/api/v1/connectors', async (route) => {
+    if (route.request().method() === 'POST') await pendingSave;
+    await route.fallback();
+  });
+  await page.goto('/connectors/');
+
+  const first = await openFoundryLlmDraft(page, 'First Foundry');
+  const confirm = page.getByRole('alertdialog', { name: 'Add /openai/v1 to the Base URL?' });
+  await first.getByRole('button', { name: 'Save', exact: true }).click();
+  await confirm.getByRole('button', { name: 'Add and save' }).click();
+  await expect(confirm).toBeHidden();
+  await first.getByRole('button', { name: 'Cancel', exact: true }).click();
+
+  const second = await openFoundryLlmDraft(page, 'Second Foundry');
+  await second.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(confirm).toBeVisible();
+  releaseSave();
+
+  await expect(page.getByRole('heading', { name: 'First Foundry', exact: true })).toBeVisible();
+  await expect(confirm).toHaveAttribute('data-state', 'open');
+  await confirm.getByRole('button', { name: 'Add and save' }).click();
+  await expect(page.getByRole('heading', { name: 'Second Foundry', exact: true })).toBeVisible();
 });
 
 test('LLM save posts every manual model id with its enabled state', async ({ page }) => {

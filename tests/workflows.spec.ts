@@ -305,6 +305,14 @@ test('runs a Workflow Probe and renders node outputs', async ({ page }) => {
 
 test('timeline replays locally, pauses and shows node usage on focus', async ({ page }) => {
   const { workflows } = await mockWorkflowFixtures(page);
+  await page.addInitScript(() => {
+    localStorage.setItem(
+      'goldfin.modelPricing.v1',
+      JSON.stringify({
+        'llm:gpt-4o': { input: 1.25, output: 10 }
+      })
+    );
+  });
   let calls = 0;
   await page.route('**/api/v1/workflows/**/probe', async (route) => {
     calls++;
@@ -320,7 +328,9 @@ test('timeline replays locally, pauses and shows node usage on focus', async ({ 
   await page.getByRole('button', { name: 'Timeline' }).click();
   const timeline = page.getByRole('group', { name: 'Node execution timeline' });
   await expect(timeline.locator('.cursor')).toHaveText('10s');
-  await timeline.getByRole('button', { name: /^Extract,/ }).focus();
+  const extract = timeline.getByRole('button', { name: /^Extract,/ });
+  await expect(extract).toHaveAccessibleDescription(/gpt-4o.*1,753 tokens.*Est\. \$0\.0050/);
+  await extract.focus();
   await expect(timeline.getByRole('tooltip')).toContainText('1,753 tokens');
   await page.keyboard.press('Escape');
   await expect(timeline.getByRole('tooltip')).toHaveCount(0);

@@ -18,6 +18,7 @@
     costFor: (node: WorkflowProbeNode) => number | null;
   } = $props();
 
+  const timelineId = $props.id();
   const speeds = ['0.5', '1', '2'].map((value) => ({ value, label: value + 'x' }));
   let speed = $state('1');
   let playing = $state(false);
@@ -130,6 +131,7 @@
           </span>
         {/each}
         {#each timing.rows as { node, start, end }, index (node.nodeId)}
+          {@const tooltipId = `${timelineId}-node-${index}`}
           {@const range = formatDuration(start) + ' – ' + formatDuration(end)}
           {@const cost = costFor(node)}
           {@const operation = node.kind === 'toon-json' || node.kind === 'display'}
@@ -146,6 +148,7 @@
               type="button"
               class="row"
               aria-pressed={selected === node.nodeId}
+              aria-describedby={tooltipId}
               aria-label={node.nodeName +
                 ', ' +
                 node.status +
@@ -178,25 +181,25 @@
               </span>
             </button>
             {#if index < timing.rows.length - 1}<span class="joint"></span>{/if}
-            {#if hover === node.nodeId}
-              <div
-                class="detail"
-                role="tooltip"
-                class:above={index >= 2}
-                style:--mid={percent((start + end) / 2)}
-              >
-                <div><strong>{node.nodeName || node.nodeId}</strong><span>{node.status}</span></div>
-                <p>{node.modelId || node.kind} · {timestamp(start)} – {timestamp(end)}</p>
-                {#if node.error || node.stopReason}<p>{node.error || node.stopReason}</p>{/if}
-                <footer>
-                  <span>{formatDuration(node.durationMs)}</span>
-                  {#if node.usage?.totalTokens != null}<span>
-                      {formatTokens(node.usage.totalTokens)} tokens
-                    </span>{/if}
-                  {#if cost !== null}<span>Est. {formatCost(cost)}</span>{/if}
-                </footer>
-              </div>
-            {/if}
+            <div
+              id={tooltipId}
+              class="detail"
+              hidden={hover !== node.nodeId}
+              role="tooltip"
+              class:above={index >= 2}
+              style:--mid={percent((start + end) / 2)}
+            >
+              <div><strong>{node.nodeName || node.nodeId}</strong><span>{node.status}</span></div>
+              <p>{node.modelId || node.kind} · {timestamp(start)} – {timestamp(end)}</p>
+              {#if node.error || node.stopReason}<p>{node.error || node.stopReason}</p>{/if}
+              <footer>
+                <span>{formatDuration(node.durationMs)}</span>
+                {#if node.usage?.totalTokens != null}<span>
+                    {formatTokens(node.usage.totalTokens)} tokens
+                  </span>{/if}
+                {#if cost !== null}<span>Est. {formatCost(cost)}</span>{/if}
+              </footer>
+            </div>
           </div>
         {/each}
         <div

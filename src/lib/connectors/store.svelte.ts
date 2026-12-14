@@ -241,15 +241,15 @@ export async function saveDraft(): Promise<void> {
   }
 }
 
-/** Accepts the `/openai/v1` base URL and saves. */
-export async function confirmPendingBaseUrl(): Promise<void> {
+/** Accepts the `/openai/v1` Base URL so the confirmation can close before the save finishes. */
+export function confirmPendingBaseUrl(): void {
   const draft = connectorStore.draft;
   const baseUrl = connectorStore.pendingBaseUrl;
   connectorStore.pendingBaseUrl = null;
   if (!draft || !baseUrl) return;
   // Not patchDraft: a base URL change there turns every model off, and the operator already chose them.
   connectorStore.draft = { ...draft, baseUrl };
-  await saveDraft();
+  void saveDraft();
 }
 
 export function dismissPendingBaseUrl(): void {
