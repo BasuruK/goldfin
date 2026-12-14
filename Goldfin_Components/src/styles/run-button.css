@@ -1,5 +1,6 @@
 .run-btn {
   position: relative;
+  isolation: isolate;
   overflow: clip;
   width: 100%;
   height: 42px;
@@ -12,18 +13,24 @@
   cursor: pointer;
 
   &:disabled {
-    opacity: .45;
+    opacity: 0.45;
     cursor: not-allowed;
   }
 
-  &[aria-busy="true"] { cursor: progress; }
+  &[aria-busy='true'] {
+    cursor: progress;
+  }
 
   @media (hover: hover) and (pointer: fine) {
-    &:not(:disabled):hover { filter: brightness(.92); }
+    &:not(:disabled):hover {
+      filter: brightness(0.92);
+    }
   }
 
   /* After the hover rule, so a press darkens past it. */
-  &:not(:disabled):active { filter: brightness(.84); }
+  &:not(:disabled):active {
+    filter: brightness(0.84);
+  }
 }
 
 .run-btn .label {
@@ -37,11 +44,16 @@
   transition: color 400ms ease;
 }
 
-.run-btn:not([aria-busy="true"]) .label { transition: color 200ms ease; }
+.run-btn:not([aria-busy='true']) .label {
+  transition: color 200ms ease;
+}
 
-.run-btn[aria-busy="true"] .label {
-  color: var(--runtext);
-  text-shadow: var(--runshadow);
+.run-btn[data-wave='true'] .label {
+  mix-blend-mode: difference;
+}
+
+.run-btn[data-wave='true'] .label > span {
+  color: white;
 }
 
 /* Water, crest and the three wave bands rise as one body. The crest rides the
@@ -53,13 +65,15 @@
   position: absolute;
   inset: 0;
   z-index: 1;
-  display: none;
+  visibility: hidden;
   overflow: clip;
   border-radius: var(--radius-control);
   pointer-events: none;
 }
 
-.run-btn[data-wave="true"] .sea { display: block; }
+.run-btn[data-wave='true'] .sea {
+  visibility: visible;
+}
 
 .sea-body {
   position: absolute;
@@ -84,6 +98,7 @@
 .sea-crest svg {
   display: block;
   inline-size: 200%;
+  max-inline-size: none;
   block-size: 100%;
   fill: var(--seawater);
 }
@@ -91,50 +106,171 @@
 .wave {
   position: absolute;
   inset-inline: 0;
-  block-size: 10px;
+  block-size: 9px;
   overflow: clip;
 }
 
 .wave svg {
   display: block;
   inline-size: 200%;
+  max-inline-size: none;
   block-size: 100%;
   fill: var(--seawave);
 }
 
-.wave.back  { inset-block-start: 24%; --wave-cycle: 3.2s; --delay: 0s; }
-.wave.mid   { inset-block-start: 48%; --wave-cycle: 2.6s; --delay: -1.2s; }
-.wave.front { inset-block-start: 72%; --wave-cycle: 2.1s; --delay: -.6s; }
+.wave.back {
+  inset-block-start: 0;
+}
+.wave.mid {
+  inset-block-start: 9px;
+}
+.wave.front {
+  inset-block-start: 18px;
+}
 
-/* Under reduced motion nothing here moves: the water fills the button for the
-   whole run and the sink, then disappears. A reader who asked for less
-   movement still sees the run start and finish. */
 @media (prefers-reduced-motion: no-preference) {
-  .sea-body { animation: sea-rise 800ms cubic-bezier(.2, .8, .25, 1) both; }
-  .sea.sinking .sea-body { animation: sea-sink 1100ms var(--ease-in-out) both; }
-
-  .sea-crest svg,
-  .wave svg { animation: sea-scroll var(--wave-cycle, 3s) linear infinite; }
-
-  .wave { animation: sea-bob 3s ease-in-out var(--delay, 0s) infinite; }
-}
-
-@keyframes sea-rise {
-  from { transform: translateY(110%); }
-  to { transform: translateY(0); }
-}
-
-@keyframes sea-sink {
-  from { transform: translateY(0); }
-  to { transform: translateY(115%); }
+  .sea-body {
+    transform: translateY(115%);
+    transition: transform 1100ms var(--ease-in-out);
+  }
+  .run-btn[aria-busy='true'] .sea-body {
+    transform: translateY(0);
+    transition: transform 800ms var(--ease-out);
+  }
+  .run-btn[data-wave='true'] .sea svg {
+    animation: sea-scroll 3s linear infinite;
+  }
 }
 
 @keyframes sea-scroll {
-  from { transform: translateX(0); }
-  to { transform: translateX(-50%); }
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-50%);
+  }
 }
 
-@keyframes sea-bob {
-  0%, 100% { transform: translateY(0); }
-  50% { transform: translateY(2px); }
+.run-btn.probe-running {
+  --signal-blue: light-dark(#2457c4, #8abbff);
+  --signal-violet: light-dark(#7231aa, #dbadff);
+  --signal-cyan: light-dark(#086887, #83e7ff);
+  color: var(--ufg);
+  background: var(--urun);
+  cursor: pointer;
+}
+
+.probe-running::before {
+  content: '';
+  position: absolute;
+  inset-block-start: 50%;
+  inset-inline-start: 50%;
+  translate: -50% -50%;
+  inline-size: 110%;
+  aspect-ratio: 1;
+  background: conic-gradient(
+    var(--urunline),
+    var(--signal-cyan),
+    var(--signal-blue),
+    var(--signal-violet),
+    var(--urunline) 44%,
+    var(--urunline) 60%,
+    var(--signal-blue),
+    var(--signal-cyan),
+    var(--urunline) 96%
+  );
+}
+
+.probe-light {
+  position: absolute;
+  inset: 2px;
+  border-radius: calc(var(--radius-control) - 2px);
+  background: light-dark(#f6f8ff, #202335);
+  overflow: clip;
+}
+
+.probe-light::before {
+  content: '';
+  position: absolute;
+  inset: -100% -70%;
+  background:
+    radial-gradient(ellipse 24% 60% at 30% 70%, #4285ff, transparent),
+    radial-gradient(ellipse 22% 60% at 54% 32%, #b24ce5, transparent),
+    radial-gradient(ellipse 20% 60% at 72% 80%, #17b4d1, transparent);
+  opacity: 0.3;
+}
+
+.probe-running .label {
+  color: var(--ufg);
+  transition: none;
+  font: 600 14px var(--font-ui);
+}
+.probe-elapsed {
+  font: 12px var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+.probe-stop {
+  inline-size: 9px;
+  block-size: 9px;
+  border-radius: 2px;
+  background: currentColor;
+}
+.probe-signal {
+  display: flex;
+  gap: 3px;
+  align-items: center;
+}
+.probe-signal i {
+  inline-size: 3px;
+  block-size: 16px;
+  border-radius: 3px;
+  background: var(--signal-cyan);
+}
+.probe-signal i:nth-child(2) {
+  background: var(--signal-blue);
+  animation-delay: -0.18s;
+}
+.probe-signal i:nth-child(3) {
+  background: var(--data-secondary);
+  animation-delay: -0.36s;
+}
+.probe-signal i:nth-child(4) {
+  background: var(--signal-violet);
+  animation-delay: -0.54s;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .probe-running::before {
+    animation: probe-orbit 3.8s linear infinite;
+  }
+  .probe-light::before {
+    animation: probe-drift 3.5s ease-in-out infinite alternate;
+  }
+  .probe-signal i {
+    animation: probe-pulse 1.35s ease-in-out infinite;
+  }
+}
+
+@keyframes probe-orbit {
+  to {
+    rotate: 1turn;
+  }
+}
+@keyframes probe-drift {
+  from {
+    translate: -20% 12%;
+  }
+  to {
+    translate: 19% -14%;
+  }
+}
+@keyframes probe-pulse {
+  0%,
+  65%,
+  100% {
+    scale: 1 0.27;
+  }
+  32% {
+    scale: 1 1.12;
+  }
 }

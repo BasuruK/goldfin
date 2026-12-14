@@ -137,7 +137,7 @@ test.describe('master-detail column order', () => {
     expect((await boxOf(sidebar)).width).toBeCloseTo(600);
   });
 
-  test('workflows workbench orders Node, Result, then Probe', async ({ page }) => {
+  test('workflows places Probe left of Result and nodes below', async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.route('**/api/v1/connectors', async (route) => {
@@ -174,14 +174,14 @@ test.describe('master-detail column order', () => {
       return route.fulfill({ status: 405, json: { message: 'Method not allowed.' } });
     });
     await page.goto('/workflows/?graph=w1');
-    const node = page.getByRole('heading', { name: 'Invoices', level: 2 });
+    const node = page.getByRole('button', { name: /^Nodes / });
     const result = page.getByRole('heading', { name: 'Result', exact: true });
     const probe = page.getByRole('heading', { name: 'Probe', exact: true });
     const nodeBox = await boxOf(node);
     const resultBox = await boxOf(result);
     const probeBox = await boxOf(probe);
-    expect(nodeBox.x).toBeLessThan(resultBox.x);
-    expect(resultBox.x).toBeLessThan(probeBox.x);
+    expect(nodeBox.y).toBeGreaterThan(resultBox.y);
+    expect(probeBox.x).toBeLessThan(resultBox.x);
   });
 
   test('the Prompt editor uses the full workspace', async ({ page }) => {
@@ -224,7 +224,7 @@ test.describe('master-detail mobile stack', () => {
       });
       await page.goto(path === '/workflows/' ? '/workflows/?graph=w1' : path);
       if (path === '/workflows/') {
-        await expect(page.getByRole('heading', { name: 'Invoices', level: 2 })).toBeVisible();
+        await expect(page.getByRole('button', { name: /^Nodes / })).toBeVisible();
         expect(
           await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)
         ).toBe(true);

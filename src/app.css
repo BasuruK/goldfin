@@ -916,10 +916,11 @@
   }
 }
 
-/* ── Connectors ───────────────────────────────────────────────────────────── */
+/* ── Collection pages ─────────────────────────────────────────────────────── */
 
-.view:has(.connectors-page) {
-  max-inline-size: 1120px;
+.view:has(.connectors-page, .graphs-page, .prompt-library) {
+  max-inline-size: 900px;
+  margin-inline: auto;
 }
 
 /* Playground, Workflows, Node Graph editor, and Prompts use a full-bleed split layout; width is owned by the grid. */
@@ -1177,24 +1178,6 @@
   gap: 12px;
   justify-content: flex-end;
   align-items: center;
-}
-
-.connectors-page {
-  display: grid;
-  gap: 24px;
-}
-
-.connectors-head {
-  min-inline-size: 0;
-}
-
-.connectors-actions {
-  display: flex;
-  justify-content: flex-start;
-}
-
-.connectors-add {
-  flex: none;
 }
 
 .page-title {

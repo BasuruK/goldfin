@@ -148,7 +148,7 @@ func (s *server) updateConnector(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if in.ProviderType == "azure_foundry" && in.Kind != edit.existingKind {
-		names, err := connectorWorkflowNames(ctx, tx, id)
+		names, err := referencingWorkflows(ctx, tx, "connectorId", id)
 		if err != nil {
 			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"message": "Could not update the Connector."})
 			return
@@ -247,7 +247,7 @@ func (s *server) deleteConnector(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"message": "Could not delete the Connector."})
 		return
 	}
-	names, err := connectorWorkflowNames(ctx, tx, id)
+	names, err := referencingWorkflows(ctx, tx, "connectorId", id)
 	if err != nil {
 		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"message": "Could not delete the Connector."})
 		return
@@ -272,33 +272,6 @@ func (s *server) deleteConnector(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
-}
-
-func connectorWorkflowNames(ctx context.Context, tx pgx.Tx, id string) ([]string, error) {
-	rows, err := tx.Query(ctx, `
-		SELECT name FROM workflows
-		WHERE jsonb_typeof(nodes_json) = 'array'
-		AND EXISTS (
-			SELECT 1 FROM jsonb_array_elements(nodes_json) AS n(node)
-			WHERE n.node->>'connectorId' = $1
-		)
-		ORDER BY name`, id)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var names []string
-	for rows.Next() {
-		var name string
-		if err := rows.Scan(&name); err != nil {
-			return nil, err
-		}
-		names = append(names, name)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return names, nil
 }
 
 const connectorBodyLimit = 64 << 10

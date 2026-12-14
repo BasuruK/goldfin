@@ -11,6 +11,7 @@
 
   type Props = Omit<AlertDialogRootProps, 'open' | 'onOpenChange'> & {
     open?: boolean;
+    /** Omit to open the dialog only through `open`. */
     trigger?: string;
     iconTrigger?: boolean;
     title: string;
@@ -25,7 +26,7 @@
 
   let {
     open = $bindable(false),
-    trigger,
+    trigger = undefined,
     iconTrigger = false,
     title,
     description,
@@ -78,7 +79,7 @@
   }
 </script>
 <Primitive.Root {...rest} bind:open onOpenChange={changed}>
-  {#if trigger}
+  {#if trigger !== undefined}
     <Primitive.Trigger class={triggerClass} aria-label={iconTrigger ? trigger : undefined}>
       {#if iconTrigger}
         <Icon name={icon} size={16} />
