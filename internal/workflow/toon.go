@@ -48,8 +48,8 @@ func ToJSON(raw string) (string, error) {
 }
 
 func unwrapTOONFence(raw string) string {
-	opening, body, _ := strings.Cut(strings.TrimSpace(raw), "\n")
-	content, closed := strings.CutSuffix(body, "\n```")
+	body, closed := strings.CutSuffix(strings.TrimSpace(raw), "\n```")
+	opening, content, _ := strings.Cut(body, "\n")
 	if closed && strings.TrimSpace(opening) == "```toon" {
 		return content
 	}
