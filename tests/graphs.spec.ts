@@ -522,3 +522,19 @@ test('canvas picker searches by name or type and adds the chosen node', async ({
   await expect(picker).toBeHidden();
   await expect(page.getByLabel('Node name')).toHaveValue('OpenAI');
 });
+
+test('graph actions share a separate row above the canvas', async ({ page }) => {
+  await mockGraphApi(page, seedGraphs());
+  await page.goto('/graphs/editor/?id=g1');
+  const actions = page.getByRole('group', { name: 'Graph actions' });
+  const undo = actions.getByRole('button', { name: 'Undo' });
+  const check = actions.getByRole('button', { name: 'Check paths' });
+  await expect(undo).toBeDisabled();
+  await expect(check).toBeEnabled();
+  await expect(undo.locator('svg')).toBeVisible();
+  await expect(check.locator('.icon')).toBeVisible();
+  expect((await undo.boundingBox())!.y).toEqual((await check.boundingBox())!.y);
+  expect((await actions.boundingBox())!.y).toBeLessThan(
+    (await page.locator('.graph-canvas').boundingBox())!.y
+  );
+});
