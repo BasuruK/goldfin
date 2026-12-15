@@ -48,6 +48,8 @@ const prompts = [
   }
 ];
 
+const linked = (entry: Workflow) => ({ ...entry, graphId: 'g1', graphName: 'Invoice extraction' });
+
 type RouteRecord = (request: Request) => unknown;
 
 async function workflowNotFound(route: Route): Promise<void> {
@@ -72,18 +74,16 @@ async function fulfillWorkflowItemRoute(
   const method = request.method();
   if (method === 'GET') {
     if (!wf) await workflowNotFound(route);
-    else await route.fulfill({ json: wf });
+    else await route.fulfill({ json: linked(wf) });
     return;
   }
   if (!wf) {
     await workflowNotFound(route);
     return;
   }
-  if (method === 'PUT') {
-    const body = record(request) as { name: string; nodes: WfNode[] };
-    wf.name = body.name;
-    wf.nodes = body.nodes;
-    await route.fulfill({ json: wf });
+  if (method === 'PATCH') {
+    Object.assign(wf, record(request));
+    await route.fulfill({ json: linked(wf) });
     return;
   }
   if (method === 'DELETE') {
@@ -149,7 +149,7 @@ async function openSeededWorkflow(
     createdAt: CREATED,
     updatedAt: CREATED
   });
-  await page.goto('/workflows/?graph=w1');
+  await page.goto('/workflows/editor/?id=w1');
   await expect(page.locator('.wf-saved')).toContainText('Invoices');
 }
 
@@ -214,25 +214,41 @@ async function mockWorkflowFixtures(page: Page) {
     return body;
   };
 
-  await page.route('**/api/v1/workflows', async (route) => {
+  await page.route('**/api/v1/workflows', (route) =>
+    route.fulfill({
+      json: {
+        workflows: [
+          {
+            id: 'g1',
+            name: 'Invoice extraction',
+            createdAt: CREATED,
+            updatedAt: CREATED,
+            nodes: linearWorkflowNodes()
+          }
+        ]
+      }
+    })
+  );
+  await page.route('**/api/v1/saved-workflows', async (route) => {
     const request = route.request();
-    if (request.method() === 'GET') return route.fulfill({ json: { workflows } });
+    if (request.method() === 'GET')
+      return route.fulfill({ json: { workflows: workflows.map(linked) } });
     if (request.method() === 'POST') {
-      const body = record(request) as { name: string; nodes: WfNode[] };
+      const body = record(request) as { name: string; graphId: string };
       const wf: Workflow = {
         id: `w${workflows.length + 1}`,
         name: body.name,
-        nodes: body.nodes,
+        nodes: linearWorkflowNodes(),
         createdAt: CREATED,
         updatedAt: CREATED
       };
       workflows.push(wf);
-      return route.fulfill({ status: 201, json: wf });
+      return route.fulfill({ status: 201, json: linked(wf) });
     }
     return route.fulfill({ status: 405, json: { message: 'Method not allowed.' } });
   });
 
-  await page.route('**/api/v1/workflows/**', (route) =>
+  await page.route('**/api/v1/saved-workflows/**', (route) =>
     fulfillWorkflowItemRoute(route, workflows, record)
   );
 
@@ -321,7 +337,7 @@ test('timeline replays locally, pauses and shows node usage on focus', async ({ 
     );
   });
   let calls = 0;
-  await page.route('**/api/v1/workflows/**/probe', async (route) => {
+  await page.route('**/api/v1/saved-workflows/**/probe', async (route) => {
     calls++;
     const nodes = defaultProbeNodes(linearWorkflowNodes()).map((node) => ({
       ...node,
@@ -352,7 +368,7 @@ test('timeline replays locally, pauses and shows node usage on focus', async ({ 
 
 test('shows stopReason on an incomplete LLM node', async ({ page }) => {
   const { workflows } = await mockWorkflowFixtures(page);
-  await page.route('**/api/v1/workflows/**/probe', async (route) => {
+  await page.route('**/api/v1/saved-workflows/**/probe', async (route) => {
     const path = new URL(route.request().url()).pathname;
     const id = path.split('/').filter(Boolean)[3] ?? 'w1';
     const wf = workflows.find((item) => item.id === id);
@@ -403,7 +419,7 @@ test('shows stopReason on an incomplete LLM node', async ({ page }) => {
 
 test('shows fail-fast error output without fabricated text', async ({ page }) => {
   const { workflows } = await mockWorkflowFixtures(page);
-  await page.route('**/api/v1/workflows/**/probe', async (route) => {
+  await page.route('**/api/v1/saved-workflows/**/probe', async (route) => {
     const path = new URL(route.request().url()).pathname;
     const id = path.split('/').filter(Boolean)[3] ?? 'w1';
     const wf = workflows.find((item) => item.id === id);
@@ -447,7 +463,7 @@ test('shows fail-fast error output without fabricated text', async ({ page }) =>
   await expect(skipped).toContainText('Not reached. The Probe stopped at OCR.');
 });
 
-test('defaults to the newest Node Graph and keeps graph in the URL', async ({ page }) => {
+test('Workflows opens the folder library and waits for a selection', async ({ page }) => {
   const { workflows } = await mockWorkflowFixtures(page);
   workflows.push({
     id: 'w-old',
@@ -464,16 +480,18 @@ test('defaults to the newest Node Graph and keeps graph in the URL', async ({ pa
     updatedAt: '2026-06-01T00:00:00Z'
   });
   await page.goto('/workflows/');
-  await expect(page).toHaveURL(/graph=w-new/);
+  await expect(page.getByRole('link', { name: 'Older' })).toBeVisible();
+  await page.getByRole('link', { name: 'Newer' }).click();
+  await expect(page).toHaveURL(/editor\/\?id=w-new/);
   await expect(page.locator('.wf-saved')).toContainText('Newer');
 });
 
-test('falls back when the URL names a missing Node Graph', async ({ page }) => {
+test('a missing Workflow never opens another Workflow', async ({ page }) => {
   const { workflows } = await mockWorkflowFixtures(page);
   await openSeededWorkflow(page, workflows);
-  await page.goto('/workflows/?graph=missing');
-  await expect(page).toHaveURL(/graph=w1/);
-  await expect(page.locator('.wf-saved')).toContainText('Invoices');
+  await page.goto('/workflows/editor/?id=missing');
+  await expect(page.getByRole('alert')).toHaveText('Workflow not found.');
+  await expect(page.locator('.wf-saved')).toHaveCount(0);
 });
 
 test('graph canvas fits all nodes at 1440', async ({ page }) => {
@@ -497,7 +515,7 @@ test('graph canvas fits all nodes at 1440', async ({ page }) => {
 
 test('graph node status does not overlap name', async ({ page }) => {
   const { workflows } = await mockWorkflowFixtures(page);
-  await page.route('**/api/v1/workflows/**/probe', async (route) => {
+  await page.route('**/api/v1/saved-workflows/**/probe', async (route) => {
     const id = workflowIdFromProbeUrl(route.request().url());
     const wf = workflows.find((item) => item.id === id);
     const ocr = wf?.nodes.find((node) => node.name === 'OCR');
@@ -574,7 +592,7 @@ for (const viewport of [
 
 test('JSON tree null jump unfolds and highlights', async ({ page }) => {
   const { workflows } = await mockWorkflowFixtures(page);
-  await page.route('**/api/v1/workflows/**/probe', async (route) => {
+  await page.route('**/api/v1/saved-workflows/**/probe', async (route) => {
     const id = workflowIdFromProbeUrl(route.request().url());
     const wf = workflows.find((item) => item.id === id);
     const llm = wf?.nodes.find((node) => node.name === 'Extract');
@@ -622,7 +640,7 @@ test('JSON tree null jump unfolds and highlights', async ({ page }) => {
 test('Text view shows verbatim JSON number formatting', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   const { workflows } = await mockWorkflowFixtures(page);
-  await page.route('**/api/v1/workflows/**/probe', async (route) => {
+  await page.route('**/api/v1/saved-workflows/**/probe', async (route) => {
     const id = workflowIdFromProbeUrl(route.request().url());
     const llm = workflows
       .find((item) => item.id === id)
@@ -658,7 +676,7 @@ test('Text view shows verbatim JSON number formatting', async ({ page }) => {
 
 test('fenced JSON is not parsed as JSON', async ({ page }) => {
   const { workflows } = await mockWorkflowFixtures(page);
-  await page.route('**/api/v1/workflows/**/probe', async (route) => {
+  await page.route('**/api/v1/saved-workflows/**/probe', async (route) => {
     const id = workflowIdFromProbeUrl(route.request().url());
     const llm = workflows
       .find((item) => item.id === id)
@@ -768,7 +786,7 @@ test('stop aborts an in-flight probe', async ({ page }) => {
   const gate = new Promise<void>((resolve) => {
     release = resolve;
   });
-  await page.route('**/api/v1/workflows/**/probe', async (route) => {
+  await page.route('**/api/v1/saved-workflows/**/probe', async (route) => {
     await gate;
     await route.fulfill({ json: { workflowId: 'w1', nodes: defaultProbeNodes([]) } });
   });
@@ -864,7 +882,7 @@ test('What runs handles worst case data and missing model details', async ({ pag
   );
   const group = page.locator('section.section-group').filter({ hasText: 'What runs' });
   for (const [i, nodes] of cases.entries()) {
-    await page.goto('/workflows/?graph=case' + i);
+    await page.goto('/workflows/editor/?id=case' + i);
     await expect(group).toBeVisible();
     if (i === 1) {
       await expect(group).toContainText('TOON → JSON');
@@ -1010,7 +1028,7 @@ test('TOON failure shows the full parser message in Results and node status', as
     '"';
   const reply = '```toon\nheader:\n  total: 100\n  total: 200\n```';
   let probes = 0;
-  await page.route('**/api/v1/workflows/**/probe', (route) => {
+  await page.route('**/api/v1/saved-workflows/**/probe', (route) => {
     assert.equal(route.request().headers()['goldfin-node-outputs'], 'true');
     probes++;
     return route.fulfill({
@@ -1077,4 +1095,72 @@ test('TOON failure shows the full parser message in Results and node status', as
       (el) => el.scrollHeight > el.clientHeight && el.scrollWidth <= el.clientWidth
     )
   ).toBe(true);
+});
+
+test('a Workflow saves only its name and live Node Graph link, then reopens from the library', async ({
+  page
+}) => {
+  const { writes } = await mockWorkflowFixtures(page);
+  await page.goto('/workflows/?graph=g1');
+  await expect(page.getByText('No workflows yet')).toBeVisible();
+  await page.getByRole('button', { name: 'New workflow' }).click();
+  await page.getByLabel('Workflow name').fill('Monthly');
+  await page.getByLabel('Node Graph', { exact: true }).click();
+  await page.getByRole('option', { name: 'Invoice extraction' }).click();
+  await page.getByRole('button', { name: 'Create', exact: true }).click();
+  await expect(page).toHaveURL(/workflows\/editor\/\?id=w1/);
+  await expect(page.locator('.wf-saved')).toHaveText('Monthly');
+  await expect(page.getByRole('link', { name: 'Edit in Node Graphs' })).toHaveAttribute(
+    'href',
+    '/graphs/editor/?id=g1'
+  );
+  assert.deepEqual(writes, [
+    { method: 'POST', path: '/api/v1/saved-workflows', body: { name: 'Monthly', graphId: 'g1' } }
+  ]);
+  await page.getByRole('main').getByRole('link', { name: 'Workflows', exact: true }).click();
+  await expect(page).toHaveURL(/\/workflows\/$/);
+  await page.reload();
+  await expect(page.getByRole('link', { name: 'Monthly' })).toBeVisible();
+  await expect(page.getByText('Invoice extraction')).toBeVisible();
+  await page.getByRole('button', { name: 'Edit Monthly' }).click();
+  await page.getByLabel('Workflow name').fill('Weekly');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await page.getByRole('button', { name: 'Delete Weekly' }).click();
+  await page.getByRole('button', { name: 'Delete', exact: true }).click();
+  await expect(page.getByText('No workflows yet')).toBeVisible();
+  assert.deepEqual(
+    writes.slice(1).map(({ method, path }) => [method, path]),
+    [
+      ['PATCH', '/api/v1/saved-workflows/w1'],
+      ['DELETE', '/api/v1/saved-workflows/w1']
+    ]
+  );
+});
+
+test('a graph edit after opening refreshes the Workflow before sending the Document', async ({
+  page
+}) => {
+  const { workflows, writes } = await mockWorkflowFixtures(page);
+  await saveLinearWorkflow(page, workflows);
+  workflows[0]!.nodes[1]!.name = 'Updated extraction';
+  await attachFixtureDocument(page);
+  await clickRunProbe(page);
+  await expect(page.getByRole('alert')).toContainText('The linked Node Graph changed');
+  await expect(page.locator('.wf-node-name')).toHaveText('Updated extraction');
+  expect(writes).toHaveLength(0);
+  await clickRunProbe(page);
+  await waitProbeFinished(page);
+  expect(writes.map(({ path }) => path)).toEqual(['/api/v1/saved-workflows/w1/probe']);
+});
+
+test('new Workflow points to Node Graphs when there is nothing to link', async ({ page }) => {
+  await mockWorkflowFixtures(page);
+  await page.route('**/api/v1/workflows', (route) => route.fulfill({ json: { workflows: [] } }));
+  await page.goto('/workflows/');
+  await page.getByRole('button', { name: 'New workflow' }).click();
+  await expect(page.getByRole('link', { name: 'Create a Node Graph' })).toHaveAttribute(
+    'href',
+    '/graphs/'
+  );
+  await expect(page.getByRole('button', { name: 'Create', exact: true })).toBeDisabled();
 });

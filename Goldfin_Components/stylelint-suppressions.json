@@ -51,7 +51,7 @@
       "count": 1
     }
   },
-  "../src/routes/graphs/+page.svelte": {
+  "../src/lib/graphs/FolderLibrary.svelte": {
     "length-zero-no-unit": {
       "count": 1
     },
@@ -59,7 +59,7 @@
       "count": 1
     }
   },
-  "../src/routes/workflows/+page.svelte": {
+  "../src/routes/workflows/editor/+page.svelte": {
     "goldfin/hover-in-hover-media": {
       "count": 1
     },
