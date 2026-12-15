@@ -6,13 +6,12 @@
   import PanelResize from '#lib/PanelResize.svelte';
   import GraphCanvas from '#lib/GraphCanvas.svelte';
   import GraphNodeEditor from '#lib/graphs/GraphNodeEditor.svelte';
+  import NodePicker from '#lib/graphs/NodePicker.svelte';
   import {
-    addGraphNodeFromConnector,
     checkPaths,
     undoGraphEdit,
     connectGraphNodes,
     connectRefusalFor,
-    connectorSelectItems,
     disposeGraphEditor,
     disconnectGraphEdge,
     graphEditorSaveHeader,
@@ -25,7 +24,7 @@
     setGraphName,
     setGraphNodePosition
   } from '#lib/graphs/editor-store.svelte.js';
-  import { Button, Chip, Input, Select } from '$goldfin/lib/index.js';
+  import { Button, Chip, Icon, Input, Select } from '$goldfin/lib/index.js';
 
   let panelWidth = $state(336);
   let collapsed = $state(false);
@@ -53,11 +52,6 @@
       null
   );
 
-  const connectorItems = $derived([
-    ...connectorSelectItems(),
-    { value: 'toon-json', label: 'TOON → JSON' },
-    { value: 'display', label: 'Display' }
-  ]);
   const graphItems = $derived(graphSelectItems());
   const saveHeader = $derived(graphEditorSaveHeader());
 
@@ -91,43 +85,10 @@
         />
       </div>
     {/if}
-    {#if graphEditorStore.loadState === 'loaded'}
-      <div class="graph-editor-actions">
-        <Select
-          label="Node type"
-          items={connectorItems}
-          bind:value={graphEditorStore.addConnectorId}
-          disabled={graphEditorStore.saving || connectorItems.length === 0}
-        />
-        <Button
-          type="button"
-          disabled={graphEditorStore.saving || !graphEditorStore.addConnectorId}
-          onclick={() => addGraphNodeFromConnector(graphEditorStore.addConnectorId)}
-        >
-          Add node
-        </Button>
-        <Button type="button" disabled={!graphEditorStore.canUndo} onclick={undoGraphEdit}>
-          Undo
-        </Button>
-        <Button
-          type="button"
-          class="primary"
-          disabled={!graphEditorStore.draft?.nodes.length || graphEditorStore.checking}
-          onclick={() => void checkPaths()}
-        >
-          {graphEditorStore.checking ? 'Checking…' : 'Check paths'}
-        </Button>
-        <span role="status">{graphEditorStore.checkMessage}</span>
-        {#if saveHeader}
-          <Chip
-            role="status"
-            aria-live="polite"
-            tone={graphEditorStore.saveError ? 'warn' : 'muted'}
-          >
-            {saveHeader}
-          </Chip>
-        {/if}
-      </div>
+    {#if graphEditorStore.loadState === 'loaded' && saveHeader}
+      <Chip role="status" aria-live="polite" tone={graphEditorStore.saveError ? 'warn' : 'muted'}>
+        {saveHeader}
+      </Chip>
     {/if}
     <span class="graph-editor-spacer"></span>
     <a class="graph-editor-back" href="/graphs/">Back to Node Graphs</a>
@@ -140,6 +101,34 @@
   {:else if graphEditorStore.draft}
     <div class="graph-editor-workbench" class:collapsed style:--requested-width={panelWidth + 'px'}>
       <section class="graph-editor-canvas" aria-label="Node Graph canvas">
+        <div class="graph-editor-actions" role="group" aria-label="Graph actions">
+          <Button type="button" disabled={!graphEditorStore.canUndo} onclick={undoGraphEdit}>
+            <svg
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M9 4 3 10l6 6M3 10h12a5 5 0 0 1 0 10h-3" />
+            </svg>
+            Undo
+          </Button>
+          <Button
+            type="button"
+            class="primary"
+            disabled={!graphEditorStore.draft.nodes.length || graphEditorStore.checking}
+            onclick={() => void checkPaths()}
+          >
+            <Icon name="check" />
+            {graphEditorStore.checking ? 'Checking…' : 'Check paths'}
+          </Button>
+          <span role="status">{graphEditorStore.checkMessage}</span>
+        </div>
         <GraphCanvas
           nodes={graphEditorStore.draft.nodes}
           {connectorById}
@@ -156,6 +145,7 @@
           ondisconnect={disconnectGraphEdge}
           onremovenodes={removeGraphNodes}
         />
+        <NodePicker />
       </section>
       <aside id="node-settings" class="graph-editor-side" aria-label="Node settings">
         <Input
@@ -246,7 +236,16 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 10px;
+    gap: 8px;
+    padding: 8px 16px;
+    background: var(--uhead);
+    border-block-end: 1px solid var(--uline);
+    z-index: 1;
+    overflow-wrap: anywhere;
+  }
+  .graph-editor-actions [role='status'] {
+    color: var(--ufg2);
+    font-size: 12px;
   }
   .graph-editor-back {
     font: 500 13px var(--font-ui);
@@ -268,6 +267,7 @@
     min-block-size: 0;
   }
   .graph-editor-canvas {
+    position: relative;
     display: flex;
     flex-direction: column;
     min-block-size: 0;
@@ -322,7 +322,7 @@
     }
     .graph-editor-workbench {
       grid-template-columns: 1fr;
-      grid-template-rows: minmax(200px, 38dvh) minmax(0, 1fr);
+      grid-template-rows: minmax(260px, 44dvh) minmax(0, 1fr);
     }
     .graph-editor-side {
       border-inline-start: 0;

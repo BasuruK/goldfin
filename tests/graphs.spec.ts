@@ -389,9 +389,8 @@ test('editor rewires four-sided nodes, checks paths and saves an inactive Displa
   assert.deepEqual((puts.at(-1)?.body.nodes as { ports?: unknown }[])[1]?.ports, {
     n1: { source: 'right', target: 'left' }
   });
-  await page.getByLabel('Node type').click();
-  await page.getByRole('option', { name: 'Display', exact: true }).click();
   await page.getByRole('button', { name: 'Add node', exact: true }).click();
+  await page.getByRole('button', { name: 'Display Built-in' }).click();
   await page.getByRole('switch', { name: 'Active' }).click();
   await port('n2', 'bottom').dragTo(
     page
@@ -479,4 +478,63 @@ test('checks TOON samples without a Probe and blocks downstream nodes on malform
   ).toHaveCount(2);
   assert.equal(probes, 0);
   assert.equal(puts.length, 1);
+});
+
+test('canvas picker searches by name or type and adds the chosen node', async ({ page }) => {
+  await mockGraphApi(page, seedGraphs());
+  await page.route('**/api/v1/connectors', (route) =>
+    route.fulfill({
+      json: {
+        connectors: [
+          ...connectors,
+          {
+            id: 'web',
+            providerType: 'web_request',
+            baseUrl: 'https://example.org',
+            name: 'northwind-industries-holdings-international-invoice-extraction-production'
+          }
+        ]
+      }
+    })
+  );
+  await page.goto('/graphs/editor/?id=g1');
+  const add = page
+    .getByRole('region', { name: 'Node Graph canvas' })
+    .getByRole('button', { name: 'Add node' });
+  await add.click();
+  const picker = page.getByRole('dialog', { name: 'Add node' });
+  const search = picker.getByLabel('Search nodes');
+  await expect(search).toBeFocused();
+  await expect(picker.getByText('OCR', { exact: true })).toBeVisible();
+  await search.fill('web');
+  await expect(picker.getByRole('button', { name: /northwind.*WEB/ })).toBeVisible();
+  await search.fill('missing');
+  await expect(picker.getByRole('status')).toHaveText('No matching nodes.');
+  await page.keyboard.press('Escape');
+  await expect(add).toBeFocused();
+  await add.press('Enter');
+  await expect(search).toHaveValue('');
+  await search.fill('openai');
+  await search.press('Tab');
+  const llm = picker.getByRole('button', { name: 'OpenAI LLM' });
+  await expect(llm).toBeFocused();
+  await llm.press('Enter');
+  await expect(picker).toBeHidden();
+  await expect(page.getByLabel('Node name')).toHaveValue('OpenAI');
+});
+
+test('graph actions share a separate row above the canvas', async ({ page }) => {
+  await mockGraphApi(page, seedGraphs());
+  await page.goto('/graphs/editor/?id=g1');
+  const actions = page.getByRole('group', { name: 'Graph actions' });
+  const undo = actions.getByRole('button', { name: 'Undo' });
+  const check = actions.getByRole('button', { name: 'Check paths' });
+  await expect(undo).toBeDisabled();
+  await expect(check).toBeEnabled();
+  await expect(undo.locator('svg')).toBeVisible();
+  await expect(check.locator('.icon')).toBeVisible();
+  expect((await undo.boundingBox())!.y).toEqual((await check.boundingBox())!.y);
+  expect((await actions.boundingBox())!.y).toBeLessThan(
+    (await page.locator('.graph-canvas').boundingBox())!.y
+  );
 });

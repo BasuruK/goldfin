@@ -8,6 +8,7 @@ import {
   removeNodeFromGraph
 } from '../graph-connection.ts';
 import {
+  badgeForConnector,
   GRAPH_NODE_WIDTH,
   GRAPH_NODE_HEIGHT,
   seedMissingPositions,
@@ -48,7 +49,6 @@ export interface GraphEditorState {
   selectedNodeId: string | null;
   saving: boolean;
   saveError: string;
-  addConnectorId: string;
   graphs: SavedWorkflow[];
   samples: Record<string, string>;
   checks: Record<string, GraphNodeOutcome>;
@@ -70,7 +70,6 @@ export const graphEditorStore = $state<GraphEditorState>({
   selectedNodeId: null,
   saving: false,
   saveError: '',
-  addConnectorId: '',
   graphs: [],
   samples: {},
   checks: {},
@@ -196,7 +195,6 @@ export function disposeGraphEditor(): void {
   graphEditorStore.loadState = 'idle';
   graphEditorStore.workflowId = null;
   graphEditorStore.saving = false;
-  graphEditorStore.addConnectorId = '';
   void flushPendingAutosave().finally(() => {
     if (operation === loadOperation) cancelAutosave();
   });
@@ -236,7 +234,6 @@ export async function loadGraphEditor(workflowId: string): Promise<void> {
     graphEditorStore.loadState = 'loaded';
     graphEditorStore.selectedNodeId = defaultSelectedNode(nodes);
     graphEditorStore.saveError = '';
-    graphEditorStore.addConnectorId = connectorSelectItems()[0]?.value ?? 'display';
   } catch (error) {
     if (operation !== loadOperation) return;
     graphEditorStore.loadState = 'failed';
@@ -341,10 +338,13 @@ export function graphEditorSinkIds(): Record<string, true> {
   return sinkNodeIds(graphEditorStore.draft?.nodes ?? []);
 }
 
-export function connectorSelectItems(): { value: string; label: string }[] {
+export function connectorSelectItems() {
   return graphEditorStore.connectors
     .filter((connector) => nodeKindForConnector(connector))
-    .map((connector) => ({ value: connector.id, label: connector.name }));
+    .map((connector) => {
+      const badge = badgeForConnector(connector);
+      return { value: connector.id, label: connector.name, type: badge === 'REST' ? 'WEB' : badge };
+    });
 }
 
 export function graphSelectItems(): { value: string; label: string }[] {
