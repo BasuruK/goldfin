@@ -1,7 +1,15 @@
 <script lang="ts">
-  import { onDestroy, onMount, tick } from 'svelte';
+  import { onDestroy, onMount, tick, untrack } from 'svelte';
   import { goto } from '$app/navigation';
-  import { Button, ConfirmDialog, Dialog, Icon, Input, Section } from '$goldfin/lib/index.js';
+  import {
+    Button,
+    ConfirmDialog,
+    Dialog,
+    Icon,
+    Input,
+    Section,
+    Select
+  } from '$goldfin/lib/index.js';
   import FolderNodePreview from '#lib/graphs/FolderNodePreview.svelte';
   import {
     DEFAULT_FOLDER_COLORS,
@@ -10,14 +18,14 @@
     type SavedWorkflow
   } from '#lib/graphs/api.ts';
   import { messageFor } from '#lib/request-core.ts';
-  import {
-    createGraph,
-    deleteGraph,
-    disposeGraphsPage,
-    graphStore,
-    loadGraphList,
-    updateGraph
-  } from '#lib/graphs/store.svelte.js';
+  import { createFolderStore } from './store.svelte.js';
+
+  let { workflows = false }: { workflows?: boolean } = $props();
+  const { kind, graphStore, loadGraphList, createGraph, updateGraph, deleteGraph } =
+    createFolderStore(untrack(() => workflows));
+  const editorLink = (id: string) =>
+    `/${workflows ? 'workflows' : 'graphs'}/editor/?id=${encodeURIComponent(id)}`;
+  let disposed = false;
 
   let createOpen = $state(false);
   // The folder whose sheets are spread, by pointer hover or keyboard focus.
@@ -53,14 +61,14 @@
 
   onDestroy(() => {
     renameDraft = null;
-    disposeGraphsPage();
+    disposed = true;
   });
 
   async function createAndOpen(): Promise<void> {
     const id = await createGraph();
-    if (!id) return;
+    if (!id || disposed || !createOpen) return;
     createOpen = false;
-    await goto(`/graphs/editor/?id=${encodeURIComponent(id)}`);
+    await goto(editorLink(id));
   }
 
   async function startRename(id: string, name: string, color: string): Promise<void> {
@@ -81,7 +89,7 @@
     const draft = renameDraft;
     if (!draft || draft.saving) return;
     const name = draft.name.trim();
-    draft.error = graphNameError(name) ?? '';
+    draft.error = graphNameError(name, kind) ?? '';
     if (draft.error) return;
     const patch = changes({ name, color: draft.color }, previous);
     if (!Object.keys(patch).length) {
@@ -95,34 +103,53 @@
     } catch (error) {
       if (renameDraft !== draft) return;
       draft.saving = false;
-      draft.error = messageFor(error, 'Could not save the Node Graph. Try again.');
+      draft.error = messageFor(error, `Could not save the ${kind}. Try again.`);
     }
   }
 </script>
 
 <svelte:head>
-  <title>Node Graphs · Goldfin</title>
+  <title>{kind}s · Goldfin</title>
 </svelte:head>
 
 <div class="graphs-page">
   <header class="graphs-head">
     <div>
-      <h1 class="page-title">Node Graphs</h1>
-      <p class="page-lead">Build the OCR and LLM connections a Workflow runs.</p>
+      <h1 class="page-title">{kind}s</h1>
+      <p class="page-lead">
+        {workflows
+          ? 'Run a Probe on a Document using a linked Node Graph.'
+          : 'Build the OCR and LLM connections a Workflow runs.'}
+      </p>
     </div>
     <Dialog
       bind:open={createOpen}
-      trigger="New node graph"
-      title="New Node Graph"
-      description="Name the graph. You can add nodes to it next."
+      trigger={workflows ? 'New workflow' : 'New node graph'}
+      title={`New ${kind}`}
+      description={workflows
+        ? 'Choose a Node Graph. Later edits to it apply to this Workflow.'
+        : 'Name the graph. You can add nodes to it next.'}
     >
       <Input
-        label="Node Graph name"
+        label={`${kind} name`}
         maxlength={80}
         required
         bind:value={graphStore.nameDraft}
         disabled={graphStore.creating}
       />
+      {#if workflows}
+        {#if graphStore.listState === 'loaded' && !graphStore.graphOptions.length}
+          <p class="note"><a href="/graphs/">Create a Node Graph</a> before saving a Workflow.</p>
+        {:else}
+          <Select
+            label="Node Graph"
+            placeholder="Choose a Node Graph"
+            items={graphStore.graphOptions}
+            bind:value={graphStore.graphId}
+            disabled={graphStore.creating}
+          />
+        {/if}
+      {/if}
       {#if graphStore.createError}
         <p class="note error" role="alert">{graphStore.createError}</p>
       {/if}
@@ -130,7 +157,7 @@
         <Button
           type="button"
           class="primary"
-          disabled={graphStore.creating}
+          disabled={graphStore.creating || (workflows && !graphStore.graphId)}
           onclick={() => void createAndOpen()}
         >
           {graphStore.creating ? 'Creating…' : 'Create'}
@@ -144,17 +171,21 @@
   {/if}
 
   {#if graphStore.listState === 'loading' || graphStore.listState === 'idle'}
-    <Section title="Node Graphs" id="graphs-loading">
-      <p class="note" role="status">Loading Node Graphs…</p>
+    <Section title={kind + 's'} id="graphs-loading">
+      <p class="note" role="status">Loading {kind}s…</p>
     </Section>
   {:else if graphStore.listState === 'failed'}
-    <Section title="Node Graphs unavailable" id="graphs-failed">
+    <Section title={kind + 's unavailable'} id="graphs-failed">
       <p class="note" role="alert">{graphStore.listError}</p>
       <Button type="button" onclick={() => void loadGraphList()}>Retry</Button>
     </Section>
   {:else if graphStore.graphs.length === 0}
-    <Section title="No node graphs yet" id="graphs-empty">
-      <p class="note">Create a Node Graph to start wiring nodes together.</p>
+    <Section title={workflows ? 'No workflows yet' : 'No node graphs yet'} id="graphs-empty">
+      <p class="note">
+        {workflows
+          ? 'Create a Workflow to run a saved Node Graph.'
+          : 'Create a Node Graph to start wiring nodes together.'}
+      </p>
     </Section>
   {:else}
     <ul class="graph-list">
@@ -177,11 +208,7 @@
                 focusedGraphId = null;
             }}
           >
-            <a
-              class="folder-link"
-              href={`/graphs/editor/?id=${encodeURIComponent(graph.id)}`}
-              aria-label={graph.name}
-            ></a>
+            <a class="folder-link" href={editorLink(graph.id)} aria-label={graph.name}></a>
             <FolderNodePreview
               nodes={graph.nodes}
               open={hoveredGraphId === graph.id || focusedGraphId === graph.id}
@@ -201,7 +228,7 @@
                   <input
                     bind:this={renameInput}
                     bind:value={renameDraft.name}
-                    aria-label="Node Graph name"
+                    aria-label={`${kind} name`}
                     aria-invalid={Boolean(renameDraft.error)}
                     aria-describedby={renameDraft.error ? `rename-error-${graph.id}` : undefined}
                     readonly={renameDraft.saving}
@@ -265,13 +292,16 @@
                 tone="bad"
                 icon="trash"
                 trigger={`Delete ${graph.name}`}
-                title="Delete this Node Graph?"
-                description="This removes the saved Node Graph. Connectors and Prompts stay."
+                title={`Delete this ${kind}?`}
+                description={workflows
+                  ? 'This removes the Workflow. The linked Node Graph stays.'
+                  : 'This removes the saved Node Graph. Connectors and Prompts stay.'}
                 action="Delete"
                 onConfirm={() => deleteGraph(graph.id)}
               />
             </div>
           </div>
+          {#if graph.graphName}<span class="folder-meta">{graph.graphName}</span>{/if}
           <time class="folder-meta" datetime={graph.updatedAt}>
             {formatUpdatedAt(graph.updatedAt)}
           </time>
@@ -511,6 +541,7 @@
   }
 
   .folder-meta {
+    overflow-wrap: anywhere;
     display: block;
     text-align: center;
     padding-block-start: 6px;

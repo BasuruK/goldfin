@@ -4,7 +4,6 @@
   import ProbeTimeline from '#lib/workflows/ProbeTimeline.svelte';
   import ProbeWaterfall from '#lib/workflows/ProbeWaterfall.svelte';
   import PanelKnob from '#lib/PanelKnob.svelte';
-  import { goto } from '$app/navigation';
   import { page } from '$app/state';
   import { onDestroy, onMount } from 'svelte';
   import {
@@ -23,7 +22,6 @@
     ReadRow,
     RunButton,
     SegmentedControl,
-    Select,
     Skeleton,
     Tabs
   } from '$goldfin/lib/index.js';
@@ -45,13 +43,11 @@
     loadWorkflowPage,
     nodeLabel,
     probeStale,
-    saveAndRunProbe,
+    runProbe,
     selectNode,
-    selectWorkflow,
     setModelPrice,
     stopWorkflowProbe,
-    workflowStore,
-    workflowSelectItems
+    workflowStore
   } from '#lib/workflows/store.svelte.js';
   import {
     estimateCost,
@@ -137,27 +133,12 @@
     } catch {
       // Keep the responsive default when storage is unavailable.
     }
-    void loadWorkflowPage(page.url.searchParams.get('graph'));
   });
 
+  const workflowId = $derived(page.url.searchParams.get('id'));
   $effect(() => {
-    const graphId = page.url.searchParams.get('graph');
-    if (workflowStore.listState !== 'loaded') return;
-    if (graphId && workflowStore.workflows.some((workflow) => workflow.id === graphId)) {
-      if (workflowStore.selection !== graphId) selectWorkflow(graphId);
-      return;
-    }
-    const id = workflowStore.selection;
-    if (!id) return;
-    if (page.url.searchParams.get('graph') === id) return;
-    void goto(`/workflows/?graph=${encodeURIComponent(id)}`, { replaceState: true });
+    void loadWorkflowPage(workflowId);
   });
-
-  function chooseWorkflow(id: string): void {
-    selectWorkflow(id);
-    const url = id ? `/workflows/?graph=${encodeURIComponent(id)}` : '/workflows/';
-    void goto(url, { replaceState: true });
-  }
 
   onDestroy(() => {
     disposeWorkflowsPage();
@@ -181,8 +162,6 @@
       elapsedTimer = undefined;
     };
   });
-
-  const selectItems = $derived(workflowSelectItems());
 
   function connectorById(connectorId: string) {
     return workflowStore.connectors.find((connector) => connector.id === connectorId);
@@ -587,21 +566,10 @@
 
 <div class="workflows-page workbench-page" bind:this={pageEl}>
   <header class="wf-bar workflows-toolbar">
-    <h1 class="wf-title">Workflows</h1>
-    {#if workflowStore.listState === 'loaded'}
+    <a class="wf-title" href="/workflows/">Workflows</a>
+    {#if workflowStore.draft}
       <span class="wf-sep" aria-hidden="true">/</span>
-      {#if selectItems.length > 0}
-        <div class="wf-saved">
-          <Select
-            type="single"
-            label="Node Graph"
-            items={selectItems}
-            placeholder="Choose a Node Graph"
-            bind:value={() => workflowStore.selection ?? '', chooseWorkflow}
-            disabled={workflowStore.probeBusy}
-          />
-        </div>
-      {/if}
+      <h1 class="wf-saved">{workflowStore.draft.name}</h1>
     {/if}
     <span class="wf-bar-spacer"></span>
     {#if workflowStore.listState === 'loaded' && workflowStore.draft}
@@ -616,15 +584,9 @@
   {:else if workflowStore.listState === 'failed'}
     <div class="wf-loading">
       <p class="note error" role="alert">{workflowStore.listError}</p>
-      <Button type="button" onclick={() => loadWorkflowPage()}>Retry</Button>
+      <Button type="button" onclick={() => loadWorkflowPage(workflowId)}>Retry</Button>
     </div>
-  {:else if !workflowStore.draft}
-    <div class="wf-loading">
-      <p class="note">
-        Create a Node Graph in <a href="/graphs/">Node Graphs</a>, then pick it here to run a Probe.
-      </p>
-    </div>
-  {:else}
+  {:else if workflowStore.draft}
     <div
       class="wf-workbench"
       style:--requested-width={panelWidth + 'px'}
@@ -770,7 +732,7 @@
             doneText={failedNode || workflowStore.probeError ? 'Probe failed.' : 'Probe finished.'}
             stoppedText="Probe stopped."
             disabled={workflowStore.probeBusy ? false : runDisabled}
-            onRun={saveAndRunProbe}
+            onRun={runProbe}
             onStop={stopWorkflowProbe}
           />
           <p class="field-desc wf-run-status" role="status">
@@ -1111,7 +1073,8 @@
           </Button>
           <a
             class="wf-edit-graph"
-            href="/graphs/editor/?id={encodeURIComponent(workflowStore.draft.workflowId ?? '')}"
+            title={workflowStore.draft.graphName}
+            href="/graphs/editor/?id={encodeURIComponent(workflowStore.draft.graphId)}"
           >
             Edit in Node Graphs
           </a>
@@ -1134,7 +1097,7 @@
                 />
               {/key}
             {:else}
-              {#key workflowStore.selection}
+              {#key workflowStore.draft.workflowId}
                 <GraphCanvas
                   nodes={drawerNodes}
                   onposition={(id: string, position: GraphPosition) => {
@@ -1159,9 +1122,6 @@
       </section>
     </div>
   {/if}
-  {#if workflowStore.saveError}
-    <p class="note error wf-save-error" role="alert">{workflowStore.saveError}</p>
-  {/if}
 </div>
 
 <style>
@@ -1185,6 +1145,7 @@
     min-block-size: 52px;
   }
   .wf-title {
+    text-decoration: none;
     margin: 0;
     font: 600 18px/1 var(--font-ui);
     color: var(--ufg);
@@ -1198,27 +1159,10 @@
     flex: 1;
   }
   .wf-saved {
-    min-inline-size: 200px;
-    max-inline-size: 280px;
-  }
-  .wf-bar :global(.dd > .label) {
-    position: absolute;
-    inline-size: 1px;
-    block-size: 1px;
-    padding: 0;
-    margin: -1px;
-    overflow: hidden;
-    clip: rect(0, 0, 0, 0);
-    white-space: nowrap;
-    border: 0;
-  }
-  :global(.wf-unsaved)::before {
-    content: '';
-    inline-size: 6px;
-    block-size: 6px;
-    border-radius: 50%;
-    background: var(--warn);
-    margin-inline-end: 6px;
+    margin: 0;
+    overflow-wrap: anywhere;
+    font: 500 15px/1.3 var(--font-ui);
+    color: var(--ufg);
   }
   :global(.wf-stale)::before {
     content: '';
@@ -1724,10 +1668,6 @@
   .wf-probe-banner {
     margin: 0;
     padding: 8px 16px;
-  }
-  .wf-save-error {
-    padding: 8px 16px;
-    margin: 0;
   }
   .linkish {
     background: none;
