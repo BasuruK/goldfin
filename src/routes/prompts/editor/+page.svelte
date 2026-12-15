@@ -99,7 +99,7 @@
         id="prompt-content-field"
         class="prompt-editor-field"
         editable
-        minRows={16}
+        fill
         spellcheck={false}
         placeholder="Write system instructions in Markdown…"
         bind:value={promptStore.content}
@@ -128,8 +128,15 @@
 </div>
 
 <style>
+  :global(.view):has(.prompts-page) {
+    max-inline-size: none;
+    block-size: 100%;
+    grid-template-rows: minmax(0, 1fr);
+  }
   .prompts-page {
     display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+    align-content: start;
     gap: 24px;
   }
 
@@ -166,8 +173,10 @@
   strong {
     overflow-wrap: anywhere;
   }
-  :global(.prompt-editor-field textarea) {
-    min-block-size: max(320px, 100dvh - 310px);
+  .prompts-page :global(.section) {
+    display: grid;
+    grid-template-rows: auto auto minmax(13rem, 1fr);
+    margin-block-end: 0;
   }
   :global(.prompt-editor-field .markdown-field-body) {
     font: 12px/1.7 var(--font-mono);
