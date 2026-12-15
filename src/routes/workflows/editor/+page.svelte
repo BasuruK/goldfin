@@ -2,6 +2,7 @@
   import { Dialog } from 'bits-ui';
   import PanelResize from '#lib/PanelResize.svelte';
   import ProbeTimeline from '#lib/workflows/ProbeTimeline.svelte';
+  import DisplayResult from '#lib/workflows/DisplayResult.svelte';
   import ProbeWaterfall from '#lib/workflows/ProbeWaterfall.svelte';
   import PanelKnob from '#lib/PanelKnob.svelte';
   import { page } from '$app/state';
@@ -787,15 +788,7 @@
                 )}
               {/each}
               {#each activeDisplays as display (display.id)}
-                {@const item = probeByNodeId[display.id]}
-                <article>
-                  <h3>#{display.displayId} · {display.name}</h3>
-                  {#if item?.status === 'incomplete'}<Pill>
-                      Stopped · {stopReasonLabel(item.stopReason ?? '')}
-                    </Pill>{/if}
-                  {#if item}<pre class="wf-raw wf-viewer-box">{item.text ?? ''}</pre>
-                  {:else}<p class="note">Not reached</p>{/if}
-                </article>
+                <DisplayResult {display} item={probeByNodeId[display.id]} />
               {/each}
             {/if}
           </div>
@@ -1379,13 +1372,13 @@
     overflow: clip;
   }
   .display-results {
+    display: flex;
+    flex-direction: column;
+    gap: 24px;
     overflow: auto;
-    min-height: 0;
+    overscroll-behavior: contain;
+    min-block-size: 0;
     padding: 16px;
-  }
-  .display-results pre {
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
   }
   .wf-col-result {
     background: var(--uresult);

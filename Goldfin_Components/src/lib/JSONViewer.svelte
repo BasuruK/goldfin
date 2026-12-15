@@ -1,23 +1,19 @@
 <script lang="ts">
   import { tick, untrack } from 'svelte';
   import { safeStringify } from './format.js';
-  import {
-    countChildItems,
-    nodeRange,
-    toggleFold,
-    hiddenLines,
-    unfoldAncestors
-  } from './json.js';
+  import { countChildItems, nodeRange, toggleFold, hiddenLines, unfoldAncestors } from './json.js';
   import JSONLine from './JSONLine.svelte';
   let {
     value = {},
     label = 'JSON output',
+    view,
     fill = false,
     clampStrings,
     activeLine = null
   }: {
     value?: unknown;
     label?: string;
+    view?: 'formatted' | 'json';
     fill?: boolean;
     clampStrings?: number;
     activeLine?: number | null;
@@ -36,6 +32,18 @@
   const lines = $derived(text.split('\n'));
   const counts = $derived(countChildItems(lines));
   const rows = $derived(lines.map((line, index) => ({ ...nodeRange(lines, index), line })));
+  const arrayIndexes = $derived.by(() => {
+    const indexes: number[] = [];
+    if (view !== 'formatted') return indexes;
+    for (const [start, row] of rows.entries()) {
+      if (!row.line.endsWith('[')) continue;
+      let index = 0;
+      for (let at = start + 1; at < row.end; at = (rows[at]?.end ?? at) + 1) {
+        indexes[at] = index++;
+      }
+    }
+    return indexes;
+  });
   const hidden = $derived(hiddenLines(rows, folded));
   const toggle = (index: number) => {
     folded = toggleFold(folded, index);
@@ -84,14 +92,16 @@
 <div class="jsonbox gf-json" class:fill role="region" aria-label={label}>
   <div class="gf-json-body" bind:this={bodyEl}>
     {#each rows as { line, opens }, index (index)}
-      {#if !hidden[index]}
+      {#if view === 'json' || !hidden[index]}
         <JSONLine
           {line}
           {index}
-          {opens}
+          formatted={view === 'formatted'}
+          arrayIndex={arrayIndexes[index]}
+          opens={opens && view !== 'json' && !(view === 'formatted' && index === 0)}
           folded={folded.has(index)}
-          count={counts[index]}
-          clampAt={clampStrings}
+          count={view === 'json' ? null : counts[index]}
+          clampAt={view === 'json' ? undefined : clampStrings}
           stringExpanded={expandedStrings.has(index)}
           active={activeLine === index}
           ontoggle={toggle}

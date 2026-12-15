@@ -3,6 +3,8 @@
   let {
     line,
     index,
+    formatted = false,
+    arrayIndex,
     opens = false,
     folded = false,
     count = null,
@@ -14,6 +16,8 @@
   }: {
     line: string;
     index: number;
+    formatted?: boolean;
+    arrayIndex?: number;
     opens?: boolean;
     folded?: boolean;
     count?: number | null;
@@ -24,10 +28,14 @@
     onexpandstring: (index: number) => void;
   } = $props();
   const nullLine = $derived(isNullLine(line));
-  const tokens = $derived(tokenizeJsonLine(line));
+  const tokens = $derived.by(() => {
+    const parts = tokenizeJsonLine(formatted ? line.replace(/,$/, '') : line);
+    if (arrayIndex !== undefined) parts.splice(1, 0, { text: `${arrayIndex}: `, cls: 'k-cnt' });
+    return parts;
+  });
   const stringClamp = $derived.by(() => {
     if (clampAt === undefined) return null;
-    const strToken = tokens.find(t => t.cls === 'k-str');
+    const strToken = tokens.find((t) => t.cls === 'k-str');
     if (!strToken || !strToken.text.startsWith('"')) return null;
     const inner = strToken.text.slice(1, -1);
     if (inner.length <= clampAt) return null;
@@ -38,20 +46,28 @@
 
 {#snippet row()}
   <span class="ln">{index + 1}</span>
-  <span class="mark" aria-label={nullLine ? 'Missing value' : undefined}>{nullLine ? '●' : ''}</span>
+  <span class="mark" aria-label={nullLine ? 'Missing value' : undefined}>
+    {nullLine ? '●' : ''}
+  </span>
   <span class="chev" aria-hidden="true">{opens ? (folded ? '▸' : '▾') : ''}</span>
-  <code class="segs"
-    >{#each tokens as token, tokenIndex (tokenIndex)}
-      {#if stringClamp && token.cls === 'k-str' && tokenIndex === tokens.findIndex(t => t.cls === 'k-str')}
+  <code class="segs">
+    {#each tokens as token, tokenIndex (tokenIndex)}
+      {#if stringClamp && token.cls === 'k-str' && tokenIndex === tokens.findIndex((t) => t.cls === 'k-str')}
         <span class={token.cls}>"{stringClamp.shown}…"</span>
-        <button type="button" class="k-more" onclick={() => onexpandstring(index)}
-          >expand ({stringClamp.rest} more characters)</button
-        >
+        <button type="button" class="k-more" onclick={() => onexpandstring(index)}>
+          expand ({stringClamp.rest} more characters)
+        </button>
       {:else}
-        <span class={token.cls}>{token.text}</span>
+        <span class={token.cls}>
+          {formatted && token.cls === 'k-key' ? token.text.slice(1, -1) : token.text}
+        </span>
       {/if}
-    {/each}{#if count !== null}<span class="k-cnt"> {count} items</span>{/if}</code
-  >
+    {/each}{#if count !== null}<span class="k-cnt">
+        {` ${count} items`}
+      </span>{/if}{#if formatted && folded}<span class="k-p">
+        {line.endsWith('[') ? ' ]' : ' }'}
+      </span>{/if}
+  </code>
 {/snippet}
 
 {#if opens}
@@ -63,9 +79,13 @@
     data-line={index}
     aria-expanded={!folded}
     onclick={() => ontoggle(index)}
-  >{@render row()}</button>
+  >
+    {@render row()}
+  </button>
 {:else}
-  <div class="jsonline" class:is-null={nullLine} class:is-active={active} data-line={index}>{@render row()}</div>
+  <div class="jsonline" class:is-null={nullLine} class:is-active={active} data-line={index}>
+    {@render row()}
+  </div>
 {/if}
 
 <style>
