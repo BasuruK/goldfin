@@ -4,6 +4,7 @@ package llm
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -36,6 +37,13 @@ type Config struct {
 	Model      string
 	Credential string
 	Prompt     string
+	Document   Document
+}
+
+// Document is the optional native attachment for this completion.
+type Document struct {
+	Bytes    []byte
+	MIMEType string
 }
 
 // Usage holds provider token counts when present.
@@ -192,6 +200,9 @@ func providerErrorCode(raw []byte) string {
 }
 
 func validConfig(cfg Config) bool {
+	if !cfg.Document.valid() {
+		return false
+	}
 	if strings.TrimSpace(cfg.Credential) == "" || strings.ContainsFunc(cfg.Credential, unicode.IsControl) {
 		return false
 	}
@@ -206,12 +217,55 @@ func validConfig(cfg Config) bool {
 	}
 }
 
+func (d Document) valid() bool {
+	switch d.MIMEType {
+	case "":
+		return len(d.Bytes) == 0
+	case "application/pdf", "image/png", "image/jpeg":
+		return len(d.Bytes) > 0
+	default:
+		return false
+	}
+}
+
+func (d Document) part(mode string) map[string]any {
+	data := "data:" + d.MIMEType + ";base64," + base64.StdEncoding.EncodeToString(d.Bytes)
+	if d.MIMEType == "application/pdf" {
+		if mode == APIModeResponses {
+			return map[string]any{"type": "input_file", "filename": "document.pdf", "file_data": data}
+		}
+		return map[string]any{"type": "file", "file": map[string]string{"filename": "document.pdf", "file_data": data}}
+	}
+	if mode == APIModeResponses {
+		return map[string]any{"type": "input_image", "image_url": data}
+	}
+	return map[string]any{"type": "image_url", "image_url": map[string]string{"url": data}}
+}
+
+func userContent(cfg Config, input string) any {
+	if len(cfg.Document.Bytes) == 0 {
+		return input
+	}
+	parts := []map[string]any{cfg.Document.part(cfg.APIMode)}
+	if input != "" {
+		kind := "text"
+		if cfg.APIMode == APIModeResponses {
+			kind = "input_text"
+		}
+		parts = append(parts, map[string]any{"type": kind, "text": input})
+	}
+	if cfg.APIMode == APIModeResponses {
+		return []map[string]any{{"role": "user", "content": parts}}
+	}
+	return parts
+}
+
 func requestBody(cfg Config, input string) ([]byte, string, error) {
 	switch cfg.APIMode {
 	case APIModeResponses:
 		payload := map[string]any{
 			"model": cfg.Model,
-			"input": input,
+			"input": userContent(cfg, input),
 			"store": false,
 		}
 		if cfg.Prompt != "" {
@@ -220,9 +274,9 @@ func requestBody(cfg Config, input string) ([]byte, string, error) {
 		body, err := json.Marshal(payload)
 		return body, "responses", err
 	case APIModeChat:
-		messages := []map[string]string{{"role": "user", "content": input}}
+		messages := []map[string]any{{"role": "user", "content": userContent(cfg, input)}}
 		if cfg.Prompt != "" {
-			messages = append([]map[string]string{{"role": "system", "content": cfg.Prompt}}, messages...)
+			messages = append([]map[string]any{{"role": "system", "content": cfg.Prompt}}, messages...)
 		}
 		body, err := json.Marshal(map[string]any{"model": cfg.Model, "messages": messages})
 		return body, "chat/completions", err
