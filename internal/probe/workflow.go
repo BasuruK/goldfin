@@ -1,6 +1,7 @@
 package probe
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -75,7 +76,8 @@ func NewWorkflowHandler(pool *pgxpool.Pool, box *secretbox.Box, transport http.R
 }
 
 func (h *workflowHandler) serveWorkflowProbe(w http.ResponseWriter, r *http.Request) {
-	workflowID := strings.TrimSpace(r.PathValue("id"))
+	savedID := r.PathValue("savedID")
+	workflowID := strings.TrimSpace(cmp.Or(savedID, r.PathValue("id")))
 	if workflowID == "" {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"message": "Invalid Workflow Probe request."})
 		return
@@ -85,7 +87,7 @@ func (h *workflowHandler) serveWorkflowProbe(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	loadCtx, loadCancel := context.WithTimeout(r.Context(), workflowResolveBudget)
-	wf, err := h.loadWorkflow(loadCtx, workflowID)
+	wf, err := h.loadWorkflow(loadCtx, workflowID, savedID != "")
 	loadCancel()
 	if errors.Is(err, errWorkflowMissing) {
 		writeJSON(w, http.StatusNotFound, map[string]string{"message": "Workflow not found."})
@@ -218,12 +220,15 @@ type storedWorkflow struct {
 	Nodes []workflow.Node
 }
 
-func (h *workflowHandler) loadWorkflow(ctx context.Context, id string) (storedWorkflow, error) {
+func (h *workflowHandler) loadWorkflow(ctx context.Context, id string, linked bool) (storedWorkflow, error) {
 	var wf storedWorkflow
 	var nodesJSON []byte
-	err := h.pool.QueryRow(ctx, `
-		SELECT name, nodes_json FROM workflows WHERE id = $1`, id,
-	).Scan(&wf.Name, &nodesJSON)
+	query := `SELECT name, nodes_json FROM workflows WHERE id = $1`
+	if linked {
+		query = `SELECT w.name, g.nodes_json FROM saved_workflows w
+ JOIN workflows g ON g.id=w.graph_id WHERE w.id=$1`
+	}
+	err := h.pool.QueryRow(ctx, query, id).Scan(&wf.Name, &nodesJSON)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return storedWorkflow{}, errWorkflowMissing
 	}
