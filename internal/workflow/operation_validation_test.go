@@ -2,6 +2,7 @@ package workflow_test
 
 import (
 	"errors"
+	"slices"
 	"testing"
 
 	"github.com/BasuruK/goldfin/internal/workflow"
@@ -87,6 +88,56 @@ func TestOperationsStillRequireValidNodeIdentityAndSource(t *testing.T) {
 		edit(graph.Nodes)
 		if _, _, err := workflow.Validate(graph, catalog); !errors.Is(err, workflow.ErrInvalid) {
 			t.Fatalf("accepted invalid nodes: %#v, %v", graph.Nodes, err)
+		}
+	}
+}
+
+func TestFileFeedsOCRAndLLMInTheSameWorkflow(t *testing.T) {
+	graph := validLinearGraph()
+	graph.Nodes[0].InputNodeIDs = []string{"f"}
+	graph.Nodes[1].InputNodeIDs = []string{"f", "a"}
+	graph.Nodes = append(graph.Nodes, workflow.Node{ID: "f", Name: "Document", Operation: "file"})
+	saved, order, err := workflow.Validate(graph, baseCatalog())
+	if err != nil || !slices.Equal(order, []string{"f", "a", "b"}) {
+		t.Fatalf("save order %v, error %v", order, err)
+	}
+	if actual, err := workflow.ExecutionOrder(saved); err != nil || !slices.Equal(actual, order) {
+		t.Fatalf("execution order %v, error %v", actual, err)
+	}
+}
+
+func TestFileIsTheOnlySourceAndCannotFeedOperations(t *testing.T) {
+	file := workflow.Node{ID: "f", Name: "Document", Operation: "file"}
+	ocr := workflow.Node{ID: "a", Name: "Scan", ConnectorID: "ocr", InputNodeIDs: []string{"f"}}
+	for name, node := range map[string]workflow.Node{
+		"second File":        {ID: "g", Name: "Another", Operation: "file"},
+		"File with an input": {ID: "g", Name: "Another", Operation: "file", InputNodeIDs: []string{"a"}},
+		"unwired OCR":        {ID: "b", Name: "Scan 2", ConnectorID: "ocr"},
+		"Display":            {ID: "b", Name: "View", Operation: "display", DisplayID: 1, InputNodeIDs: []string{"f"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			graph := workflow.Graph{Name: "Bad", Nodes: []workflow.Node{file, ocr, node}}
+			if _, _, err := workflow.Validate(graph, baseCatalog()); !errors.Is(err, workflow.ErrInvalid) {
+				t.Fatalf("save accepted invalid graph: %v", err)
+			}
+			if _, err := workflow.ExecutionOrder(graph); !errors.Is(err, workflow.ErrInvalid) {
+				t.Fatalf("execution accepted invalid graph: %v", err)
+			}
+		})
+	}
+}
+
+func TestFileOnlyWiresToLLMAndDirectlyToOCR(t *testing.T) {
+	file := workflow.Node{ID: "f", Name: "Document", Operation: "file"}
+	ocr := workflow.Node{ID: "a", Name: "Scan", ConnectorID: "ocr", InputNodeIDs: []string{"f"}}
+	for name, node := range map[string]workflow.Node{
+		"REST":                      {ID: "b", Name: "REST", ConnectorID: "rest", InputNodeIDs: []string{"f"}},
+		"OCR from OCR":              {ID: "b", Name: "Scan 2", ConnectorID: "ocr", InputNodeIDs: []string{"a"}},
+		"OCR with additional input": {ID: "b", Name: "Scan 2", ConnectorID: "ocr", InputNodeIDs: []string{"f", "a"}},
+	} {
+		graph := workflow.Graph{Name: "Bad", Nodes: []workflow.Node{file, ocr, node}}
+		if _, _, err := workflow.Validate(graph, baseCatalog()); !errors.Is(err, workflow.ErrInvalid) {
+			t.Errorf("%s: save accepted invalid graph: %v", name, err)
 		}
 	}
 }
