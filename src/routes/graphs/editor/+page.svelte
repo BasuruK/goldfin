@@ -6,13 +6,12 @@
   import PanelResize from '#lib/PanelResize.svelte';
   import GraphCanvas from '#lib/GraphCanvas.svelte';
   import GraphNodeEditor from '#lib/graphs/GraphNodeEditor.svelte';
+  import NodePicker from '#lib/graphs/NodePicker.svelte';
   import {
-    addGraphNodeFromConnector,
     checkPaths,
     undoGraphEdit,
     connectGraphNodes,
     connectRefusalFor,
-    connectorSelectItems,
     disposeGraphEditor,
     disconnectGraphEdge,
     graphEditorSaveHeader,
@@ -53,11 +52,6 @@
       null
   );
 
-  const connectorItems = $derived([
-    ...connectorSelectItems(),
-    { value: 'toon-json', label: 'TOON → JSON' },
-    { value: 'display', label: 'Display' }
-  ]);
   const graphItems = $derived(graphSelectItems());
   const saveHeader = $derived(graphEditorSaveHeader());
 
@@ -93,19 +87,6 @@
     {/if}
     {#if graphEditorStore.loadState === 'loaded'}
       <div class="graph-editor-actions">
-        <Select
-          label="Node type"
-          items={connectorItems}
-          bind:value={graphEditorStore.addConnectorId}
-          disabled={graphEditorStore.saving || connectorItems.length === 0}
-        />
-        <Button
-          type="button"
-          disabled={graphEditorStore.saving || !graphEditorStore.addConnectorId}
-          onclick={() => addGraphNodeFromConnector(graphEditorStore.addConnectorId)}
-        >
-          Add node
-        </Button>
         <Button type="button" disabled={!graphEditorStore.canUndo} onclick={undoGraphEdit}>
           Undo
         </Button>
@@ -156,6 +137,7 @@
           ondisconnect={disconnectGraphEdge}
           onremovenodes={removeGraphNodes}
         />
+        <NodePicker />
       </section>
       <aside id="node-settings" class="graph-editor-side" aria-label="Node settings">
         <Input
@@ -268,6 +250,7 @@
     min-block-size: 0;
   }
   .graph-editor-canvas {
+    position: relative;
     display: flex;
     flex-direction: column;
     min-block-size: 0;
