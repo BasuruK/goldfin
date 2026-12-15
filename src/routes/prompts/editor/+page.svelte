@@ -60,7 +60,7 @@
   <title>Prompts · Goldfin</title>
 </svelte:head>
 
-<div class="prompts-page">
+<div class="prompts-page" class:ready>
   {#if !ready}
     <header class="od-field">
       <a href="/prompts/">← Prompt library</a>
@@ -128,7 +128,7 @@
 </div>
 
 <style>
-  :global(.view):has(.prompts-page) {
+  :global(.view):has(.prompts-page.ready) {
     max-inline-size: none;
     block-size: 100%;
     grid-template-rows: minmax(0, 1fr);

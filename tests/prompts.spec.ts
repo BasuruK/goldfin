@@ -311,3 +311,13 @@ test('Raw and Preview fill the available Prompt editor space', async ({ page }) 
   await expect(page.locator('.markdown-field-preview')).toBeVisible();
   expect(await field.boundingBox()).toEqual(bounds);
 });
+
+test('Retry stays next to the loading error on a tall screen', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 1000 });
+  await page.route('**/api/v1/prompts', (route) => route.fulfill({ status: 503, json: {} }));
+  await page.goto('/prompts/editor/?id=p1');
+  const retry = page.getByRole('button', { name: 'Retry' });
+  await expect(retry).toBeVisible();
+  const error = (await page.getByRole('alert').boundingBox())!;
+  expect((await retry.boundingBox())!.y - error.y).toBeLessThan(100);
+});
