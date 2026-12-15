@@ -1164,3 +1164,65 @@ test('new Workflow points to Node Graphs when there is nothing to link', async (
   );
   await expect(page.getByRole('button', { name: 'Create', exact: true })).toBeDisabled();
 });
+
+test('File chooses one Document for this Workflow and accepts UTF-8 input', async ({ page }) => {
+  const { workflows } = await mockWorkflowFixtures(page);
+  const source = {
+    id: 'source',
+    name: 'Invoice file',
+    operation: 'file',
+    connectorId: '',
+    inputNodeIds: []
+  };
+  const extract = { ...linearWorkflowNodes()[1]!, inputNodeIds: [source.id] };
+  await openSeededWorkflow(page, workflows, [source, extract]);
+  await ensureProbePanelOpen(page);
+  const input = page.getByLabel('Invoice file', { exact: true });
+  await expect(input).toHaveAttribute('accept', '');
+  await expect(page.getByLabel('Document', { exact: true })).toHaveCount(0);
+  await expect(page.getByLabel('Probe panel', { exact: true })).not.toContainText(
+    'Missing Connector'
+  );
+  await openDrawer(page);
+  const chooser = page.waitForEvent('filechooser');
+  await page.locator('button.graph-node').filter({ hasText: 'Invoice file' }).click();
+  await (
+    await chooser
+  ).setFiles({ name: 'invoice.txt', mimeType: 'text/plain', buffer: Buffer.from('Amount 8') });
+  await expect(
+    page.getByLabel('Probe panel', { exact: true }).getByText('invoice.txt', { exact: true })
+  ).toBeVisible();
+  await page.route('**/api/v1/saved-workflows/**/probe', async (route) => {
+    const body = route.request().postDataBuffer()?.toString();
+    expect(body?.match(/name="document"/g)).toHaveLength(1);
+    expect(body).toContain('Amount 8');
+    await route.fulfill({
+      json: {
+        workflowId: 'w1',
+        nodes: [
+          {
+            nodeId: source.id,
+            nodeName: source.name,
+            kind: 'file',
+            status: 'completed',
+            durationMs: 0
+          },
+          ...defaultProbeNodes([extract])
+        ]
+      }
+    });
+  });
+  await clickRunProbe(page);
+  await waitProbeFinished(page);
+  await expect(page.getByText('Parsed LLM text')).toBeVisible();
+  await input.setInputFiles({
+    name: 'empty.bin',
+    mimeType: 'application/octet-stream',
+    buffer: Buffer.alloc(0)
+  });
+  await expect(page.getByRole('alert')).toContainText('empty');
+  await expect(page.getByText('Parsed LLM text')).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByText('Choose a file', { exact: true }).first()).toBeVisible();
+  await expect(page.getByText('empty.bin')).toHaveCount(0);
+});

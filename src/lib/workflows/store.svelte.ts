@@ -82,12 +82,17 @@ function clearProbeState(): void {
   workflowStore.probeSinkIds = {};
 }
 
+export function chooseDocument(file: File | null) {
+  clearProbeState();
+  workflowStore.probeDocument = file;
+}
+
 function defaultSelectedNode(nodes: WorkflowNodeDraft[]): string | null {
   const llm = nodes.find((node) => {
     const connector = connectorById(node.connectorId);
     return connector && nodeKindForConnector(connector) === 'llm';
   });
-  return llm?.id ?? nodes[0]?.id ?? null;
+  return llm?.id ?? nodes.find((node) => node.operation !== 'file')?.id ?? nodes[0]?.id ?? null;
 }
 
 function showWorkflow(saved: LinkedWorkflow) {
@@ -105,7 +110,7 @@ function showWorkflow(saved: LinkedWorkflow) {
 export async function loadWorkflowPage(id: string | null): Promise<void> {
   const operation = ++listOperation;
   cancelProbe();
-  clearProbeState();
+  chooseDocument(null);
   workflowStore.draft = null;
   if (!id) {
     workflowStore.listError = 'This link does not name a Workflow.';
@@ -137,8 +142,7 @@ export async function loadWorkflowPage(id: string | null): Promise<void> {
 export function disposeWorkflowsPage(): void {
   listOperation += 1;
   cancelProbe();
-  clearProbeState();
-  workflowStore.probeDocument = null;
+  chooseDocument(null);
   workflowStore.draft = null;
   workflowStore.listState = 'idle';
 }

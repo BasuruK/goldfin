@@ -44,10 +44,10 @@
     type="button"
     class="graph-node"
     class:selected={data.selected}
-    aria-pressed={data.selected}
+    aria-pressed={data.onchoosefile ? undefined : data.selected}
     title={data.name}
-    aria-label={data.label}
-    onclick={() => data.onselect(data.nodeId)}
+    aria-label={data.onchoosefile ? data.label + ', Choose file' : data.label}
+    onclick={data.onchoosefile ?? (() => data.onselect(data.nodeId))}
   >
     <span
       class="node-icon"
@@ -61,6 +61,8 @@
     <span class="graph-node-name">{data.name}</span>
     {#if data.outcome}
       <span class="graph-node-status" data-tone={data.outcome.tone}>{data.outcome.text}</span>
+    {:else if data.onchoosefile}
+      <span class="graph-node-status">Choose file</span>
     {:else if data.remove}
       <span class="graph-node-status">Unchecked</span>
     {/if}

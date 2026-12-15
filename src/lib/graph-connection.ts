@@ -1,9 +1,51 @@
-import type { ConnectorWithKind } from './connector-kind.ts';
+import { connectorKind, type ConnectorWithKind } from './connector-kind.ts';
 import type { GraphNode, Ports } from './graph-model.ts';
 import { detectCycle, nodeKindForConnector } from './graph-model.ts';
 
-function operationRefusal(source: GraphNode, target: GraphNode): string | null {
+const FILE_SOURCE = 'File cannot take an input.';
+const FILE_DESTINATION = 'File connects only to OCR or LLM nodes.';
+
+/** With an explicit File source, every OCR must read that File directly. */
+export function fileInputError(
+  file: GraphNode | undefined,
+  node: GraphNode,
+  connector: ConnectorWithKind | undefined
+): string | null {
+  if (!file) return null;
+  if (node.operation === 'file') return fileSourceError(file, node);
+  const kind = connectorKind(connector);
+  if (kind === 'llm') return null;
+  const inputs = node.inputNodeIds.map((id) => id.trim()).filter(Boolean);
+  if (kind === 'ocr') {
+    return inputs.length === 1 && inputs[0] === file.id ? null : `Connect File to ${node.name}.`;
+  }
+  return kind === 'fused' || inputs.includes(file.id) ? FILE_DESTINATION : null;
+}
+
+function fileSourceError(file: GraphNode, node: GraphNode): string | null {
+  if (node.id !== file.id) return 'Use only one File node.';
+  if (node.connectorId || node.modelId || node.promptId || node.format) return 'Invalid Workflow.';
+  return node.inputNodeIds.length ? FILE_SOURCE : null;
+}
+
+function targetRefusal(
+  source: GraphNode,
+  target: GraphNode,
+  connector: ConnectorWithKind | undefined
+): string | null {
   if (source.operation === 'display') return 'Display has no output.';
+  if (target.operation === 'file') return FILE_SOURCE;
+  if (source.operation === 'file') {
+    const kind = connectorKind(connector);
+    return kind === 'ocr' || kind === 'llm' ? null : FILE_DESTINATION;
+  }
+  const targetRole = nodeKindForConnector(connector);
+  if (targetRole === 'document') return 'OCR nodes cannot take upstream inputs.';
+  if (!targetRole && !target.operation) return 'Invalid Workflow.';
+  return null;
+}
+
+function operationRefusal(source: GraphNode, target: GraphNode): string | null {
   if (target.operation && target.inputNodeIds.length) return 'Remove the current input first.';
   if (target.operation === 'toon-json' && source.format !== 'toon')
     return 'Choose an LLM with TOON output.';
@@ -22,11 +64,10 @@ export function connectionRefusal(
   const target = byId[targetId];
   if (!target || !byId[sourceId]) return 'Invalid Workflow.';
   const source = byId[sourceId];
-  const refusal = operationRefusal(source, target);
+  const refusal =
+    targetRefusal(source, target, connectorById(target.connectorId)) ??
+    operationRefusal(source, target);
   if (refusal) return refusal;
-  const targetRole = nodeKindForConnector(connectorById(target.connectorId));
-  if (targetRole === 'document') return 'OCR nodes cannot take upstream inputs.';
-  if (!targetRole && !target.operation) return 'Invalid Workflow.';
   if (target.inputNodeIds.includes(sourceId)) return 'This connection already exists.';
   const next = connectNodes(nodes, sourceId, targetId);
   return detectCycle(next);

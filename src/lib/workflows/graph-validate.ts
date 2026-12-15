@@ -1,3 +1,4 @@
+import { fileInputError } from '../graph-connection.ts';
 import type { ConnectorWithKind } from '../connector-kind.ts';
 import {
   detectCycle,
@@ -38,9 +39,6 @@ function validateDocumentNode(
   provider: string
 ): GraphValidation | null {
   if (node.promptId.trim()) return { kind: 'invalid', message: 'Invalid Workflow.' };
-  if (normalizeInputs(node.inputNodeIds).length > 0) {
-    return { kind: 'invalid', message: 'OCR nodes cannot take upstream inputs.' };
-  }
   if (connectorShowsModels(provider) && !node.modelId.trim()) {
     return { kind: 'invalid', message: `Choose a model for ${nodeName}.` };
   }
@@ -70,25 +68,44 @@ function validateSingleNode(
   node: GraphNode,
   nodeIds: Record<string, true>,
   names: Record<string, true>,
-  connectorById: (connectorId: string) => ConnectorWithKind | undefined
+  connectorById: (connectorId: string) => ConnectorWithKind | undefined,
+  file: GraphNode | undefined
 ): GraphValidation | null {
   const nodeName = node.name.trim();
   if (!nodeName) return { kind: 'invalid', message: 'Every node needs a name.' };
   if (names[nodeName])
     return { kind: 'invalid', message: 'Node names must be unique within a Workflow.' };
   names[nodeName] = true;
+  const connector = connectorById(node.connectorId);
+  const problem = fileInputError(file, node, connector);
+  if (problem) return { kind: 'invalid', message: problem };
+  if (node.operation === 'file') return null;
   if (node.operation) {
     return node.inputNodeIds.length === 1
       ? null
       : { kind: 'invalid', message: nodeName + ' needs one input.' };
   }
+  return validateConnectorNode(node, nodeName, connector, nodeIds, file);
+}
+
+function validateConnectorNode(
+  node: GraphNode,
+  nodeName: string,
+  connector: ConnectorWithKind | undefined,
+  nodeIds: Record<string, true>,
+  file: GraphNode | undefined
+): GraphValidation | null {
   if (!node.connectorId.trim())
     return { kind: 'invalid', message: 'Every node needs a Connector.' };
-  const connector = connectorById(node.connectorId);
   if (!connector) return { kind: 'invalid', message: 'Every node needs a saved Connector.' };
   const kind = nodeKindForConnector(connector);
   if (!kind) return { kind: 'invalid', message: 'Invalid Workflow.' };
-  if (kind === 'document') return validateDocumentNode(nodeName, node, connector.providerType);
+  if (kind === 'document') {
+    if (!file && normalizeInputs(node.inputNodeIds).length > 0) {
+      return { kind: 'invalid', message: 'OCR nodes cannot take upstream inputs.' };
+    }
+    return validateDocumentNode(nodeName, node, connector.providerType);
+  }
   return validateLlmNode(nodeName, node, nodeIds);
 }
 
@@ -101,9 +118,10 @@ export function validateWorkflowGraph(
   if (nameError) return nameError;
   const nodeIds = Object.fromEntries(nodes.map((node) => [node.id, true as const]));
   const names: Record<string, true> = {};
+  const file = nodes.find((node) => node.operation === 'file');
   const byId = new Map(nodes.map((node) => [node.id, node]));
   for (const node of nodes) {
-    const nodeError = validateSingleNode(node, nodeIds, names, connectorById);
+    const nodeError = validateSingleNode(node, nodeIds, names, connectorById, file);
     if (nodeError) return nodeError;
     if (node.operation === 'toon-json' && byId.get(node.inputNodeIds[0] ?? '')?.format !== 'toon') {
       return { kind: 'invalid', message: node.name + ' requires TOON output.' };

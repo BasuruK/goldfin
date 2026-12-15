@@ -124,6 +124,56 @@ describe('Workflow validation messages', () => {
     assert.deepEqual(validateWorkflowGraph('日'.repeat(80), [ocr], byConnector), { kind: 'valid' });
   });
 
+  it('wires one File to OCR and directly to an LLM alongside OCR text', () => {
+    const file: WorkflowNodeDraft = {
+      ...ocr,
+      id: 'f',
+      name: 'File',
+      connectorId: '',
+      operation: 'file'
+    };
+    const wired = { ...ocr, inputNodeIds: ['f'] };
+    const validate = (...nodes: WorkflowNodeDraft[]) =>
+      validateWorkflowGraph('W', [file, ...nodes], byConnector);
+    assert.deepEqual(validate(), { kind: 'valid' });
+    for (const field of [
+      { connectorId: 'c-ocr' },
+      { modelId: 'model' },
+      { promptId: 'prompt' },
+      { format: 'text' } as const
+    ]) {
+      assert.deepEqual(validateWorkflowGraph('W', [{ ...file, ...field }], byConnector), {
+        kind: 'invalid',
+        message: 'Invalid Workflow.'
+      });
+    }
+    assert.deepEqual(validate(wired, { ...llm, inputNodeIds: ['f', 'ocr'] }), { kind: 'valid' });
+    assert.deepEqual(validate({ ...llm, inputNodeIds: ['f'] }), { kind: 'valid' });
+    assert.deepEqual(
+      validate({ ...ocr, inputNodeIds: ['  f ', ' '] }, llm, { ...display, inputNodeIds: ['llm'] }),
+      { kind: 'valid' }
+    );
+    const invalid: [WorkflowNodeDraft, string][] = [
+      [{ ...file, name: 'Copy', id: 'copy' }, 'Use only one File node.'],
+      [ocr, 'Connect File to OCR.'],
+      [{ ...ocr, inputNodeIds: ['other'] }, 'Connect File to OCR.'],
+      [{ ...ocr, inputNodeIds: ['f', 'other'] }, 'Connect File to OCR.'],
+      [{ ...wired, connectorId: 'c-rest' }, 'File connects only to OCR or LLM nodes.'],
+      [{ ...display, inputNodeIds: ['f'] }, 'File connects only to OCR or LLM nodes.'],
+      [{ ...convert, inputNodeIds: ['f'] }, 'File connects only to OCR or LLM nodes.']
+    ];
+    for (const [node, message] of invalid) {
+      assert.deepEqual(validate(node), { kind: 'invalid', message });
+    }
+    assert.deepEqual(
+      validateWorkflowGraph('W', [{ ...file, inputNodeIds: ['ocr'] }, wired], byConnector),
+      {
+        kind: 'invalid',
+        message: 'File cannot take an input.'
+      }
+    );
+  });
+
   it('identifies the concrete reason a node cannot run', () => {
     const cases: [WorkflowNodeDraft[], string][] = [
       [[{ ...ocr, name: ' ' }], 'Every node needs a name.'],

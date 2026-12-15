@@ -13,11 +13,18 @@ export interface GraphPosition {
 export type PortSide = 'top' | 'right' | 'bottom' | 'left';
 export type Ports = { source: PortSide; target: PortSide };
 export interface NodeSettings {
-  operation?: 'toon-json' | 'display';
+  operation?: 'toon-json' | 'display' | 'file';
   format?: 'text' | 'toon' | 'json';
   displayId?: number;
   inactive?: boolean;
   ports?: Record<string, Ports>;
+}
+
+export function operationLabel(node: NodeSettings): string | undefined {
+  if (node.operation === 'file') return 'File';
+  if (node.operation === 'display') return 'Display #' + node.displayId;
+  if (node.operation === 'toon-json') return 'TOON → JSON';
+  return undefined;
 }
 
 export function isSide(value: unknown): value is PortSide {
@@ -47,6 +54,7 @@ export interface GraphNodeOutcome {
 export type GraphNodeCardData = {
   remove?: () => void;
   onstatus?: (id: string) => void;
+  onchoosefile?: () => void;
   detail: string;
   nodeId: string;
   name: string;

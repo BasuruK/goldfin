@@ -120,7 +120,8 @@ function parseSettings(raw: Record<string, unknown>): NodeSettings {
   const { operation, format, displayId, inactive, ports } = raw;
   const settings: NodeSettings = {};
   if (operation !== undefined) {
-    if (operation !== 'toon-json' && operation !== 'display') throw malformed();
+    if (operation !== 'toon-json' && operation !== 'display' && operation !== 'file')
+      throw malformed();
     settings.operation = operation;
   }
   if (format !== undefined) settings.format = parseFormat(format);
@@ -422,6 +423,8 @@ export async function runWorkflowProbe(
       if (status === 408 || status === 504) return 'The Workflow Probe timed out.';
       if (status >= 500) return 'Goldfin is unavailable right now. Try again.';
       if (status === 413) return 'Request is too large.';
+      if (status === 415)
+        return 'Choose a PDF, JPEG or PNG. Use DOCX only with OCR, and UTF-8 text only with LLMs.';
       return PROBE_REJECTED;
     }
   });
