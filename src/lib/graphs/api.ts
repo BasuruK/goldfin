@@ -1,7 +1,4 @@
-/**
- * Node Graphs API client. A Node Graph is stored as a Workflow, so this surface
- * reuses the Workflow client and adds only what the Node Graphs screens decide.
- */
+/** Node Graphs retain the original /workflows routes (ADR 0015). */
 
 import { malformed, requestJson } from '../request-core.ts';
 import { GRAPH_NAME_MAX_RUNES } from '../graph-model.ts';
@@ -32,11 +29,14 @@ const UPDATED_AT_FORMAT = new Intl.DateTimeFormat(undefined, {
 });
 
 /** Why a Node Graph name cannot be saved, or null when it can. */
-export function graphNameError(name: string): string | null {
+export function graphNameError(
+  name: string,
+  kind: 'Node Graph' | 'Workflow' = 'Node Graph'
+): string | null {
   const trimmed = name.trim();
-  if (!trimmed) return 'Enter a name for the Node Graph.';
+  if (!trimmed) return `Enter a name for the ${kind}.`;
   if ([...trimmed].length > GRAPH_NAME_MAX_RUNES) {
-    return `Node Graph name must be ${GRAPH_NAME_MAX_RUNES} characters or fewer.`;
+    return `${kind} name must be ${GRAPH_NAME_MAX_RUNES} characters or fewer.`;
   }
   return null;
 }

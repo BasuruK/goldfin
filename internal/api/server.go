@@ -42,6 +42,7 @@ func NewHandler(pool *pgxpool.Pool, box *secretbox.Box) http.Handler {
 	s.registerConnectorItemRoutes(mux)
 	s.registerPromptRoutes(mux)
 	s.registerWorkflowRoutes(mux)
+	s.registerSavedWorkflowRoutes(mux)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)

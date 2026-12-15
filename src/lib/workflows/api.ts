@@ -20,6 +20,7 @@ import {
 } from '../request-core.ts';
 
 const WORKFLOWS_PATH = '/api/v1/workflows';
+const SAVED_WORKFLOWS_PATH = '/api/v1/saved-workflows';
 const REJECTED = 'The Workflow was rejected.';
 const PROBE_REJECTED = 'Invalid Workflow Probe request.';
 
@@ -335,6 +336,63 @@ export async function deleteWorkflow(id: string): Promise<void> {
   });
 }
 
+export interface LinkedWorkflow extends SavedWorkflow {
+  graphId: string;
+  graphName: string;
+}
+
+function parseLinkedWorkflow(value: unknown): LinkedWorkflow {
+  if (
+    !isJsonRecord(value) ||
+    typeof value.graphId !== 'string' ||
+    !value.graphId ||
+    typeof value.graphName !== 'string'
+  )
+    throw malformed();
+  return { ...parseWorkflow(value), graphId: value.graphId, graphName: value.graphName };
+}
+
+export async function listSavedWorkflows(): Promise<LinkedWorkflow[]> {
+  const { workflows } = await requestJson(SAVED_WORKFLOWS_PATH, REJECTED);
+  if (!Array.isArray(workflows)) throw malformed();
+  return workflows.map(parseLinkedWorkflow);
+}
+
+export async function getSavedWorkflow(id: string): Promise<LinkedWorkflow> {
+  return parseLinkedWorkflow(
+    await requestJson(`${SAVED_WORKFLOWS_PATH}/${encodeURIComponent(id)}`, REJECTED)
+  );
+}
+
+export async function createSavedWorkflow(name: string, graphId: string): Promise<LinkedWorkflow> {
+  return parseLinkedWorkflow(
+    await requestJson(SAVED_WORKFLOWS_PATH, REJECTED, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: name.trim(), graphId })
+    })
+  );
+}
+
+export async function patchSavedWorkflow(
+  id: string,
+  patch: { name?: string; color?: string }
+): Promise<LinkedWorkflow> {
+  return parseLinkedWorkflow(
+    await requestJson(`${SAVED_WORKFLOWS_PATH}/${encodeURIComponent(id)}`, REJECTED, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(patch)
+    })
+  );
+}
+
+export async function deleteSavedWorkflow(id: string): Promise<void> {
+  await requestNoContent(`${SAVED_WORKFLOWS_PATH}/${encodeURIComponent(id)}`, REJECTED, {
+    method: 'DELETE'
+  });
+}
+
 export async function runWorkflowProbe(
   workflowId: string,
   document: File,
@@ -344,7 +402,7 @@ export async function runWorkflowProbe(
   const form = new FormData();
   form.set('document', document, document.name);
   const { record } = await fetchApiRequest({
-    path: `${WORKFLOWS_PATH}/${encodeURIComponent(workflowId)}/probe`,
+    path: `${SAVED_WORKFLOWS_PATH}/${encodeURIComponent(workflowId)}/probe`,
     init: { method: 'POST', body: form, headers: { 'Goldfin-Node-Outputs': 'true' } },
     timeoutMs: probeTimeoutMs(nodeCount),
     callerSignal: signal,

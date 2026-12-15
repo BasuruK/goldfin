@@ -4,6 +4,11 @@ import { ApiError } from '../../src/lib/request-core.ts';
 import {
   badgeForConnector,
   createWorkflow,
+  createSavedWorkflow,
+  listSavedWorkflows,
+  getSavedWorkflow,
+  patchSavedWorkflow,
+  deleteSavedWorkflow,
   deleteWorkflow,
   draftFromSaved,
   listWorkflows,
@@ -389,7 +394,7 @@ describe('Workflow Probe protocol', () => {
 
   it('sends only the Document, preserves failed results, and encodes the Workflow ID', async () => {
     mock.method(globalThis, 'fetch', async (url: string, init?: RequestInit) => {
-      assert.match(String(url), /\/api\/v1\/workflows\/workflow%201\/probe$/);
+      assert.match(String(url), /\/api\/v1\/saved-workflows\/workflow%201\/probe$/);
       assert.equal(init?.method, 'POST');
       assert.equal(new Headers(init.headers).get('Goldfin-Node-Outputs'), 'true');
       assert.ok(init.body instanceof FormData);
@@ -436,5 +441,63 @@ describe('Workflow Probe protocol', () => {
       replyWith(status, {});
       await assert.rejects(runWorkflowProbe('w', file, 1), { message });
     }
+  });
+});
+
+describe('saved Workflow library', () => {
+  const entry = {
+    id: 'daily 1',
+    name: 'Daily',
+    graphId: 'g1',
+    graphName: 'Invoices',
+    nodes: [],
+    createdAt: 'x',
+    updatedAt: 'y'
+  };
+
+  it('writes only the name and graph link and keeps Workflow edits separate', async () => {
+    const path = '/api/v1/saved-workflows';
+    const item = path + '/daily%201';
+    const calls: unknown[] = [];
+    mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+      calls.push([
+        String(url),
+        init.method ?? 'GET',
+        typeof init.body === 'string' ? JSON.parse(init.body) : null,
+        new Headers(init.headers).get('content-type')
+      ]);
+      return jsonResponse(
+        init.method === 'DELETE' ? 204 : 200,
+        url === path && !init.method ? { workflows: [entry] } : entry
+      );
+    });
+    assert.deepEqual(await listSavedWorkflows(), [entry]);
+    assert.deepEqual(await getSavedWorkflow(entry.id), entry);
+    assert.deepEqual(await createSavedWorkflow(' Daily ', 'g1'), entry);
+    assert.deepEqual(await patchSavedWorkflow(entry.id, { color: '#123456' }), entry);
+    await deleteSavedWorkflow(entry.id);
+    assert.deepEqual(calls, [
+      [path, 'GET', null, null],
+      [item, 'GET', null, null],
+      [path, 'POST', { name: 'Daily', graphId: 'g1' }, 'application/json'],
+      [item, 'PATCH', { color: '#123456' }, 'application/json'],
+      [item, 'DELETE', null, null]
+    ]);
+  });
+
+  it('rejects missing links and malformed responses', async () => {
+    for (const invalid of [
+      null,
+      { ...entry, graphId: 1 },
+      { ...entry, graphId: '' },
+      { ...entry, graphName: 1 },
+      { ...entry, nodes: null }
+    ]) {
+      replyWith(200, { workflows: [invalid] });
+      await assert.rejects(listSavedWorkflows(), ApiError);
+      mock.restoreAll();
+    }
+    replyWith(200, { workflows: {} });
+    await assert.rejects(listSavedWorkflows(), ApiError);
   });
 });

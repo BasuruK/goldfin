@@ -861,3 +861,36 @@ func TestWorkflowProbeConnectorLookupFailureReturns503(t *testing.T) {
 		t.Fatalf("probe: %d %s", rec.Code, rec.Body)
 	}
 }
+
+func TestSavedWorkflowProbeUsesLinkedGraph(t *testing.T) {
+	h, pool := newHandlerWithPool(t, roundTripFunc(func(*http.Request) (*http.Response, error) {
+		return response(http.StatusOK, []byte(foundryOCRBody)), nil
+	}))
+	graphID := createWorkflow(t, h, `{"name":"Base","nodes":[]}`)
+	if _, err := pool.Exec(t.Context(), `INSERT INTO saved_workflows(id,name,graph_id) VALUES ('daily','Daily',$1)`, graphID); err != nil {
+		t.Fatal(err)
+	}
+	probe := func() *httptest.ResponseRecorder {
+		req := workflowProbeRequest(t, "daily", syntheticPDFDocument(), "application/pdf")
+		req.URL.Path = "/api/v1/saved-workflows/daily/probe"
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec
+	}
+	ocrID := createFoundryConnector(t, h)
+	nodes := `[{"id":"read","name":"Read","connectorId":"` + ocrID + `","modelId":"` + testFoundryModel + `","inputNodeIds":[]}]`
+	if _, err := pool.Exec(t.Context(), `UPDATE workflows SET nodes_json=$1 WHERE id=$2`, nodes, graphID); err != nil {
+		t.Fatal(err)
+	}
+	rec := probe()
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"workflowId":"daily"`) ||
+		!strings.Contains(rec.Body.String(), `"nodeId":"read"`) || !strings.Contains(rec.Body.String(), `"text":"foundry text"`) {
+		t.Fatalf("probe got %d %s", rec.Code, rec.Body.String())
+	}
+	if _, err := pool.Exec(t.Context(), `DELETE FROM saved_workflows WHERE id='daily'`); err != nil {
+		t.Fatal(err)
+	}
+	if rec := probe(); rec.Code != http.StatusNotFound {
+		t.Fatalf("deleted Workflow returned %d", rec.Code)
+	}
+}

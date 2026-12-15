@@ -198,6 +198,10 @@ func (s *server) deleteWorkflow(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	tag, err := s.pool.Exec(r.Context(), `DELETE FROM workflows WHERE id = $1`, id)
+	if foreignKeyViolation(err) {
+		writeJSON(w, http.StatusConflict, map[string]string{"message": "Delete the Workflows linked to this Node Graph before deleting it."})
+		return
+	}
 	if err != nil {
 		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"message": "Could not delete the Workflow."})
 		return

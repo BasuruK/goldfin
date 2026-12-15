@@ -430,3 +430,36 @@ func TestWorkflowColorMigrationPreservesExistingWorkflow(t *testing.T) {
 		t.Fatalf("existing Workflow color = %q, want NULL", color.String)
 	}
 }
+
+func TestSavedWorkflowsLinkExistingNodeGraphs(t *testing.T) {
+	_, db := testdb.New(t)
+	ctx := t.Context()
+	migrateTo(t, db, 20261213120000)
+	if _, err := db.ExecContext(ctx, `INSERT INTO workflows (id, name, nodes_json) VALUES ('g', 'Invoices', '[]')`); err != nil {
+		t.Fatal(err)
+	}
+	migrator, err := migrations.NewSchemaProvider(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := migrator.Up(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var count int
+	if err := db.QueryRowContext(ctx, "SELECT count(*) FROM saved_workflows").Scan(&count); err != nil || count != 0 {
+		t.Fatalf("expected empty Workflow library, got %d: %v", count, err)
+	}
+	if _, err := db.ExecContext(ctx, `INSERT INTO saved_workflows (name, graph_id) VALUES ('Daily', 'g'), ('Monthly', 'g')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, `DELETE FROM workflows WHERE id = 'g'`); err == nil {
+		t.Fatal("deleted a linked Node Graph")
+	}
+	if _, err := migrator.Down(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var name string
+	if err := db.QueryRowContext(ctx, "SELECT name FROM workflows WHERE id = 'g'").Scan(&name); err != nil || name != "Invoices" {
+		t.Fatalf("rollback lost Node Graph: %q %v", name, err)
+	}
+}

@@ -3,6 +3,15 @@ import { afterEach, describe, it, mock } from 'node:test';
 import { checkToonSamples, formatUpdatedAt, graphNameError } from '../../src/lib/graphs/api.ts';
 
 describe('graphNameError', () => {
+  it('names the library in validation errors', () => {
+    assert.equal(graphNameError(' '), 'Enter a name for the Node Graph.');
+    assert.equal(graphNameError(' ', 'Workflow'), 'Enter a name for the Workflow.');
+    assert.equal(
+      graphNameError('日'.repeat(81), 'Workflow'),
+      'Workflow name must be 80 characters or fewer.'
+    );
+  });
+
   it('accepts a name', () => {
     assert.equal(graphNameError('Invoices'), null);
   });
