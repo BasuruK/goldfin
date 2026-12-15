@@ -297,3 +297,27 @@ test('an in-use prompt stays in the library and the dialog names the Workflow', 
   await dialog.getByRole('button', { name: 'Cancel' }).click();
   await expect(page.getByRole('link', { name: 'Invoices' })).toBeVisible();
 });
+
+test('Raw and Preview fill the available Prompt editor space', async ({ page }) => {
+  await page.setViewportSize({ width: 1600, height: 1000 });
+  await mockPromptApi(page, [invoices]);
+  await page.goto('/prompts/editor/?id=p1');
+  const field = page.locator('.prompt-editor-field');
+  await page.getByLabel('System instructions').fill('Extract the invoice total.\n'.repeat(1000));
+  const bounds = await field.boundingBox();
+  expect(bounds?.width).toBeGreaterThan(1200);
+  expect((bounds?.y ?? 0) + (bounds?.height ?? 0)).toBeCloseTo(976, 0);
+  await page.getByText('Preview', { exact: true }).click();
+  await expect(page.locator('.markdown-field-preview')).toBeVisible();
+  expect(await field.boundingBox()).toEqual(bounds);
+});
+
+test('Retry stays next to the loading error on a tall screen', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 1000 });
+  await page.route('**/api/v1/prompts', (route) => route.fulfill({ status: 503, json: {} }));
+  await page.goto('/prompts/editor/?id=p1');
+  const retry = page.getByRole('button', { name: 'Retry' });
+  await expect(retry).toBeVisible();
+  const error = (await page.getByRole('alert').boundingBox())!;
+  expect((await retry.boundingBox())!.y - error.y).toBeLessThan(100);
+});
