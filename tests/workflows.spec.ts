@@ -840,6 +840,77 @@ test('shows only active Displays, ordered by number even when the selected node 
   await expect(results.locator('article h3')).toHaveText(['#2 · Result 2', '#10 · Result 10']);
 });
 
+async function runDisplays(page: Page, text: string, stopReason?: string) {
+  const { workflows } = await mockWorkflowFixtures(page);
+  const displays = [1, 2].map((displayId) => ({
+    id: 'd' + displayId,
+    name: 'Result ' + displayId,
+    operation: 'display',
+    displayId,
+    connectorId: '',
+    inputNodeIds: ['n2']
+  }));
+  await page.route('**/api/v1/saved-workflows/**/probe', (route) =>
+    route.fulfill({
+      json: {
+        workflowId: 'w1',
+        nodes: displays.map(({ id, name }) => ({
+          nodeId: id,
+          nodeName: name,
+          kind: 'display',
+          status: stopReason ? 'incomplete' : 'completed',
+          stopReason,
+          text,
+          durationMs: 0
+        }))
+      }
+    })
+  );
+  await openSeededWorkflow(page, workflows, [...linearWorkflowNodes(), ...displays]);
+  await attachFixtureDocument(page);
+  await clickRunProbe(page);
+  return page.getByLabel('Result column').getByRole('article');
+}
+
+test('each Display switches between Formatted, JSON and verbatim Text independently', async ({
+  page
+}) => {
+  const results = await runDisplays(page, JSON_PROBE_TEXT);
+  const first = results.first();
+  const output = first.getByRole('region', { name: 'Result 1 output' });
+  await expect(output.getByLabel('Missing value')).toHaveCount(2);
+  await expect(output).toContainText('items: [ 2 items');
+  await expect(output).toContainText('1: null');
+  await first.getByRole('button', { name: 'Collapse all' }).click();
+  await expect(output.getByLabel('Missing value')).toHaveCount(1);
+  const jump = first.getByRole('button', { name: /2 missing/ });
+  await jump.press('Enter');
+  await jump.press('Enter');
+  await expect(output.getByLabel('Missing value')).toHaveCount(2);
+  await expect(jump).toContainText('2/2');
+  await output.getByRole('button', { name: /items:/ }).press('Enter');
+  await first.getByRole('radio', { name: 'JSON' }).click();
+  await expect(output).toContainText('"gap": null,');
+  await expect(output.getByLabel('Missing value')).toHaveCount(2);
+  await expect(output.getByRole('button')).toHaveCount(0);
+  await first.getByRole('radio', { name: 'Text' }).click();
+  await expect(first.locator('pre')).toHaveText(JSON_PROBE_TEXT);
+  await expect(results.last().getByRole('radio', { name: 'Formatted' })).toBeChecked();
+  await expect(results.last().getByLabel('Missing value')).toHaveCount(2);
+});
+
+test('cut-off Displays keep the stop reason and original text inside a scrollable window', async ({
+  page
+}) => {
+  const source = '[\n' + '  10.00,\n'.repeat(100) + '  10.00\n]';
+  const first = (await runDisplays(page, source, 'length')).first();
+  await expect(first).toContainText('Stopped · Output token limit');
+  await expect(first.getByRole('radio')).toHaveCount(0);
+  const output = first.getByRole('region', { name: 'Result 1 output' });
+  await expect(output).toHaveJSProperty('textContent', source);
+  expect(await output.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
+});
+
 test('What runs handles worst case data and missing model details', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 860 });
   const { workflows } = await mockWorkflowFixtures(page);
