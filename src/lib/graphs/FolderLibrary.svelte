@@ -11,6 +11,7 @@
     Select
   } from '$goldfin/lib/index.js';
   import FolderNodePreview from '#lib/graphs/FolderNodePreview.svelte';
+  import WorkflowNodeMap from './WorkflowNodeMap.svelte';
   import {
     DEFAULT_FOLDER_COLORS,
     formatUpdatedAt,
@@ -190,6 +191,7 @@
   {:else}
     <ul class="graph-list">
       {#each graphStore.graphs as graph, index (graph.id)}
+        {@const open = hoveredGraphId === graph.id || focusedGraphId === graph.id}
         <li
           class="graph-folder"
           style:--folder-color={renameDraft?.id === graph.id
@@ -209,10 +211,11 @@
             }}
           >
             <a class="folder-link" href={editorLink(graph.id)} aria-label={graph.name}></a>
-            <FolderNodePreview
-              nodes={graph.nodes}
-              open={hoveredGraphId === graph.id || focusedGraphId === graph.id}
-            />
+            {#if workflows}
+              <WorkflowNodeMap {graph} {open} />
+            {:else}
+              <FolderNodePreview nodes={graph.nodes} {open} />
+            {/if}
             <div class="folder-front">
               <div class="folder-panel" aria-hidden="true">
                 <span class="folder-rim"></span>
