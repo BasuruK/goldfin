@@ -1,0 +1,286 @@
+<!doctype html>
+<!-- Throwaway design study. Which preview belongs in a Workflow folder? ?variant=A, B or C -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Workflow folders · Goldfin prototype</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --ubg: light-dark(oklch(98.81% 0 none), oklch(19.125% 0 none));
+      --ufg: light-dark(oklch(17.727% .0089 264.32), oklch(96.115% 0 none));
+      --ufg3: light-dark(oklch(52.526% .0179 257.24), oklch(70.9% 0 none));
+      --upill: light-dark(oklch(95.719% .0034 247.86), oklch(26.448% 0 none));
+      --mono: 'IBM Plex Mono', monospace;
+      --ease-out: cubic-bezier(.22, 1, .32, 1);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--ubg);
+      color: var(--ufg);
+      font: 13px/1.5 system-ui, sans-serif;
+    }
+    body[data-theme="light"] { color-scheme: light; }
+    main { max-width: 804px; margin: auto; padding: clamp(24px, 10vh, 96px) 24px 112px; }
+    header { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+    h1 { font: 600 26px/1.25 system-ui, sans-serif; margin: 0; }
+    p { color: var(--ufg3); margin: 4px 0 0; text-wrap: balance; }
+    button {
+      border: none;
+      background: none;
+      color: inherit;
+      cursor: pointer;
+      padding: 0;
+      font: inherit;
+    }
+    :focus-visible { outline: 2px solid var(--ufg); outline-offset: 3px; }
+    #theme { background: var(--upill); border-radius: 10px; padding: 6px 12px; font-weight: 600; }
+    #folders {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+      justify-items: center;
+      gap: 40px 24px;
+      margin-top: 48px;
+    }
+    article { width: min(100%, 236px); text-align: center; }
+    h2 { font: 600 15px/1.5 system-ui, sans-serif; margin: 18px 0 0; }
+    small { display: block; color: var(--ufg3); margin-top: 6px; font: 500 11px/1.4 var(--mono); }
+
+    /* The shell, rim and flap geometry follow FolderLibrary.svelte. */
+    .folder {
+      --top: oklch(from var(--color) 79% calc(c * .7) h);
+      --base: oklch(from var(--color) 49% c h);
+      --front: oklch(from var(--color) 67% calc(c * .95) h / .38);
+      --foot: oklch(from var(--color) 39% calc(c * .88) h / .76);
+      position: relative;
+      isolation: isolate;
+      display: block;
+      width: 100%;
+      height: 206px;
+      border-radius: 20px;
+      background: linear-gradient(160deg, var(--top), var(--base) 78%);
+      color: white;
+    }
+    .face {
+      isolation: isolate;
+      position: absolute;
+      inset: auto 0 0;
+      display: grid;
+      align-content: end;
+      gap: 4px;
+      height: 106px;
+      padding: 0 16px 30px;
+      font: 500 12px/1.2 system-ui, sans-serif;
+    }
+    strong { font-size: 16px; }
+    .flap {
+      position: absolute;
+      inset: -15% 0 0;
+      z-index: -1;
+      transform-origin: center bottom;
+      border-radius: 0 0 20px 20px;
+      --y: 0px;
+      clip-path: polygon(var(--edge), 100% 100%, 0 100%);
+      background: linear-gradient(155deg, var(--front), var(--foot) 82%);
+      overflow: hidden;
+    }
+    .flap, .flap::before {
+      --edge: 0 calc(8px + var(--y)), 3px calc(3px + var(--y)), 8px var(--y),
+        calc(42% - 4px) var(--y), 42% calc(3px + var(--y)),
+        calc(42% + 14px) calc(17px + var(--y)), calc(42% + 20px) calc(20px + var(--y)),
+        calc(100% - 8px) calc(20px + var(--y)), calc(100% - 3px) calc(23px + var(--y)),
+        100% calc(28px + var(--y));
+    }
+    .flap::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      --y: 1px;
+      clip-path: polygon(var(--edge), 100% 0, 0 0);
+      background: linear-gradient(105deg, rgb(255 255 255 / .7), rgb(255 255 255 / .23));
+    }
+    .preview { position: absolute; inset: 0 0 auto; height: 98px; display: grid; place-items: center; }
+
+    /* A · The thumbnail retains the branches of the linked Node Graph. */
+    .map { width: 84%; height: 88px; overflow: visible; }
+    .map path { fill: none; stroke: white; stroke-width: 2; }
+    .map rect { fill: var(--base); stroke: white; stroke-width: 1.5; }
+    .map circle { fill: currentColor; }
+
+    /* B · One slip per active Display, in Display order. */
+    .slip {
+      --angle: -4deg;
+      position: absolute;
+      top: 14px;
+      display: grid;
+      justify-items: center;
+      gap: 4px;
+      width: 86px;
+      padding: 10px 10px 18px;
+      background: oklch(98.81% 0 none);
+      color: var(--base);
+      border-radius: 10px;
+      box-shadow: 0 2px 4px rgb(0 0 0 / .25);
+      transform: rotate(var(--angle));
+      font: 600 13px/1.4 var(--mono);
+    }
+    .slip:first-child:not(:only-child) { --angle: -9deg; left: 16%; }
+    .slip + .slip { --angle: 8deg; right: 16%; top: 21px; }
+    .slip b { font: 600 22px/1.2 var(--mono); }
+    .slip i { width: 85%; border-top: 2px solid; opacity: .2; margin-top: 4px; }
+    .slip i + i { width: 58%; margin-top: 0; }
+
+    /* C · Initials come from the Workflow name. */
+    .initials {
+      font: 800 100px/.96 system-ui, sans-serif;
+      letter-spacing: -.065em;
+      padding-right: .065em;
+      color: color-mix(in oklch, white 86%, var(--top));
+      text-shadow: 0 3px 0 var(--base);
+    }
+
+    .folder:is(:focus-visible, [aria-pressed=true]) { --open: 1; }
+    @media (hover: hover) and (pointer: fine) { .folder:hover { --open: 1; } }
+    .flap { transform: perspective(720px) rotateX(calc(-41deg * var(--open, 0))); }
+    .map, .initials { transform: scale(calc(1 + .1 * var(--open, 0))); }
+    .slip { translate: calc(var(--open, 0) * var(--spread, 0px)) calc(-14px * var(--open, 0)); }
+    .slip:first-child:not(:only-child) { --spread: -10px; }
+    .slip + .slip { --spread: 10px; }
+    @media (prefers-reduced-motion: no-preference) {
+      .flap, .map, .initials, .slip { transition: transform 200ms var(--ease-out), translate 200ms var(--ease-out); }
+    }
+    nav {
+      position: fixed;
+      bottom: 24px;
+      left: 50%;
+      translate: -50%;
+      display: flex;
+      align-items: center;
+      border-radius: 999px;
+      background: var(--ufg);
+      color: var(--ubg);
+      box-shadow: 0 4px 16px rgb(0 0 0 / .18);
+      font-weight: 600;
+      padding: 4px;
+    }
+    nav button { min-width: 44px; height: 36px; border-radius: 999px; font-size: 20px; }
+    nav button:hover { background: color-mix(in oklch, currentColor 12%, transparent); }
+    nav output { text-align: center; width: 146px; }
+    @media (max-width: 725px) {
+      main { padding-block: 24px; }
+      nav { position: static; width: fit-content; margin: 24px auto; left: auto; translate: none; }
+    }
+    @media (pointer: coarse) { nav button, #theme { min-height: 44px; } }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>Workflows</h1>
+      <button id="theme">Light theme</button>
+    </header>
+    <p id="hint"></p>
+    <section id="folders" aria-label="Workflow folders"></section>
+  </main>
+  <nav aria-label="Prototype views">
+    <button id="previous" aria-label="Previous view">←</button>
+    <output id="view"></output>
+    <button id="next" aria-label="Next view">→</button>
+  </nav>
+
+  <script>
+    const designs = {
+      A: ['Node map', 'See where the Node Graph branches.'],
+      B: ['Display slips', 'See the expected format of each active Display.'],
+      C: ['Initials', 'Find a Workflow by name.']
+    };
+    const samples = [
+      {
+        name: 'Master', graph: 'Master', color: '#0f55b8', updated: 'Dec 15, 2026, 9:06 AM',
+        points: [[18, 44], [69, 44], [120, 67], [171, 67], [120, 21]],
+        wires: 'M18 44H69C95 44 94 67 120 67H171 M69 44C95 44 94 21 120 21',
+        formats: ['JSON', 'TOON']
+      },
+      {
+        name: 'Purchase orders', graph: 'Order extraction', color: '#753ab8', updated: 'Dec 14, 2026, 4:18 PM',
+        points: [[37, 44], [95, 44], [153, 44]], wires: 'M37 44H153', formats: ['JSON']
+      },
+      {
+        name: 'Receipts', graph: 'Receipt OCR', color: '#a93f0d', updated: 'Dec 12, 2026, 2:42 PM',
+        points: [[65, 44], [125, 44]], wires: 'M65 44H125', formats: ['Text']
+      }
+    ];
+    const previews = {
+      A: ({ points, wires }) => `
+        <svg class="map" viewBox="0 0 190 88">
+          <path d="${wires}"/>
+          ${points.map(([x, y]) => `<rect x="${x - 13}" y="${y - 13}" width="26" height="26" rx="7"/>
+            <circle cx="${x}" cy="${y}" r="3"/>`).join('')}
+        </svg>`,
+      B: ({ formats }) => formats.map(format => `
+        <span class="slip">
+          <b>${{ JSON: '{ }', TOON: '[ ]', Text: 'Aa' }[format]}</b>
+          ${format}<i></i><i></i>
+        </span>`).join(''),
+      C: ({ name }) => `<span class="initials">${name.split(' ').map(word => word[0]).join('').toUpperCase()}</span>`
+    };
+    const views = ['compare', ...Object.keys(designs)];
+    const folders = document.querySelector('#folders');
+    let current = new URLSearchParams(location.search).get('variant');
+    if (!views.includes(current)) current = 'compare';
+
+    function render() {
+      const compare = current === 'compare';
+      document.querySelector('#view').textContent = compare ? 'Compare all' : current + ' · ' + designs[current][0];
+      document.querySelector('#hint').textContent = compare
+        ? 'Select a folder to try its design across the library.'
+        : 'Select a folder to keep it open. Use the arrows to switch designs.';
+      folders.innerHTML = samples.map((sample, i) => {
+        const key = compare ? views[i + 1] : current;
+        const item = compare ? samples[0] : sample;
+        const [title, caption] = designs[key];
+        return `<article>
+          <button class="folder" style="--color:${item.color}"
+            aria-label="${compare ? 'Preview ' + title : item.name}" ${compare ? '' : 'aria-pressed="false"'}>
+            <span class="preview" aria-hidden="true">${previews[key](item)}</span>
+            <span class="face"><span class="flap"></span><strong>${item.name}</strong>${item.points.length} nodes</span>
+          </button>
+          ${compare ? `<h2>${key} · ${title}</h2><p>${caption}</p>`
+            : `<small>${item.graph}</small><small>${item.updated}</small>`}
+        </article>`;
+      }).join('');
+      folders.querySelectorAll('button').forEach((folder, i) => {
+        folder.onclick = () => {
+          if (compare) select(views[i + 1]);
+          else folder.ariaPressed = folder.ariaPressed === 'true' ? 'false' : 'true';
+        };
+      });
+    }
+    function select(key) {
+      const focused = [...folders.querySelectorAll('button')].indexOf(document.activeElement);
+      current = key;
+      const url = new URL(location.href);
+      url.searchParams.set('variant', current);
+      history.replaceState(null, '', url);
+      render();
+      if (focused !== -1) folders.querySelectorAll('button')[focused].focus({ preventScroll: true });
+    }
+    const step = delta => select(views[(views.indexOf(current) + delta + views.length) % views.length]);
+    document.querySelector('#previous').onclick = () => step(-1);
+    document.querySelector('#next').onclick = () => step(1);
+    document.addEventListener('keydown', event => {
+      if (event.altKey || event.ctrlKey || event.metaKey || event.target.matches('input, textarea, [contenteditable]')) return;
+      if (event.key === 'ArrowLeft') step(-1);
+      if (event.key === 'ArrowRight') step(1);
+    });
+    document.querySelector('#theme').onclick = event => {
+      const light = document.body.dataset.theme !== 'light';
+      document.body.dataset.theme = light ? 'light' : 'dark';
+      event.currentTarget.textContent = light ? 'Dark theme' : 'Light theme';
+    };
+    render();
+  </script>
+</body>
+</html>
