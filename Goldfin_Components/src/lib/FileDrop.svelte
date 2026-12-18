@@ -23,6 +23,10 @@
   let error = $state('');
   let over = $state(false);
 
+  export function browse() {
+    input?.click();
+  }
+
   function syncInput() {
     if (!input) return;
     const transfer = new DataTransfer();
@@ -53,13 +57,18 @@
 
 <div class="field">
   <label class="label" for={id}>{label}</label>
-  <label class="drop gf-drop" class:disabled class:over={over && !disabled} for={id}
-    ondragover={event => {
+  <label
+    class="drop gf-drop"
+    class:disabled
+    class:over={over && !disabled}
+    for={id}
+    ondragover={(event) => {
       event.preventDefault();
       over = !!event.dataTransfer?.types.includes('Files');
     }}
-    ondragleave={() => over = false}
-    ondrop={drop}>
+    ondragleave={() => (over = false)}
+    ondrop={drop}
+  >
     <Icon name="file" size={20} />
     <span class="doc">
       <span class="name">{file?.name || name}</span>
@@ -69,11 +78,11 @@
     </span>
     <input
       bind:this={input}
-      id={id}
+      {id}
       type="file"
       {accept}
       {disabled}
-      onchange={event => choose(event.currentTarget.files?.[0])}
+      onchange={(event) => choose(event.currentTarget.files?.[0])}
     />
   </label>
   {#if error}<p class="field-msg error" role="alert">{error}</p>{/if}

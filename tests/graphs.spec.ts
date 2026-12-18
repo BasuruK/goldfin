@@ -538,3 +538,70 @@ test('graph actions share a separate row above the canvas', async ({ page }) => 
     (await page.locator('.graph-canvas').boundingBox())!.y
   );
 });
+
+test('a single File feeds OCR and the LLM without storing a Document', async ({ page }) => {
+  const graphs = seedGraphs();
+  Object.assign(graphs[0]!.nodes[1]!, { modelId: 'gpt-4o', promptId: 'p1' });
+  const { puts } = await mockGraphApi(page, graphs);
+  await page.goto('/graphs/editor/?id=g1');
+  const add = page.getByRole('button', { name: 'Add node', exact: true });
+  await add.click();
+  const file = page.getByRole('button', { name: 'File Built-in' });
+  await file.click();
+  await expect(page.getByText(/Choose the Document in Workflows/)).toBeVisible();
+  await expect(page.locator('input[type=file]')).toHaveCount(0);
+  await add.click();
+  await expect(file).toBeDisabled();
+  await page.keyboard.press('Escape');
+  const check = page.getByRole('button', { name: 'Check paths' });
+  await check.click();
+  await expect(page.locator('.graph-node').filter({ hasText: 'Connect File to OCR.' })).toHaveCount(
+    1
+  );
+  await expect(page.locator('.graph-node')).toHaveCount(3);
+  const output = page
+    .locator('.svelte-flow__node')
+    .filter({ has: page.getByRole('button', { name: 'Delete File' }) })
+    .locator('.svelte-flow__handle.right');
+  await output.dragTo(page.locator('.svelte-flow__handle.left[data-nodeid="n1"]'));
+  await output.dragTo(page.locator('.svelte-flow__handle.right[data-nodeid="n2"]'));
+  await expect(page.locator('.svelte-flow__edge-path')).toHaveCount(3);
+  await check.click();
+  await expect(page.getByText('3 / 3 passed')).toBeVisible();
+  await expect
+    .poll(() => puts.at(-1)?.body.nodes)
+    .toMatchObject([
+      { inputNodeIds: [expect.any(String)] },
+      { inputNodeIds: ['n1', expect.any(String)] },
+      { operation: 'file', name: 'File', connectorId: '', inputNodeIds: [] }
+    ]);
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Delete File' })).toBeVisible();
+  await expect(page.locator('.svelte-flow__edge-path')).toHaveCount(3);
+});
+
+test('switching to OCR keeps only the File input and its ports', async ({ page }) => {
+  const graphs = seedGraphs();
+  const nodes = graphs[0]!.nodes;
+  const file = { id: 'f', operation: 'file', name: 'File', connectorId: '', inputNodeIds: [] };
+  const ports = { f: { source: 'bottom', target: 'left' } };
+  nodes.push(file);
+  nodes[0]!.inputNodeIds = ['f'];
+  Object.assign(nodes[1]!, {
+    inputNodeIds: ['n1', 'f'],
+    modelId: 'gpt-4o',
+    promptId: 'p1',
+    format: 'json',
+    ports: { ...ports, n1: { source: 'right', target: 'top' } }
+  });
+  const { puts } = await mockGraphApi(page, graphs);
+  await page.goto('/graphs/editor/?id=g1');
+  await page.getByLabel('Connector', { exact: true }).click();
+  await page.getByRole('option', { name: 'Azure OCR' }).click();
+  await expect(page.locator('.svelte-flow__edge-path')).toHaveCount(2);
+  await expect.poll(() => puts.length).toBe(1);
+  const saved = (puts[0]!.body.nodes as GraphNode[])[1]!;
+  expect(saved).toMatchObject({ connectorId: 'ocr', inputNodeIds: ['f'] });
+  expect(saved).toHaveProperty('ports', ports);
+  expect(saved).not.toHaveProperty('format');
+});

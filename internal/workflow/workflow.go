@@ -54,6 +54,7 @@ type Ports struct {
 }
 
 const (
+	File    = "file"
 	Convert = "toon-json"
 	Display = "display"
 )
@@ -163,6 +164,10 @@ func ExecutionOrder(g Graph) ([]string, error) {
 	if err := validateSettings(normalized, byID); err != nil {
 		return nil, err
 	}
+	return nodeOrder(normalized, byID)
+}
+
+func nodeOrder(normalized []Node, byID map[string]int) ([]string, error) {
 	inDegree, edges, err := wireDAG(normalized, byID)
 	if err != nil {
 		return nil, err
@@ -234,30 +239,25 @@ func validate(g Graph, catalog Catalog) (Graph, []string, error) {
 		byName[normalizedNode.Name] = struct{}{}
 		normalized[i] = normalizedNode
 	}
-	inDegree := make([]int, len(normalized))
-	edges := make([][]int, len(normalized))
 	if err := validateSettings(normalized, byID); err != nil {
 		return Graph{}, nil, err
 	}
-	for i, node := range normalized {
-		if err := validateNode(node, catalog, byID, &inDegree, &edges, i); err != nil {
+	fileID := FileNodeID(normalized)
+	for _, node := range normalized {
+		if err := validateNode(node, catalog, fileID); err != nil {
 			return Graph{}, nil, err
 		}
 	}
-	order, err := topologicalOrder(inDegree, edges)
+	out, err := nodeOrder(normalized, byID)
 	if err != nil {
 		return Graph{}, nil, err
-	}
-	out := make([]string, len(order))
-	for i, idx := range order {
-		out[i] = normalized[idx].ID
 	}
 	return Graph{Name: name, Nodes: normalized}, out, nil
 }
 
-func validateNode(node Node, catalog Catalog, byID map[string]int, inDegree *[]int, edges *[][]int, index int) error {
+func validateNode(node Node, catalog Catalog, fileID string) error {
 	if node.Operation != "" {
-		return validateInputs(roleLLM, node.ID, node.InputNodeIDs, byID, inDegree, edges, index)
+		return nil
 	}
 	info, err := catalog.Connector(node.ConnectorID)
 	if errors.Is(err, ErrMissingReference) {
@@ -273,7 +273,7 @@ func validateNode(node Node, catalog Catalog, byID map[string]int, inDegree *[]i
 	if err := validateConnectorFields(role, info.ProviderType, node.ModelID, node.PromptID, node.ConnectorID, catalog); err != nil {
 		return err
 	}
-	return validateInputs(role, node.ID, node.InputNodeIDs, byID, inDegree, edges, index)
+	return validateInputs(info, node.InputNodeIDs, fileID)
 }
 
 func normalizeNode(node Node) (Node, error) {
@@ -391,32 +391,19 @@ func validateConnectorFields(role nodeRole, providerType, modelID, promptID, con
 	return nil
 }
 
-func validateInputs(role nodeRole, selfID string, inputs []string, byID map[string]int, inDegree *[]int, edges *[][]int, target int) error {
-	switch role {
-	case roleDocument:
-		if len(inputs) != 0 {
-			return ErrInvalid
-		}
-	case roleLLM:
+func validateInputs(info ConnectorInfo, inputs []string, fileID string) error {
+	if info.Kind() == KindLLM {
 		if len(inputs) == 0 {
 			return ErrInvalid
 		}
+		return nil
 	}
-	seen := make(map[string]struct{}, len(inputs))
-	for _, fromID := range inputs {
-		if fromID == selfID {
+	if info.Kind() == KindOCR && fileID != "" {
+		if len(inputs) != 1 || inputs[0] != fileID {
 			return ErrInvalid
 		}
-		if _, dup := seen[fromID]; dup {
-			return ErrInvalid
-		}
-		seen[fromID] = struct{}{}
-		fromIdx, ok := byID[fromID]
-		if !ok {
-			return ErrInvalid
-		}
-		(*inDegree)[target]++
-		(*edges)[fromIdx] = append((*edges)[fromIdx], target)
+	} else if len(inputs) != 0 {
+		return ErrInvalid
 	}
 	return nil
 }

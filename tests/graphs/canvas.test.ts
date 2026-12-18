@@ -6,7 +6,7 @@ import {
   disconnectEdge,
   removeNodeFromGraph
 } from '../../src/lib/graph-connection.ts';
-import type { GraphNode } from '../../src/lib/graph-model.ts';
+import { operationLabel, type GraphNode } from '../../src/lib/graph-model.ts';
 
 const source: GraphNode = {
   id: 'extract',
@@ -70,4 +70,45 @@ test('removing edges keeps other port choices and clears the final stale port', 
   assert.deepEqual(nodes[1]?.ports, { extract: ports });
   nodes = disconnectEdge(nodes, 'extract', 'convert');
   assert.deepEqual(nodes, [source, convert]);
+});
+
+test('File can feed OCR and LLM nodes, accepts no input and cannot feed other operations', () => {
+  const file: GraphNode = { ...convert, operation: 'file', id: 'input' };
+  const ocr = { ...source, id: 'ocr', connectorId: 'ocr' };
+  const rest = { ...source, id: 'rest', connectorId: 'rest' };
+  const provider = (id: string) => {
+    if (id === 'ocr') return { providerType: 'azure_document_intelligence' };
+    if (id === 'llm') return { providerType: 'openai' };
+    if (id === 'rest') return { providerType: 'web_request' };
+    return undefined;
+  };
+  const nodes = [file, source, ocr, rest, display, convert];
+  assert.equal(connectionRefusal(nodes, 'input', 'ocr', provider), null);
+  assert.equal(connectionRefusal(nodes, 'input', 'extract', provider), null);
+  assert.equal(
+    connectionRefusal(nodes, 'extract', 'input', provider),
+    'File cannot take an input.'
+  );
+  for (const target of ['display', 'convert', 'rest']) {
+    assert.equal(
+      connectionRefusal(nodes, 'input', target, provider),
+      'File connects only to OCR or LLM nodes.'
+    );
+  }
+  const wired = connectNodes(nodes, 'input', 'ocr');
+  assert.equal(
+    connectionRefusal(wired, 'input', 'ocr', provider),
+    'This connection already exists.'
+  );
+  assert.equal(
+    connectionRefusal(wired, 'extract', 'ocr', provider),
+    'OCR nodes cannot take upstream inputs.'
+  );
+});
+
+test('File, Display and TOON conversion use the same badge in each editor', () => {
+  assert.equal(operationLabel({ operation: 'file' }), 'File');
+  assert.equal(operationLabel({ operation: 'display', displayId: 3 }), 'Display #3');
+  assert.equal(operationLabel({ operation: 'toon-json' }), 'TOON → JSON');
+  assert.equal(operationLabel(source), undefined);
 });

@@ -9,7 +9,9 @@
 
   let open = $state(false);
   let query = $state('');
+  const hasFile = $derived(graphEditorStore.draft?.nodes.some((node) => node.operation === 'file'));
   const items = $derived([
+    { value: 'file', label: 'File', type: 'Built-in' },
     ...connectorSelectItems(),
     { value: 'toon-json', label: 'TOON → JSON', type: 'Built-in' },
     { value: 'display', label: 'Display', type: 'Built-in' }
@@ -51,14 +53,14 @@
           <button
             class="dd-opt"
             type="button"
-            disabled={graphEditorStore.saving}
+            disabled={graphEditorStore.saving || (item.value === 'file' && hasFile)}
             onclick={() => {
               open = false;
               addGraphNodeFromConnector(item.value);
             }}
           >
             <span>{item.label}</span>
-            <Pill>{item.type}</Pill>
+            <Pill>{item.type}{item.value === 'file' && hasFile ? ' · Added' : ''}</Pill>
           </button>
         {:else}
           <p class="note" role="status">No matching nodes.</p>

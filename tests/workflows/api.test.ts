@@ -278,7 +278,9 @@ describe('Workflow operation payloads', () => {
   };
 
   it('round-trips operation settings and omits absent Connector fields', async () => {
-    const saved = { ...workflow, nodes: [source, operation, display] };
+    const file = { id: 'f', name: 'File', connectorId: '', operation: 'file', inputNodeIds: [] };
+    const input = { ...source, inputNodeIds: ['f'] };
+    const saved = { ...workflow, nodes: [input, operation, display, file] };
     mock.method(globalThis, 'fetch', async (url: string, init?: RequestInit) => {
       assert.match(String(url), /\/api\/v1\/workflows$/);
       assert.equal(init?.method, 'POST');
@@ -293,7 +295,7 @@ describe('Workflow operation payloads', () => {
     const nodes = await createWorkflow(' Invoices ', [
       {
         ...NODE,
-        ...source,
+        ...input,
         name: ' Extract ',
         modelId: ' model ',
         promptId: ' p1 ',
@@ -310,7 +312,8 @@ describe('Workflow operation payloads', () => {
         ...display,
         operation: 'display',
         ports: { convert: { source: 'right', target: 'left' } }
-      }
+      },
+      { ...NODE, ...file, operation: 'file' }
     ]);
     assert.deepEqual(nodes, saved);
     assert.equal(draftFromSaved(nodes)[2]?.inactive, false);
@@ -435,6 +438,7 @@ describe('Workflow Probe protocol', () => {
       [504, 'The Workflow Probe timed out.'],
       [500, 'Goldfin is unavailable right now. Try again.'],
       [413, 'Request is too large.'],
+      [415, 'Choose a PDF, JPEG or PNG. Use DOCX only with OCR, and UTF-8 text only with LLMs.'],
       [422, 'Invalid Workflow Probe request.']
     ] as const) {
       mock.restoreAll();

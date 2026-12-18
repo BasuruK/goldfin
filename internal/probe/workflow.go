@@ -103,6 +103,10 @@ func (h *workflowHandler) serveWorkflowProbe(w http.ResponseWriter, r *http.Requ
 		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"message": "Could not run the Workflow Probe."})
 		return
 	}
+	doc, ok := prepareDocument(w, wf.Nodes, document, documentMIME)
+	if !ok {
+		return
+	}
 	routeBudget := workflowRouteBudget(len(order))
 	routeDeadline := time.Now().Add(routeBudget)
 	rc := http.NewResponseController(w)
@@ -110,7 +114,7 @@ func (h *workflowHandler) serveWorkflowProbe(w http.ResponseWriter, r *http.Requ
 	_ = rc.SetWriteDeadline(routeDeadline)
 
 	includeNodeOutputs := r.Header.Get("Goldfin-Node-Outputs") == "true"
-	results, runErr := h.runWorkflowNodes(r.Context(), wf, order, document, documentMIME, includeNodeOutputs)
+	results, runErr := h.runWorkflowNodes(r.Context(), wf, order, doc, includeNodeOutputs)
 	if runErr != nil {
 		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"message": "Could not run the Workflow Probe."})
 		return
@@ -118,7 +122,7 @@ func (h *workflowHandler) serveWorkflowProbe(w http.ResponseWriter, r *http.Requ
 	writeJSON(w, http.StatusOK, workflowProbeResponse{WorkflowID: workflowID, Nodes: results})
 }
 
-func (h *workflowHandler) runWorkflowNodes(ctx context.Context, wf storedWorkflow, order []string, document []byte, documentMIME string, includeNodeOutputs bool) ([]workflowNodeProbe, error) {
+func (h *workflowHandler) runWorkflowNodes(ctx context.Context, wf storedWorkflow, order []string, doc workflowDocument, includeNodeOutputs bool) ([]workflowNodeProbe, error) {
 	byID := make(map[string]workflow.Node, len(wf.Nodes))
 	names := make(map[string]string, len(wf.Nodes))
 	hasDisplays := false
@@ -129,10 +133,13 @@ func (h *workflowHandler) runWorkflowNodes(ctx context.Context, wf storedWorkflo
 		hasDisplays = hasDisplays || node.Operation == workflow.Display
 	}
 	outputs := make(map[string]string, len(order))
+	if doc.mimeType == "text/plain" {
+		outputs[doc.sourceID] = string(doc.data)
+	}
 	stopped := make(map[string]string)
 	results := make([]workflowNodeProbe, 0, len(order))
 	for _, nodeID := range order {
-		item, err := h.runWorkflowNode(ctx, nodeID, byID[nodeID], names, outputs, stopped, document, documentMIME)
+		item, err := h.runWorkflowNode(ctx, nodeID, byID[nodeID], names, outputs, stopped, doc)
 		if err != nil {
 			return nil, err
 		}
@@ -140,7 +147,7 @@ func (h *workflowHandler) runWorkflowNodes(ctx context.Context, wf storedWorkflo
 		if item.Status == "failed" {
 			break
 		}
-		if item.Status == "completed" || item.Status == "incomplete" {
+		if item.Kind != workflow.File {
 			outputs[nodeID] = item.Text
 			stopped[nodeID] = item.StopReason
 		}
@@ -151,7 +158,7 @@ func (h *workflowHandler) runWorkflowNodes(ctx context.Context, wf storedWorkflo
 	return results, nil
 }
 
-func (h *workflowHandler) runWorkflowNode(ctx context.Context, nodeID string, node workflow.Node, names, outputs, stopped map[string]string, document []byte, documentMIME string) (workflowNodeProbe, error) {
+func (h *workflowHandler) runWorkflowNode(ctx context.Context, nodeID string, node workflow.Node, names, outputs, stopped map[string]string, doc workflowDocument) (workflowNodeProbe, error) {
 	connectorID := strings.TrimSpace(node.ConnectorID)
 	modelID := strings.TrimSpace(node.ModelID)
 	started := time.Now()
@@ -170,15 +177,17 @@ func (h *workflowHandler) runWorkflowNode(ctx context.Context, nodeID string, no
 	}
 	item := workflowNodeProbe{NodeID: nodeID, NodeName: names[nodeID], ModelID: modelID, Kind: kind}
 	switch kind {
+	case workflow.File:
+		item.Status = "completed"
 	case workflow.Convert, workflow.Display:
 		source := strings.TrimSpace(node.InputNodeIDs[0])
 		item = runOperation(node, item, outputs[source], stopped[source])
 		item.DurationMs = time.Since(started).Milliseconds()
 	case workflow.KindOCR:
-		item = h.runOCRNode(ctx, document, documentMIME, item, started, connectorID, modelID)
+		item = h.runOCRNode(ctx, doc.data, doc.mimeType, item, started, connectorID, modelID)
 	case workflow.KindLLM:
-		input := joinNodeInputs(node, outputs, names)
-		item = h.runLLMNode(ctx, item, started, connectorID, modelID, input, strings.TrimSpace(node.PromptID))
+		input, attachment := doc.llmInput(node, outputs, names)
+		item = h.runLLMNode(ctx, item, started, connectorID, modelID, input, strings.TrimSpace(node.PromptID), attachment)
 	default:
 		item = failedWorkflowNode(nodeID, names[nodeID], modelID, started)
 	}
@@ -306,7 +315,7 @@ func (h *workflowHandler) runOCRNode(ctx context.Context, document []byte, docum
 	return item
 }
 
-func (h *workflowHandler) runLLMNode(ctx context.Context, item workflowNodeProbe, started time.Time, connectorID, modelID, input, promptID string) workflowNodeProbe {
+func (h *workflowHandler) runLLMNode(ctx context.Context, item workflowNodeProbe, started time.Time, connectorID, modelID, input, promptID string, attachment llm.Document) workflowNodeProbe {
 	resolveCtx, resolveCancel := context.WithTimeout(ctx, llmResolveBudget)
 	cfg, promptVersion, err := h.llm.resolve(resolveCtx, connectorID, modelID, &promptID)
 	resolveCancel()
@@ -322,6 +331,7 @@ func (h *workflowHandler) runLLMNode(ctx context.Context, item workflowNodeProbe
 	}
 	execCtx, execCancel := context.WithTimeout(ctx, llm.CompletionBudget)
 	defer execCancel()
+	cfg.Document = attachment
 	result, err := h.llm.executor.Complete(execCtx, cfg, input)
 	if err != nil {
 		item.Status = "failed"
@@ -391,11 +401,6 @@ func readWorkflowDocument(w http.ResponseWriter, r *http.Request) ([]byte, strin
 		}
 	}
 	if !documentSeen || len(document) == 0 {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"message": "Invalid Workflow Probe request."})
-		return nil, "", errInvalidProbeRequest
-	}
-	documentMIME = normalizeDocumentMIME(documentMIME, document)
-	if documentMIME == "" {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"message": "Invalid Workflow Probe request."})
 		return nil, "", errInvalidProbeRequest
 	}

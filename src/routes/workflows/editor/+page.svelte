@@ -27,7 +27,7 @@
     Tabs
   } from '$goldfin/lib/index.js';
   import MarkdownField from '#lib/MarkdownField.svelte';
-  import { DOCUMENT_ACCEPT, validateDocument } from '#lib/ocr/documents.js';
+  import { DOCUMENT_ACCEPT, MAX_DOCUMENT_BYTES, validateDocument } from '#lib/ocr/documents.js';
   import GraphCanvas from '#lib/GraphCanvas.svelte';
   import { seedMissingPositions, type GraphPosition } from '#lib/graph-model.ts';
   import {
@@ -40,6 +40,7 @@
   import { layeredLayout } from '#lib/workflows/graph.ts';
   import { validateWorkflowGraph } from '#lib/workflows/graph.ts';
   import {
+    chooseDocument,
     disposeWorkflowsPage,
     loadWorkflowPage,
     nodeLabel,
@@ -168,9 +169,20 @@
     return workflowStore.connectors.find((connector) => connector.id === connectorId);
   }
 
-  const documentValidation = $derived(
-    workflowStore.probeDocument ? validateDocument(workflowStore.probeDocument) : null
-  );
+  const fileNode = $derived(workflowStore.draft?.nodes.find((node) => node.operation === 'file'));
+  let fileDrop: { browse: () => void };
+  const documentValidation = $derived.by(() => {
+    const file = workflowStore.probeDocument;
+    if (!file) return null;
+    if (!fileNode) return validateDocument(file);
+    if (!file.size) return 'Choose a file that is not empty.';
+    return file.size > MAX_DOCUMENT_BYTES ? 'Choose a file up to 30 MB.' : null;
+  });
+
+  function browseDocument() {
+    probeOpen = true;
+    fileDrop.browse();
+  }
 
   const graphValidation = $derived.by(() => {
     const draft = workflowStore.draft;
@@ -257,6 +269,9 @@
       } else if (failedNode) {
         outcomes[id] = { tone: 'muted', text: 'Not reached' };
       }
+    }
+    if (fileNode && workflowStore.probeDocument) {
+      outcomes[fileNode.id] = { tone: 'muted', text: workflowStore.probeDocument.name };
     }
     return outcomes;
   });
@@ -378,7 +393,10 @@
     return node.inputNodeIds
       .map((fromId) => {
         const name = nodeLabel(fromId);
-        const text = probeByNodeId[fromId]?.text ?? '';
+        const text =
+          (fromId === fileNode?.id
+            ? workflowStore.probeDocument?.name
+            : probeByNodeId[fromId]?.text) ?? '';
         return `## ${name}\n\n${text}`;
       })
       .join('\n\n');
@@ -480,6 +498,21 @@
     setModelPrice(key, 'output', '');
   }
 </script>
+
+{#snippet documentPicker()}
+  <FileDrop
+    bind:this={fileDrop}
+    bind:file={() => workflowStore.probeDocument, chooseDocument}
+    accept={fileNode ? '' : DOCUMENT_ACCEPT}
+    label={fileNode?.name ?? 'Document'}
+    name={fileNode ? 'Choose a file' : 'Choose a Document'}
+    description={fileNode ? 'Browse or drop one file · up to 30 MB' : undefined}
+    disabled={workflowStore.probeBusy}
+  />
+  {#if documentValidation}
+    <p class="note error" role="alert">{documentValidation}</p>
+  {/if}
+{/snippet}
 
 {#snippet compactRun()}
   {#if !probeOpen}
@@ -605,21 +638,16 @@
           <h2 class="wf-col-title">Probe</h2>
         </header>
         <div class="wf-probe-body">
-          <FileDrop
-            bind:file={workflowStore.probeDocument}
-            accept={DOCUMENT_ACCEPT}
-            label="Document"
-            name="Choose a Document"
-            disabled={workflowStore.probeBusy}
-          />
-          {#if documentValidation}
-            <p class="note error" role="alert">{documentValidation}</p>
+          {#if !fileNode}
+            {@render documentPicker()}
           {/if}
 
           <FieldGroup label="What runs" aside={nodeCount}>
             {#each executionIds as nodeId (nodeId)}
               {@const node = workflowStore.draft?.nodes.find((n) => n.id === nodeId)}
-              {#if node}
+              {#if node?.operation === 'file'}
+                {@render documentPicker()}
+              {:else if node}
                 {@const detail = whatRunsValue(node)}
                 <div class="wf-step">
                   <Pill>
@@ -943,16 +971,20 @@
                       <section class="wf-input-section">
                         <h3 class="wf-input-head">
                           <span class="wf-kind">
-                            {badgeForConnector(
-                              connectorById(
-                                workflowStore.draft?.nodes.find((n) => n.id === fromId)
-                                  ?.connectorId ?? ''
-                              )
-                            )}
+                            {fromId === fileNode?.id
+                              ? 'File'
+                              : badgeForConnector(
+                                  connectorById(
+                                    workflowStore.draft?.nodes.find((n) => n.id === fromId)
+                                      ?.connectorId ?? ''
+                                  )
+                                )}
                           </span>
                           {nodeLabel(fromId)}
                         </h3>
-                        {#if upstream?.text}
+                        {#if fromId === fileNode?.id}
+                          <p class="note">{workflowStore.probeDocument?.name}</p>
+                        {:else if upstream?.text}
                           <MarkdownField fill value={upstream.text} class="embedded wf-md" />
                         {:else}
                           <p class="note">No output from this node.</p>
@@ -1103,6 +1135,7 @@
                   outcomes={dagOutcomes}
                   sinkIds={workflowStore.probeSinkIds}
                   onselect={selectNode}
+                  onchoosefile={fileNode && !workflowStore.probeBusy ? browseDocument : undefined}
                   onstatus={(id: string) => {
                     statusId = id;
                   }}

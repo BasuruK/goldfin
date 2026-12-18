@@ -19,6 +19,7 @@
     GRAPH_NODE_HEIGHT,
     GRAPH_NODE_WIDTH,
     badgeForConnector,
+    operationLabel,
     graphEdges,
     seedMissingPositions,
     type GraphNode,
@@ -35,6 +36,7 @@
     sinkIds = {},
     onselect,
     onstatus,
+    onchoosefile,
     editable = false,
     label = 'Workflow graph',
     connectRefusal,
@@ -51,6 +53,7 @@
     sinkIds?: Record<string, true>;
     onselect?: (id: string) => void;
     onstatus?: (id: string) => void;
+    onchoosefile?: () => void;
     editable?: boolean;
     label?: string;
     connectRefusal?: (sourceId: string, targetId: string) => string | null;
@@ -68,8 +71,8 @@
   type CanvasNode = Node<GraphNodeCardData, 'graph'>;
 
   function badgeFor(node: GraphNode): string {
-    if (node.operation === 'display') return 'Display #' + node.displayId;
-    if (node.operation === 'toon-json') return 'TOON → JSON';
+    const operation = operationLabel(node);
+    if (operation) return operation;
     const connectorId = node.connectorId;
     const connector = connectorById(connectorId);
     if (!connector) return 'No Connector';
@@ -99,6 +102,7 @@
           targetPosition: Position.Top,
           data: {
             onstatus,
+            onchoosefile: node.operation === 'file' ? onchoosefile : undefined,
             nodeId: node.id,
             name: node.name.trim() || 'Unnamed',
             badge: badgeFor(node),

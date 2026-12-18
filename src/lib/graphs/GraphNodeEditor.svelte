@@ -1,7 +1,7 @@
 <script lang="ts">
   import { Button, Icon, Input, Pill, Select, Switch, Tabs } from '$goldfin/lib/index.js';
   import { enabledModelIds } from '../llm/api.ts';
-  import { graphEdges, isSide, type Ports } from '../graph-model.ts';
+  import { graphEdges, isSide, operationLabel, type Ports } from '../graph-model.ts';
   import {
     badgeForConnector,
     connectorShowsModels,
@@ -31,13 +31,7 @@
     label: value === 'text' ? 'Text' : value.toUpperCase()
   }));
   const sides = ['top', 'right', 'bottom', 'left'].map((value) => ({ value, label: value }));
-  const badge = $derived(
-    node.operation === 'display'
-      ? 'Display #' + node.displayId
-      : node.operation === 'toon-json'
-        ? 'TOON → JSON'
-        : badgeForConnector(connector)
-  );
+  const badge = $derived(operationLabel(node) ?? badgeForConnector(connector));
 
   function setFormat(format: string) {
     if (format === 'text' || format === 'json' || format === 'toon')
@@ -79,7 +73,13 @@
       maxlength={80}
       bind:value={() => node.name, (name: string) => patchGraphNode(node.id, { name })}
     />
-    {#if node.operation === 'display'}
+    {#if node.operation === 'file'}
+      <p>Choose the Document in Workflows. Connect this File to one or more OCR or LLM nodes.</p>
+      <p>
+        OCR accepts PDF, JPEG, PNG and DOCX. LLMs accept UTF-8 text. PDF and image support varies by
+        model.
+      </p>
+    {:else if node.operation === 'display'}
       <Switch
         label="Active"
         bind:checked={
@@ -181,6 +181,8 @@
           value={sampleFor(node)}
           oninput={(event) => setSample(node.id, event.currentTarget.value)}></textarea>
       </label>
+    {:else if node.operation === 'file'}
+      <p>Check paths checks wiring without a Document.</p>
     {:else}
       <p>Uses the upstream sample.</p>
     {/if}
