@@ -47,7 +47,7 @@ func isUTF8Text(header string, data []byte) bool {
 		return false
 	}
 	return bytes.IndexFunc(data, func(r rune) bool {
-		return unicode.IsControl(r) && r != '\n' && r != '\t' && r != '\r'
+		return unicode.IsControl(r) && r != '\n' && r != '\t' && r != '\r' && r != '\f'
 	}) < 0
 }
 

@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -24,31 +25,34 @@ func fileLLM(t *testing.T, h http.Handler, inputs string) string {
 }
 
 func TestWorkflowFilePassesUTF8OnlyToLLM(t *testing.T) {
-	const document = "  Mjöl: 五\r\n"
-	h := newHandler(t, roundTripFunc(func(r *http.Request) (*http.Response, error) {
-		var payload struct{ Input string }
-		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil || payload.Input != document {
-			t.Fatalf("LLM input %q, error %v", payload.Input, err)
-		}
-		return response(http.StatusOK, []byte(testLLMSuccessBody)), nil
-	}))
-	id := createWorkflow(t, h, `{"name":"Read text","nodes":[`+fileSource+`,`+fileLLM(t, h, `"f"`)+`]}`)
-	req := workflowProbeRequest(t, id, []byte(document), "text/plain; charset=utf-8")
-	req.Header.Set("Goldfin-Node-Outputs", "true")
-	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, req)
-	var result struct {
-		Nodes []struct {
-			Kind, Status string
-			Text         *string
-		}
-	}
-	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &result) != nil || len(result.Nodes) != 2 {
-		t.Fatalf("probe: %d %s", rec.Code, rec.Body.String())
-	}
-	file := result.Nodes[0]
-	if file.Kind != "file" || file.Status != "completed" || file.Text != nil || result.Nodes[1].Status != "completed" {
-		t.Fatalf("outputs: %s", rec.Body.String())
+	for _, document := range []string{"  Mjöl: 五\r\n", "Page 1\fPage 2\n"} {
+		t.Run(strconv.Quote(document), func(t *testing.T) {
+			h := newHandler(t, roundTripFunc(func(r *http.Request) (*http.Response, error) {
+				var payload struct{ Input string }
+				if err := json.NewDecoder(r.Body).Decode(&payload); err != nil || payload.Input != document {
+					t.Fatalf("LLM input %q, error %v", payload.Input, err)
+				}
+				return response(http.StatusOK, []byte(testLLMSuccessBody)), nil
+			}))
+			id := createWorkflow(t, h, `{"name":"Read text","nodes":[`+fileSource+`,`+fileLLM(t, h, `"f"`)+`]}`)
+			req := workflowProbeRequest(t, id, []byte(document), "text/plain; charset=utf-8")
+			req.Header.Set("Goldfin-Node-Outputs", "true")
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, req)
+			var result struct {
+				Nodes []struct {
+					Kind, Status string
+					Text         *string
+				}
+			}
+			if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &result) != nil || len(result.Nodes) != 2 {
+				t.Fatalf("probe: %d %s", rec.Code, rec.Body.String())
+			}
+			file := result.Nodes[0]
+			if file.Kind != "file" || file.Status != "completed" || file.Text != nil || result.Nodes[1].Status != "completed" {
+				t.Fatalf("outputs: %s", rec.Body.String())
+			}
+		})
 	}
 }
 
