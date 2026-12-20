@@ -952,7 +952,7 @@ test('What runs handles worst case data and missing model details', async ({ pag
     }))
   );
   const group = page.getByLabel('Probe panel').locator('section.section-group').first();
-  for (const [i, nodes] of cases.entries()) {
+  for (const i of cases.keys()) {
     await page.goto('/workflows/editor/?id=case' + i);
     await expect(group).toBeVisible();
     if (i === 1) {
