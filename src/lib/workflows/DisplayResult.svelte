@@ -117,14 +117,10 @@
             ''}</pre>
       {/if}
     </div>
-    <div
+    <button
+      type="button"
       class="grip"
-      role="separator"
-      aria-orientation="horizontal"
       aria-label={`Resize ${display.name} output`}
-      aria-valuemin={MIN_BODY}
-      aria-valuenow={Math.round(bodyHeight)}
-      tabindex="0"
       title="Drag or use the arrow keys to resize. Double-click to fit the content."
       onpointerdown={startResize}
       onpointermove={resize}
@@ -134,7 +130,7 @@
       ondblclick={() => (size = null)}
     >
       <span></span>
-    </div>
+    </button>
   {/if}
 </article>
 
@@ -181,6 +177,10 @@
   }
   .grip {
     flex: none;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    inline-size: 100%;
     display: grid;
     place-items: center;
     block-size: 14px;

@@ -924,7 +924,7 @@ test('a Display view fits its content, stays inside the Result column and resize
   expect(full).toBeGreaterThan(600);
   expect(await output.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(1);
 
-  const grip = first.getByRole('separator', { name: 'Resize Result 1 output' });
+  const grip = first.getByRole('button', { name: 'Resize Result 1 output' });
   await grip.focus();
   await page.keyboard.press('ArrowUp');
   expect(await height()).toBeCloseTo(full - 48, 0);
