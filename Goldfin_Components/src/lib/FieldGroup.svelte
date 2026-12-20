@@ -36,8 +36,17 @@
 {/if}
 
 <style>
-  .section-group { display: flex; flex-direction: column; gap: 10px; }
-  .section-group-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+  .section-group {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .section-group-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 8px;
+  }
   .section-group-head .asideline {
     display: flex;
     align-items: center;
