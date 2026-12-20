@@ -1029,6 +1029,9 @@ test('bottom drawer resizes, stays centered and leaves room for Results', async 
   };
   await expect(divider).toHaveAttribute('aria-expanded', 'false');
   expect((await panel.boundingBox())!.x).toBeLessThan((await result.boundingBox())!.x);
+  const mark = (await divider.locator('.wf-grip-mark').boundingBox())!;
+  const column = (await result.boundingBox())!;
+  expect(Math.abs(mark.x + mark.width / 2 - (column.x + column.width / 2))).toBeLessThan(1);
   const box = (await divider.boundingBox())!;
   await page.mouse.move(box.x + box.width / 2, box.y + 20);
   await page.mouse.down();

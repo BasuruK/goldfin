@@ -1235,6 +1235,7 @@
     border-block-start: 1px solid var(--uline);
   }
   .wf-drawer-bar {
+    position: relative;
     gap: 8px;
     display: flex;
     align-items: center;
@@ -1256,8 +1257,11 @@
     user-select: none;
     cursor: ns-resize;
   }
+  /* Centered on the bar, which spans the Result column, not on the stretch left of the buttons. */
   .wf-grip-mark {
-    margin-inline: auto;
+    position: absolute;
+    inset: 50% auto auto 50%;
+    translate: -50% -50%;
     inline-size: 44px;
     block-size: 4px;
     border-radius: 4px;
@@ -1273,6 +1277,7 @@
   }
   .wf-chevron {
     display: flex;
+    margin-inline-start: auto;
   }
   .wf-grip[aria-expanded='false'] .wf-chevron {
     rotate: 180deg;
