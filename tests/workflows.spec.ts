@@ -911,6 +911,43 @@ test('cut-off Displays keep the stop reason and original text inside a scrollabl
   expect(await output.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
 });
 
+test('a Display view fits its content, stays inside the Result column and resizes by its bar', async ({
+  page
+}) => {
+  await page.setViewportSize({ width: 1440, height: 1400 });
+  const rows = Array.from({ length: 30 }, (_, i) => `"field${i}": ${i}`).join(',');
+  const first = (await runDisplays(page, `{${rows}}`)).first();
+  const output = first.getByRole('region', { name: 'Result 1 output' });
+  const column = page.getByLabel('Result column');
+  const height = async () => (await output.boundingBox())!.height;
+  const full = await height();
+  expect(full).toBeGreaterThan(600);
+  expect(await output.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(1);
+
+  const grip = first.getByRole('separator', { name: 'Resize Result 1 output' });
+  await grip.focus();
+  await page.keyboard.press('ArrowUp');
+  expect(await height()).toBeCloseTo(full - 48, 0);
+  await grip.dblclick();
+  expect(await height()).toBeCloseTo(full, 0);
+
+  const bar = (await grip.boundingBox())!;
+  await page.mouse.move(bar.x + bar.width / 2, bar.y + 5);
+  await page.mouse.down();
+  await page.mouse.move(bar.x + bar.width / 2, bar.y - 195, { steps: 5 });
+  await page.mouse.up();
+  expect(await height()).toBeCloseTo(full - 200, 0);
+
+  await grip.dblclick();
+  const drawer = page.getByRole('button', { name: /^Nodes/ });
+  await drawer.focus();
+  for (let i = 0; i < 12; i++) await page.keyboard.press('ArrowUp');
+  const squeezed = (await output.boundingBox())!;
+  const area = (await column.boundingBox())!;
+  expect(squeezed.height).toBeLessThan(full);
+  expect(squeezed.y + squeezed.height).toBeLessThanOrEqual(area.y + area.height);
+});
+
 test('What runs handles worst case data and missing model details', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 860 });
   const { workflows } = await mockWorkflowFixtures(page);

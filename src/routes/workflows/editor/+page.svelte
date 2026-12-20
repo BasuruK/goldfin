@@ -1404,7 +1404,10 @@
   .graph-outer {
     overflow: clip;
   }
+  /* A size container, so each Display can fit the height the Nodes drawer leaves. */
   .display-results {
+    container-type: size;
+    flex: 1 1 0;
     display: flex;
     flex-direction: column;
     gap: 24px;
