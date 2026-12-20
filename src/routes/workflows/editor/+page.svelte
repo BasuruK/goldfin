@@ -251,9 +251,6 @@
   );
   const statusNode = $derived(workflowStore.draft?.nodes.find((node) => node.id === statusId));
   const statusItem = $derived(statusId ? probeByNodeId[statusId] : undefined);
-  const nodeCount = $derived(
-    executionIds.length + (executionIds.length === 1 ? ' node' : ' nodes')
-  );
 
   const stale = $derived(probeStale());
 
@@ -642,7 +639,7 @@
             {@render documentPicker()}
           {/if}
 
-          <FieldGroup label="What runs" aside={nodeCount}>
+          <FieldGroup>
             {#each executionIds as nodeId (nodeId)}
               {@const node = workflowStore.draft?.nodes.find((n) => n.id === nodeId)}
               {#if node?.operation === 'file'}
@@ -666,14 +663,6 @@
             {:else}
               <p class="note">No nodes yet.</p>
             {/each}
-          </FieldGroup>
-
-          <FieldGroup label="Sent with the prompt">
-            <ReadRow label="Extras" value="Nothing else" />
-            <p class="field-desc">
-              No output schema, response format, temperature or token limit. Provider defaults
-              apply.
-            </p>
           </FieldGroup>
 
           <FieldGroup label="Model pricing" aside="USD · this browser">

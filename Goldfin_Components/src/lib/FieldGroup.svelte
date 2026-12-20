@@ -25,10 +25,12 @@
   </fieldset>
 {:else}
   <section class="section-group">
-    <div class="section-group-head">
-      <h3 class="label">{label}</h3>
-      {#if aside}<span class="asideline">{aside}</span>{/if}
-    </div>
+    {#if label}
+      <div class="section-group-head">
+        <h3 class="label">{label}</h3>
+        {#if aside}<span class="asideline">{aside}</span>{/if}
+      </div>
+    {/if}
     {@render children?.()}
   </section>
 {/if}
