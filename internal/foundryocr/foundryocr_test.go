@@ -95,20 +95,17 @@ func TestExtractSendsImageURLTypeForJPEGAndPNG(t *testing.T) {
 					t.Fatal(err)
 				}
 				var payload struct {
-					Document struct {
-						Type        string `json:"type"`
-						DocumentURL string `json:"document_url"`
-					} `json:"document"`
+					Document map[string]string `json:"document"`
 				}
 				if json.Unmarshal(body, &payload) != nil {
 					t.Fatal(err)
 				}
-				if payload.Document.Type != tc.typ {
-					t.Errorf("type: %q", payload.Document.Type)
+				if payload.Document["type"] != tc.typ {
+					t.Errorf("type: %q", payload.Document["type"])
 				}
 				want := "data:" + tc.mime + ";base64," + base64.StdEncoding.EncodeToString(document)
-				if payload.Document.DocumentURL != want {
-					t.Errorf("document_url: %q", payload.Document.DocumentURL)
+				if payload.Document[tc.typ] != want {
+					t.Errorf("%s: %q", tc.typ, payload.Document[tc.typ])
 				}
 				return response(http.StatusOK, []byte(`{"pages":[]}`)), nil
 			}))

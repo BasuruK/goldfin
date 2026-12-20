@@ -93,10 +93,8 @@ func (e *Executor) Extract(ctx context.Context, config Config, document Document
 	dataURL := fmt.Sprintf("data:%s;base64,%s", document.MIMEType, base64.StdEncoding.EncodeToString(document.Bytes))
 	body, err := json.Marshal(map[string]any{
 		"model": config.Model,
-		"document": map[string]string{
-			"type":         docType,
-			"document_url": dataURL,
-		},
+		// Mistral reads the data URL from the key named after the chunk type.
+		"document": map[string]string{"type": docType, docType: dataURL},
 	})
 	if err != nil {
 		return Extraction{}, errFailed
