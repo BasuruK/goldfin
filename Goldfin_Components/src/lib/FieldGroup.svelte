@@ -25,17 +25,28 @@
   </fieldset>
 {:else}
   <section class="section-group">
-    <div class="section-group-head">
-      <h3 class="label">{label}</h3>
-      {#if aside}<span class="asideline">{aside}</span>{/if}
-    </div>
+    {#if label}
+      <div class="section-group-head">
+        <h3 class="label">{label}</h3>
+        {#if aside}<span class="asideline">{aside}</span>{/if}
+      </div>
+    {/if}
     {@render children?.()}
   </section>
 {/if}
 
 <style>
-  .section-group { display: flex; flex-direction: column; gap: 10px; }
-  .section-group-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+  .section-group {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .section-group-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 8px;
+  }
   .section-group-head .asideline {
     display: flex;
     align-items: center;

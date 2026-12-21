@@ -988,7 +988,7 @@ test('What runs handles worst case data and missing model details', async ({ pag
       updatedAt: CREATED
     }))
   );
-  const group = page.locator('section.section-group').filter({ hasText: 'What runs' });
+  const group = page.getByLabel('Probe panel').locator('section.section-group').first();
   for (const [i, nodes] of cases.entries()) {
     await page.goto('/workflows/editor/?id=case' + i);
     await expect(group).toBeVisible();
@@ -996,9 +996,7 @@ test('What runs handles worst case data and missing model details', async ({ pag
       await expect(group).toContainText('TOON → JSON');
       await expect(group).toContainText('#1042 · Inactive');
     }
-    await expect(group.locator('.asideline')).toHaveText(
-      nodes.length === 1 ? '1 node' : nodes.length + ' nodes'
-    );
+    await expect(group.locator('.wf-step')).toHaveCount(nodes.length);
     await expect(group).not.toContainText('Unset');
     expect(await group.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
   }
