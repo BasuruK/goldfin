@@ -117,6 +117,7 @@
     position: relative;
     min-block-size: 120px;
     overflow: auto;
+    overscroll-behavior: contain;
     padding: 10px 0;
     border: 1px solid var(--uoutline);
     border-radius: 10px;
@@ -128,12 +129,6 @@
     min-block-size: 0;
   }
   .gf-json-body {
-    max-block-size: 320px;
-    overflow: auto;
-    overscroll-behavior: contain;
-  }
-  .jsonbox.fill .gf-json-body {
-    max-block-size: none;
     overflow: visible;
   }
 </style>
