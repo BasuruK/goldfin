@@ -442,7 +442,7 @@ func TestSavedWorkflowsLinkExistingNodeGraphs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := migrator.Up(ctx); err != nil {
+	if _, err := migrator.UpTo(ctx, 20261215120000); err != nil {
 		t.Fatal(err)
 	}
 	var count int
@@ -461,5 +461,60 @@ func TestSavedWorkflowsLinkExistingNodeGraphs(t *testing.T) {
 	var name string
 	if err := db.QueryRowContext(ctx, "SELECT name FROM workflows WHERE id = 'g'").Scan(&name); err != nil || name != "Invoices" {
 		t.Fatalf("rollback lost Node Graph: %q %v", name, err)
+	}
+}
+
+func TestWorkflowProbesKeepOnePerSavedWorkflow(t *testing.T) {
+	_, db := testdb.New(t)
+	ctx := t.Context()
+	migrateTo(t, db, 20261215120000)
+	if _, err := db.ExecContext(ctx, `INSERT INTO workflows (id, name, nodes_json) VALUES ('g', 'Invoices', '[]')`); err != nil {
+		t.Fatal(err)
+	}
+	const saveWorkflow = `INSERT INTO saved_workflows (id, name, graph_id) VALUES ('daily', 'Daily', 'g')`
+	if _, err := db.ExecContext(ctx, saveWorkflow); err != nil {
+		t.Fatal(err)
+	}
+	migrator, err := migrations.NewSchemaProvider(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := migrator.UpTo(ctx, 20261222120000); err != nil {
+		t.Fatal(err)
+	}
+	const saveProbe = `
+		INSERT INTO workflow_probes (workflow_id, workflow_name, graph_nodes, results, document_name, document_size, duration_ms, finished_at)
+		VALUES ('daily', 'Daily', '[]', '[]', 'invoice.pdf', 12345, 4200, now())`
+	if _, err := db.ExecContext(ctx, saveProbe); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, saveProbe); err == nil {
+		t.Fatal("saved a second Probe for one Workflow")
+	}
+	if _, err := db.ExecContext(ctx, `DELETE FROM saved_workflows WHERE id = 'daily'`); err != nil {
+		t.Fatal(err)
+	}
+	var count int
+	if err := db.QueryRowContext(ctx, "SELECT count(*) FROM workflow_probes").Scan(&count); err != nil || count != 0 {
+		t.Fatalf("expected the Probe to go with its Workflow, got %d: %v", count, err)
+	}
+
+	if _, err := db.ExecContext(ctx, saveWorkflow); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, saveProbe); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := migrator.Down(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.QueryRowContext(ctx, "SELECT count(*) FROM workflow_probes").Scan(&count); err == nil {
+		t.Fatal("workflow_probes survived rollback")
+	}
+	if err := db.QueryRowContext(ctx, "SELECT count(*) FROM saved_workflows").Scan(&count); err != nil || count != 1 {
+		t.Fatalf("rollback lost the saved Workflow, got %d: %v", count, err)
+	}
+	if _, err := migrator.UpTo(ctx, 20261222120000); err != nil {
+		t.Fatal(err)
 	}
 }
