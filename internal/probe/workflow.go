@@ -6,8 +6,10 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"mime"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -17,6 +19,7 @@ import (
 	"github.com/BasuruK/goldfin/internal/secretbox"
 	"github.com/BasuruK/goldfin/internal/workflow"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -25,6 +28,7 @@ const (
 	WorkflowProbePattern   = "POST " + workflowProbePath
 	workflowResolveBudget  = 5 * time.Second
 	workflowUploadRoutePad = 30 * time.Second
+	workflowSaveBudget     = 5 * time.Second
 )
 
 type workflowHandler struct {
@@ -36,6 +40,8 @@ type workflowHandler struct {
 type workflowProbeResponse struct {
 	WorkflowID string              `json:"workflowId"`
 	Nodes      []workflowNodeProbe `json:"nodes"`
+	// Saved is set only for a saved Workflow; nil keeps the Node Graph response without the key.
+	Saved *bool `json:"saved,omitempty"`
 }
 
 type workflowNodeProbe struct {
@@ -76,13 +82,14 @@ func NewWorkflowHandler(pool *pgxpool.Pool, box *secretbox.Box, transport http.R
 }
 
 func (h *workflowHandler) serveWorkflowProbe(w http.ResponseWriter, r *http.Request) {
+	arrived := time.Now()
 	savedID := r.PathValue("savedID")
 	workflowID := strings.TrimSpace(cmp.Or(savedID, r.PathValue("id")))
 	if workflowID == "" {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"message": "Invalid Workflow Probe request."})
 		return
 	}
-	document, documentMIME, err := readWorkflowDocument(w, r)
+	document, documentName, documentMIME, err := readWorkflowDocument(w, r)
 	if err != nil {
 		return
 	}
@@ -113,24 +120,79 @@ func (h *workflowHandler) serveWorkflowProbe(w http.ResponseWriter, r *http.Requ
 	_ = rc.SetReadDeadline(routeDeadline)
 	_ = rc.SetWriteDeadline(routeDeadline)
 
-	includeNodeOutputs := r.Header.Get("Goldfin-Node-Outputs") == "true"
-	results, runErr := h.runWorkflowNodes(r.Context(), wf, order, doc, includeNodeOutputs)
+	results, runErr := h.runWorkflowNodes(r.Context(), wf, order, doc)
 	if runErr != nil {
 		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"message": "Could not run the Workflow Probe."})
 		return
 	}
-	writeJSON(w, http.StatusOK, workflowProbeResponse{WorkflowID: workflowID, Nodes: results})
+	finished := time.Now()
+	response := workflowProbeResponse{WorkflowID: workflowID, Nodes: results}
+	if savedID != "" {
+		// The row keeps what the Workflows page receives, whatever this caller asked for.
+		kept := slices.Clone(results)
+		clearHiddenWorkflowOutputs(kept, wf.Nodes, true)
+		saved := h.saveProbe(r.Context(), savedWorkflowProbe{
+			workflowID: workflowID, workflow: wf, results: kept,
+			documentName: documentName, documentSize: len(document),
+			duration: finished.Sub(arrived), finishedAt: finished,
+		})
+		response.Saved = &saved
+	}
+	clearHiddenWorkflowOutputs(results, wf.Nodes, r.Header.Get("Goldfin-Node-Outputs") == "true")
+	writeJSON(w, http.StatusOK, response)
 }
 
-func (h *workflowHandler) runWorkflowNodes(ctx context.Context, wf storedWorkflow, order []string, doc workflowDocument, includeNodeOutputs bool) ([]workflowNodeProbe, error) {
+type savedWorkflowProbe struct {
+	workflowID   string
+	workflow     storedWorkflow
+	results      []workflowNodeProbe
+	documentName string
+	documentSize int
+	duration     time.Duration
+	finishedAt   time.Time
+}
+
+// saveProbe replaces the Workflow's latest Probe and reports whether it was written.
+// ponytail: the last write wins; compare finished_at in the upsert if overlapping Probes ever land out of order.
+func (h *workflowHandler) saveProbe(ctx context.Context, p savedWorkflowProbe) bool {
+	// A stopped Probe can surface as a failed node, so the request says whether it was stopped.
+	if ctx.Err() != nil {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(ctx, workflowSaveBudget)
+	defer cancel()
+	results, err := json.Marshal(p.results)
+	if err == nil {
+		_, err = h.pool.Exec(ctx, `INSERT INTO workflow_probes
+ (workflow_id, workflow_name, graph_nodes, results, document_name, document_size, duration_ms, finished_at)
+ VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+ ON CONFLICT (workflow_id) DO UPDATE SET workflow_name=EXCLUDED.workflow_name, graph_nodes=EXCLUDED.graph_nodes,
+ results=EXCLUDED.results, document_name=EXCLUDED.document_name, document_size=EXCLUDED.document_size,
+ duration_ms=EXCLUDED.duration_ms, finished_at=EXCLUDED.finished_at`,
+			p.workflowID, p.workflow.Name, p.workflow.NodesJSON, results,
+			p.documentName, p.documentSize, p.duration.Milliseconds(), p.finishedAt)
+	}
+	if err != nil {
+		// Only the SQLSTATE: the error text can quote extracted text or the file name.
+		var pgErr *pgconn.PgError
+		sqlstate := ""
+		if errors.As(err, &pgErr) {
+			sqlstate = pgErr.Code
+		}
+		slog.Error("could not save the latest Probe", "workflowId", p.workflowID, "sqlstate", sqlstate,
+			"timedOut", errors.Is(err, context.DeadlineExceeded))
+		return false
+	}
+	return true
+}
+
+func (h *workflowHandler) runWorkflowNodes(ctx context.Context, wf storedWorkflow, order []string, doc workflowDocument) ([]workflowNodeProbe, error) {
 	byID := make(map[string]workflow.Node, len(wf.Nodes))
 	names := make(map[string]string, len(wf.Nodes))
-	hasDisplays := false
 	for _, node := range wf.Nodes {
 		id := strings.TrimSpace(node.ID)
 		byID[id] = node
 		names[id] = strings.TrimSpace(node.Name)
-		hasDisplays = hasDisplays || node.Operation == workflow.Display
 	}
 	outputs := make(map[string]string, len(order))
 	if doc.mimeType == "text/plain" {
@@ -151,9 +213,6 @@ func (h *workflowHandler) runWorkflowNodes(ctx context.Context, wf storedWorkflo
 			outputs[nodeID] = item.Text
 			stopped[nodeID] = item.StopReason
 		}
-	}
-	if hasDisplays {
-		clearHiddenWorkflowOutputs(results, byID, includeNodeOutputs)
 	}
 	return results, nil
 }
@@ -201,7 +260,15 @@ func failedWorkflowNode(nodeID, nodeName, modelID string, started time.Time) wor
 	}
 }
 
-func clearHiddenWorkflowOutputs(results []workflowNodeProbe, byID map[string]workflow.Node, includeNodeOutputs bool) {
+// clearHiddenWorkflowOutputs blanks outputs per caller, and only in a graph with Displays.
+func clearHiddenWorkflowOutputs(results []workflowNodeProbe, nodes []workflow.Node, includeNodeOutputs bool) {
+	if !slices.ContainsFunc(nodes, func(n workflow.Node) bool { return n.Operation == workflow.Display }) {
+		return
+	}
+	byID := make(map[string]workflow.Node, len(nodes))
+	for _, node := range nodes {
+		byID[strings.TrimSpace(node.ID)] = node
+	}
 	for i := range results {
 		node := byID[results[i].NodeID]
 		visible := includeNodeOutputs
@@ -225,26 +292,26 @@ func workflowRouteBudget(nodeCount int) time.Duration {
 var errWorkflowMissing = errors.New("workflow not found")
 
 type storedWorkflow struct {
-	Name  string
-	Nodes []workflow.Node
+	Name      string
+	Nodes     []workflow.Node
+	NodesJSON []byte // as loaded, so a saved Probe keeps the graph that ran
 }
 
 func (h *workflowHandler) loadWorkflow(ctx context.Context, id string, linked bool) (storedWorkflow, error) {
 	var wf storedWorkflow
-	var nodesJSON []byte
 	query := `SELECT name, nodes_json FROM workflows WHERE id = $1`
 	if linked {
 		query = `SELECT w.name, g.nodes_json FROM saved_workflows w
  JOIN workflows g ON g.id=w.graph_id WHERE w.id=$1`
 	}
-	err := h.pool.QueryRow(ctx, query, id).Scan(&wf.Name, &nodesJSON)
+	err := h.pool.QueryRow(ctx, query, id).Scan(&wf.Name, &wf.NodesJSON)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return storedWorkflow{}, errWorkflowMissing
 	}
 	if err != nil {
 		return storedWorkflow{}, err
 	}
-	if err := json.Unmarshal(nodesJSON, &wf.Nodes); err != nil {
+	if err := json.Unmarshal(wf.NodesJSON, &wf.Nodes); err != nil {
 		return storedWorkflow{}, err
 	}
 	return wf, nil
@@ -358,20 +425,21 @@ func (h *workflowHandler) runLLMNode(ctx context.Context, item workflowNodeProbe
 	return item
 }
 
-func readWorkflowDocument(w http.ResponseWriter, r *http.Request) ([]byte, string, error) {
+// readWorkflowDocument returns the Document, its base file name and its media type.
+func readWorkflowDocument(w http.ResponseWriter, r *http.Request) ([]byte, string, string, error) {
 	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if err != nil || !strings.HasPrefix(mediaType, "multipart/form-data") {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"message": "Invalid Workflow Probe request."})
-		return nil, "", errInvalidProbeRequest
+		return nil, "", "", errInvalidProbeRequest
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, maxDocumentBytes+maxMultipartOverhead)
 	reader, err := r.MultipartReader()
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"message": "Invalid Workflow Probe request."})
-		return nil, "", errInvalidProbeRequest
+		return nil, "", "", errInvalidProbeRequest
 	}
 	var document []byte
-	var documentMIME string
+	var documentName, documentMIME string
 	documentSeen := false
 	for {
 		part, err := reader.NextPart()
@@ -380,31 +448,34 @@ func readWorkflowDocument(w http.ResponseWriter, r *http.Request) ([]byte, strin
 		}
 		if err != nil {
 			rejectWorkflowDocument(w, err)
-			return nil, "", err
+			return nil, "", "", err
 		}
 		switch part.FormName() {
 		case "document":
 			if documentSeen {
 				writeJSON(w, http.StatusBadRequest, map[string]string{"message": "Invalid Workflow Probe request."})
-				return nil, "", errInvalidProbeRequest
+				return nil, "", "", errInvalidProbeRequest
 			}
 			documentSeen = true
+			// FileName drops only this platform's separators; a Windows client's path must go too.
+			documentName = part.FileName()
+			documentName = documentName[strings.LastIndexByte(documentName, '\\')+1:]
 			documentMIME = strings.TrimSpace(part.Header.Get("Content-Type"))
 			document, err = readBoundedBytes(part, maxDocumentBytes)
 		default:
 			writeJSON(w, http.StatusBadRequest, map[string]string{"message": "Invalid Workflow Probe request."})
-			return nil, "", errInvalidProbeRequest
+			return nil, "", "", errInvalidProbeRequest
 		}
 		if err != nil {
 			rejectWorkflowDocument(w, err)
-			return nil, "", err
+			return nil, "", "", err
 		}
 	}
 	if !documentSeen || len(document) == 0 {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"message": "Invalid Workflow Probe request."})
-		return nil, "", errInvalidProbeRequest
+		return nil, "", "", errInvalidProbeRequest
 	}
-	return document, documentMIME, nil
+	return document, documentName, documentMIME, nil
 }
 
 var errInvalidProbeRequest = errors.New("invalid workflow probe request")
