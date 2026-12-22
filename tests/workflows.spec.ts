@@ -1347,6 +1347,55 @@ test('File chooses one Document for this Workflow and accepts UTF-8 input', asyn
   await expect(page.getByText('empty.bin')).toHaveCount(0);
 });
 
+const STALE = /Workflow changed since this Probe/;
+
+for (const { change, promptVersion, removed } of [
+  { change: 'a node that ran has left the Node Graph', promptVersion: 1, removed: true },
+  { change: 'a node that ran has a newer Prompt version', promptVersion: 2, removed: false }
+]) {
+  test(`marks a restored Probe stale when ${change}`, async ({ page }) => {
+    const errors: Error[] = [];
+    page.on('pageerror', (error) => errors.push(error));
+    const { workflows } = await mockWorkflowFixtures(page);
+    const [ocr, extract] = linearWorkflowNodes();
+    const check = { ...extract!, id: 'n3', name: 'Check', inputNodeIds: ['n2'] };
+    const graphNodes = removed ? [ocr!, extract!, check] : [ocr!, extract!];
+    const results = defaultProbeNodes(graphNodes).map((node) =>
+      node.kind === 'llm' ? { ...node, promptVersion, text: `${node.nodeName} output` } : node
+    );
+    await page.route('**/api/v1/saved-workflows/**/probe', (route) =>
+      route.fulfill({
+        json: {
+          probe: {
+            workflowId: 'w1',
+            workflowName: 'Invoices',
+            graphNodes,
+            nodes: results,
+            documentName: 'invoice.pdf',
+            documentSize: 12345,
+            durationMs: 4200,
+            finishedAt: '2026-12-22T15:00:00Z'
+          }
+        }
+      })
+    );
+    await openSeededWorkflow(page, workflows);
+
+    await expect(page.getByText(STALE).first()).toBeVisible();
+    await expect(page.getByText('Extract output').first()).toBeVisible();
+    if (removed) {
+      await openDrawer(page);
+      const graph = page.getByLabel('Workflow graph preview');
+      await expect(graph.getByText(/✓ /)).toHaveCount(2);
+      await page.getByRole('button', { name: 'Timeline' }).click();
+      const timeline = page.getByRole('group', { name: 'Node execution timeline' });
+      await timeline.getByRole('button', { name: /^Check,/ }).click();
+      await expect(page.getByText('Check output').first()).toBeVisible();
+    }
+    assert.deepEqual(errors, []);
+  });
+}
+
 test('restores the saved Probe after a reload', async ({ page }) => {
   const { workflows } = await mockWorkflowFixtures(page);
   const file = {
@@ -1384,7 +1433,7 @@ test('restores the saved Probe after a reload', async ({ page }) => {
 
   saved = {
     workflowId: 'w1',
-    workflowName: 'Monthly',
+    workflowName: 'Invoices',
     graphNodes: nodes,
     nodes: results,
     documentName: 'invoice.pdf',
@@ -1405,6 +1454,8 @@ test('restores the saved Probe after a reload', async ({ page }) => {
   await expect(graph.getByText('Not reached')).toHaveCount(1);
   await graph.getByText('OCR', { exact: true }).first().click();
   await expect(page.getByText('Known OCR text').first()).toBeVisible();
+  // A completed result carries the stale mark; the failed one selected on open does not.
+  await expect(page.getByText(STALE)).toHaveCount(0);
   await page.getByRole('button', { name: 'Timeline' }).click();
   const timeline = page.getByRole('group', { name: 'Node execution timeline' });
   await expect(timeline.getByRole('button', { name: /^Extract,/ })).toBeVisible();

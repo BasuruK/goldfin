@@ -260,7 +260,7 @@ function probeTimeoutMs(nodeCount: number): number {
   return PROBE_PER_NODE_MS * count + PROBE_BASE_MS;
 }
 
-export function draftFromSaved(workflow: SavedWorkflow): WorkflowNodeDraft[] {
+export function draftFromSaved(workflow: Pick<SavedWorkflow, 'nodes'>): WorkflowNodeDraft[] {
   return workflow.nodes.map((node) => ({
     ...node,
     name: node.name,
