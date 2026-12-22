@@ -164,7 +164,7 @@ async function restoreProbe(workflowId: string): Promise<void> {
   }
   if (!saved || operation !== restoreOperation) return;
   workflowStore.savedProbe = saved;
-  workflowStore.probeResult = { workflowId: saved.workflowId, nodes: saved.nodes };
+  workflowStore.probeResult = { workflowId: saved.workflowId, nodes: saved.nodes, saved: true };
   workflowStore.probeSinkIds = sinkNodeIds(saved.graphNodes);
   workflowStore.probeWallMs = saved.durationMs;
   workflowStore.probeFinishedAt = saved.finishedAt;

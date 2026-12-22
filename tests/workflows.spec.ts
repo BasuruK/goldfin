@@ -68,7 +68,9 @@ async function fulfillWorkflowItemRoute(
   if (path.endsWith('/probe')) {
     assert.equal(request.headers()['goldfin-node-outputs'], 'true');
     record(request);
-    await route.fulfill({ json: { workflowId: id, nodes: defaultProbeNodes(wf?.nodes ?? []) } });
+    await route.fulfill({
+      json: { workflowId: id, saved: true, nodes: defaultProbeNodes(wf?.nodes ?? []) }
+    });
     return;
   }
   const method = request.method();
@@ -354,7 +356,7 @@ test('timeline replays locally, pauses and shows node usage on focus', async ({ 
       ...node,
       durationMs: 5000
     }));
-    await route.fulfill({ json: { workflowId: 'w1', nodes } });
+    await route.fulfill({ json: { workflowId: 'w1', saved: true, nodes } });
   });
   await saveLinearWorkflow(page, workflows);
   await attachFixtureDocument(page);
@@ -388,6 +390,7 @@ test('shows stopReason on an incomplete LLM node', async ({ page }) => {
     await route.fulfill({
       json: {
         workflowId: id,
+        saved: true,
         nodes: [
           {
             nodeId: ocr?.id ?? 'ocr',
@@ -438,6 +441,7 @@ test('shows fail-fast error output without fabricated text', async ({ page }) =>
     await route.fulfill({
       json: {
         workflowId: id,
+        saved: true,
         nodes: [
           {
             nodeId: ocr?.id ?? 'ocr',
@@ -534,6 +538,7 @@ test('graph node status does not overlap name', async ({ page }) => {
     await route.fulfill({
       json: {
         workflowId: id,
+        saved: true,
         nodes: [
           {
             nodeId: ocr?.id ?? 'ocr',
@@ -611,6 +616,7 @@ test('JSON tree null jump unfolds and highlights', async ({ page }) => {
     await route.fulfill({
       json: {
         workflowId: id,
+        saved: true,
         nodes: [
           {
             nodeId: ocr?.id ?? 'o',
@@ -659,6 +665,7 @@ test('Text view shows verbatim JSON number formatting', async ({ page }) => {
     await route.fulfill({
       json: {
         workflowId: id,
+        saved: true,
         nodes: [
           {
             nodeId: llm?.id ?? 'l',
@@ -695,6 +702,7 @@ test('fenced JSON is not parsed as JSON', async ({ page }) => {
     await route.fulfill({
       json: {
         workflowId: id,
+        saved: true,
         nodes: [
           {
             nodeId: llm?.id ?? 'l',
@@ -799,7 +807,7 @@ test('stop aborts an in-flight probe', async ({ page }) => {
   });
   await routeProbeRun(page, async (route) => {
     await gate;
-    await route.fulfill({ json: { workflowId: 'w1', nodes: defaultProbeNodes([]) } });
+    await route.fulfill({ json: { workflowId: 'w1', saved: true, nodes: defaultProbeNodes([]) } });
   });
   await clickRunProbe(page);
   await expect(page.getByRole('button', { name: /^Stop:/ })).toBeEnabled({ timeout: 5000 });
@@ -865,6 +873,7 @@ async function runDisplays(page: Page, text: string, stopReason?: string) {
     route.fulfill({
       json: {
         workflowId: 'w1',
+        saved: true,
         nodes: displays.map(({ id, name }) => ({
           nodeId: id,
           nodeName: name,
@@ -1154,6 +1163,7 @@ test('TOON failure shows the full parser message in Results and node status', as
     return route.fulfill({
       json: {
         workflowId: 'w1',
+        saved: true,
         nodes: [
           ...defaultProbeNodes([ocr]),
           {
@@ -1319,6 +1329,7 @@ test('File chooses one Document for this Workflow and accepts UTF-8 input', asyn
     await route.fulfill({
       json: {
         workflowId: 'w1',
+        saved: true,
         nodes: [
           {
             nodeId: source.id,
@@ -1521,6 +1532,8 @@ test('restores the saved Probe after a reload', async ({ page }) => {
   await page.clock.setFixedTime(new Date('2026-12-28T12:00:00Z'));
   await page.reload();
   await expect(bar.getByText('Probe failed', { exact: true })).toBeVisible();
+  // A restored Probe was saved by definition.
+  await expect(page.locator('.wf-unsaved')).toBeEmpty();
   await ensureProbePanelOpen(page);
   await expect(page.getByLabel('Probe panel', { exact: true })).toContainText('4.20 s');
   await expect(page.getByLabel('Probe panel', { exact: true })).toContainText(/Dec\s2[23]/);
@@ -1600,4 +1613,110 @@ test('opens the Workflow when the saved Probe cannot be read, and ignores a late
   await expect(bar.getByText('Ready', { exact: true })).toBeVisible();
   await clickRunProbe(page);
   await waitProbeFinished(page);
+});
+
+const NOT_SAVED = 'These results were not saved. They will be lost when you leave this page.';
+
+test('an unsaved Probe is announced with its results until the next Probe or Document', async ({
+  page
+}) => {
+  await page.setViewportSize({ width: 375, height: 800 });
+  const { workflows } = await mockWorkflowFixtures(page);
+  let reply = { status: 200, saved: false };
+  let held = Promise.resolve();
+  await routeProbeRun(page, async (route) => {
+    await held;
+    await route.fulfill({
+      status: reply.status,
+      json: { workflowId: 'w1', saved: reply.saved, nodes: defaultProbeNodes([]) }
+    });
+  });
+  await saveLinearWorkflow(page, workflows);
+  await attachFixtureDocument(page);
+  const region = page.getByLabel('Result column').locator('.wf-unsaved');
+  const run = page.locator('.wf-result').getByRole('button', { name: 'Run', exact: true });
+  const input = page.getByRole('tab', { name: 'Input' });
+  // The live region is in the page before there is anything to announce.
+  await expect(region).toHaveAttribute('role', 'status');
+  await expect(region).toBeEmpty();
+
+  let release!: () => void;
+  const hold = () => {
+    held = new Promise<void>((resolve) => (release = resolve));
+  };
+  hold();
+  await run.click();
+  await input.focus();
+  release();
+  await expect(region).toHaveText(NOT_SAVED);
+  await expect(region).toBeInViewport();
+  await expect(input).toBeFocused();
+
+  hold();
+  await run.click();
+  await expect(region).toBeEmpty();
+  reply = { status: 200, saved: true };
+  release();
+  await expect(run).toBeEnabled();
+  await expect(region).toBeEmpty();
+
+  reply = { status: 200, saved: false };
+  await run.click();
+  await expect(region).toHaveText(NOT_SAVED);
+  // A failed Probe leaves the unsaved results on screen, so the notice returns with them.
+  reply = { status: 500, saved: false };
+  await run.click();
+  await expect(page.locator('.wf-probe-banner[role="alert"]')).toBeVisible();
+  await expect(region).toHaveText(NOT_SAVED);
+
+  await page.getByLabel('Document', { exact: true }).setInputFiles({
+    name: 'other.pdf',
+    mimeType: 'application/pdf',
+    buffer: Buffer.from('%PDF-1.4')
+  });
+  await expect(region).toBeEmpty();
+});
+
+test('Displays show the unsaved notice with results and drop it when an error hides them', async ({
+  page
+}) => {
+  const { workflows } = await mockWorkflowFixtures(page);
+  const display = {
+    id: 'd1',
+    name: 'Result 1',
+    operation: 'display',
+    displayId: 1,
+    connectorId: '',
+    inputNodeIds: ['n2']
+  };
+  let status = 200;
+  await routeProbeRun(page, (route) =>
+    route.fulfill({
+      status,
+      json: {
+        workflowId: 'w1',
+        saved: false,
+        nodes: [
+          {
+            nodeId: 'd1',
+            nodeName: 'Result 1',
+            kind: 'display',
+            status: 'completed',
+            text: 'done',
+            durationMs: 0
+          }
+        ]
+      }
+    })
+  );
+  await openSeededWorkflow(page, workflows, [...linearWorkflowNodes(), display]);
+  await attachFixtureDocument(page);
+  await clickRunProbe(page);
+  const column = page.getByLabel('Result column');
+  await expect(column.getByRole('article')).toBeVisible();
+  await expect(column.locator('.wf-unsaved')).toHaveText(NOT_SAVED);
+  status = 500;
+  await clickRunProbe(page);
+  await expect(column.getByRole('alert')).toBeVisible();
+  await expect(column.locator('.wf-unsaved')).toBeEmpty();
 });
