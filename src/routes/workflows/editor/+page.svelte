@@ -263,7 +263,7 @@
       if (item) {
         const base = nodeOutcome(item);
         if (base) outcomes[id] = base;
-      } else if (failedNode) {
+      } else if (failedNode && id !== fileNode?.id) {
         outcomes[id] = { tone: 'muted', text: 'Not reached' };
       }
     }

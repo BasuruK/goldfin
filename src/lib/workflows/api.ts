@@ -74,6 +74,18 @@ export { badgeForConnector, nodeKindForConnector } from '../graph-model.ts';
 export { draftFingerprint, isAutoDefaultNodeName, type WorkflowDraft } from './draft.ts';
 export { sinkNodeIds, validateWorkflowGraph } from './graph.ts';
 
+/** The latest Probe kept for a saved Workflow. */
+export interface SavedProbe {
+  workflowId: string;
+  workflowName: string;
+  graphNodes: SavedWorkflow['nodes'];
+  nodes: WorkflowProbeNode[];
+  documentName: string;
+  documentSize: number;
+  durationMs: number;
+  finishedAt: number;
+}
+
 export function connectorShowsModels(providerType: string): boolean {
   return (
     providerType === 'openai' ||
@@ -392,6 +404,47 @@ export async function deleteSavedWorkflow(id: string): Promise<void> {
   await requestNoContent(`${SAVED_WORKFLOWS_PATH}/${encodeURIComponent(id)}`, REJECTED, {
     method: 'DELETE'
   });
+}
+
+// eslint-disable-next-line complexity -- mirrors saved Probe JSON
+function parseSavedProbe(value: unknown): SavedProbe {
+  if (!isJsonRecord(value)) throw malformed();
+  const { workflowId, workflowName, graphNodes, nodes, documentName, documentSize, durationMs } =
+    value;
+  const finishedAt = typeof value.finishedAt === 'string' ? Date.parse(value.finishedAt) : NaN;
+  if (
+    typeof workflowId !== 'string' ||
+    typeof workflowName !== 'string' ||
+    !Array.isArray(graphNodes) ||
+    !Array.isArray(nodes) ||
+    typeof documentName !== 'string' ||
+    typeof documentSize !== 'number' ||
+    typeof durationMs !== 'number' ||
+    !Number.isFinite(documentSize) ||
+    !Number.isFinite(durationMs) ||
+    !Number.isFinite(finishedAt)
+  ) {
+    throw malformed();
+  }
+  return {
+    workflowId,
+    workflowName,
+    graphNodes: graphNodes.map(parseNode),
+    nodes: nodes.map(parseProbeNode),
+    documentName,
+    documentSize,
+    durationMs,
+    finishedAt
+  };
+}
+
+export async function getSavedProbe(workflowId: string): Promise<SavedProbe | null> {
+  const record = await requestJson(
+    `${SAVED_WORKFLOWS_PATH}/${encodeURIComponent(workflowId)}/probe`,
+    REJECTED
+  );
+  if (!isJsonRecord(record)) throw malformed();
+  return record.probe === null ? null : parseSavedProbe(record.probe);
 }
 
 export async function runWorkflowProbe(
