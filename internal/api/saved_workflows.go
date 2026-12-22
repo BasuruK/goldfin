@@ -27,6 +27,7 @@ func (s *server) registerSavedWorkflowRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET "+SavedWorkflowsPath+"/{id}", s.getSavedWorkflow)
 	mux.HandleFunc("PATCH "+SavedWorkflowsPath+"/{id}", s.patchSavedWorkflow)
 	mux.HandleFunc("DELETE "+SavedWorkflowsPath+"/{id}", s.deleteSavedWorkflow)
+	mux.HandleFunc("GET "+SavedWorkflowsPath+"/{id}/probe", s.getSavedProbe)
 }
 
 // A Workflow owns its folder metadata. Nodes always come from the linked Node Graph.
