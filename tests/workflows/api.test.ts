@@ -11,6 +11,7 @@ import {
   deleteSavedWorkflow,
   deleteWorkflow,
   draftFromSaved,
+  getSavedProbe,
   listWorkflows,
   nodeKindForConnector,
   runWorkflowProbe,
@@ -503,5 +504,59 @@ describe('saved Workflow library', () => {
     }
     replyWith(200, { workflows: {} });
     await assert.rejects(listSavedWorkflows(), ApiError);
+  });
+});
+
+describe('saved Probe', () => {
+  const probe = {
+    workflowId: 'w 1',
+    workflowName: 'Daily',
+    graphNodes: [{ id: 'n1', name: 'OCR', connectorId: 'c1', inputNodeIds: [] }],
+    nodes: [{ nodeId: 'n1', nodeName: 'OCR', kind: 'ocr', status: 'completed', durationMs: 1 }],
+    documentName: 'invoice.pdf',
+    documentSize: 12345,
+    durationMs: 4200,
+    finishedAt: '2026-12-22T15:00:00Z'
+  };
+
+  it('reads the whole saved Probe, or null when there is none', async () => {
+    mock.method(globalThis, 'fetch', async (url: string) => {
+      assert.match(String(url), /\/api\/v1\/saved-workflows\/w%201\/probe$/);
+      return jsonResponse(200, { probe });
+    });
+    assert.deepEqual(await getSavedProbe('w 1'), {
+      ...probe,
+      finishedAt: Date.parse(probe.finishedAt)
+    });
+    mock.restoreAll();
+    replyWith(200, { probe: null });
+    assert.equal(await getSavedProbe('w 1'), null);
+  });
+
+  it('rejects a malformed saved Probe', async () => {
+    for (const body of [
+      null,
+      {},
+      { workflowId: 'w 1', nodes: [] },
+      ...[
+        { workflowId: 1 },
+        { workflowName: 1 },
+        { graphNodes: {} },
+        { graphNodes: [null] },
+        { nodes: {} },
+        { nodes: [null] },
+        { documentName: 1 },
+        { documentSize: '1' },
+        { documentSize: Infinity },
+        { durationMs: '1' },
+        { durationMs: Infinity },
+        { finishedAt: 'never' },
+        { finishedAt: 1 }
+      ].map((change) => ({ probe: { ...probe, ...change } }))
+    ]) {
+      mock.restoreAll();
+      replyWith(200, body);
+      await assert.rejects(getSavedProbe('w'), ApiError, JSON.stringify(body));
+    }
   });
 });

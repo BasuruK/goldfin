@@ -135,7 +135,9 @@ export function validateWorkflowGraph(
   return { kind: 'valid' };
 }
 
-export function sinkNodeIds(nodes: readonly GraphNode[]): Record<string, true> {
+export function sinkNodeIds(
+  nodes: readonly Pick<GraphNode, 'id' | 'inputNodeIds'>[]
+): Record<string, true> {
   const referenced: Record<string, true> = {};
   for (const node of nodes) {
     for (const id of normalizeInputs(node.inputNodeIds)) referenced[id] = true;
