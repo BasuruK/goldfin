@@ -55,6 +55,7 @@
     estimateCost,
     formatCost,
     formatDuration,
+    formatFinishedAt,
     formatTokens,
     nodeOutcome,
     nullLineIndexesFromValue,
@@ -352,11 +353,14 @@
 
   const finishedClock = $derived(
     workflowStore.probeFinishedAt
-      ? new Date(workflowStore.probeFinishedAt).toLocaleTimeString([], {
-          hour: '2-digit',
-          minute: '2-digit'
-        })
+      ? // shortcut: a page left open past midnight keeps the time-only label; add a timer if that matters.
+        formatFinishedAt(workflowStore.probeFinishedAt, Date.now())
       : ''
+  );
+
+  // The narrow header may wrap between the finish time and the total, never inside either.
+  const lastProbeAside = $derived(
+    [finishedClock, wallLabel].map((part) => part.replaceAll(' ', '\u00a0')).join('\u00a0· ')
   );
 
   function costFor(node: WorkflowProbeNode): number | null {
@@ -717,7 +721,7 @@
 
           <FieldGroup
             label="Last Probe"
-            aside={workflowStore.probeResult ? `${finishedClock} · ${wallLabel}` : 'No Probe yet'}
+            aside={workflowStore.probeResult ? lastProbeAside : 'No Probe yet'}
           >
             {#if workflowStore.probeResult}
               <ProbeWaterfall

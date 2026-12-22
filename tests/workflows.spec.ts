@@ -1517,10 +1517,13 @@ test('restores the saved Probe after a reload', async ({ page }) => {
     durationMs: 4200,
     finishedAt: '2026-12-22T15:00:00Z'
   };
+  // Days after the Probe finished, so its label carries the date.
+  await page.clock.setFixedTime(new Date('2026-12-28T12:00:00Z'));
   await page.reload();
   await expect(bar.getByText('Probe failed', { exact: true })).toBeVisible();
   await ensureProbePanelOpen(page);
   await expect(page.getByLabel('Probe panel', { exact: true })).toContainText('4.20 s');
+  await expect(page.getByLabel('Probe panel', { exact: true })).toContainText(/Dec\s2[23]/);
   await expect(page.getByRole('textbox', { name: /Error details/ }).first()).toHaveValue(
     'The model refused the request.'
   );
