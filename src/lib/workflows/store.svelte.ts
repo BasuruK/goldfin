@@ -18,6 +18,7 @@ import {
   loadPricing,
   probeFingerprint as buildProbeFingerprint,
   savePricing,
+  savedProbeStale,
   type ModelPricing
 } from './probe-view.ts';
 
@@ -264,8 +265,11 @@ export function setModelPrice(key: string, field: 'input' | 'output', raw: strin
 
 export function probeStale(): boolean {
   const draft = workflowStore.draft;
-  if (!draft || !workflowStore.probeFingerprint || !workflowStore.probeResult) return false;
-  return buildProbeFingerprint(draft, promptVersionIdsAtProbe()) !== workflowStore.probeFingerprint;
+  if (!draft || !workflowStore.probeResult) return false;
+  const versions = promptVersionIdsAtProbe();
+  if (workflowStore.savedProbe) return savedProbeStale(draft, workflowStore.savedProbe, versions);
+  if (!workflowStore.probeFingerprint) return false;
+  return buildProbeFingerprint(draft, versions) !== workflowStore.probeFingerprint;
 }
 
 export function nodeLabel(nodeId: string): string {
