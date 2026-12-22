@@ -1396,6 +1396,82 @@ for (const { change, promptVersion, removed } of [
   });
 }
 
+test('a restored Probe names its Document although none is chosen', async ({ page }) => {
+  const { workflows } = await mockWorkflowFixtures(page);
+  const source = {
+    id: 'file',
+    name: 'Invoice file',
+    operation: 'file',
+    connectorId: '',
+    inputNodeIds: []
+  };
+  const [ocr, extract] = linearWorkflowNodes();
+  const nodes = [
+    source,
+    { ...ocr!, inputNodeIds: ['file'] },
+    { ...extract!, inputNodeIds: ['file'] }
+  ];
+  const documentName = 'invoice'.repeat(18) + '.pdf';
+  await page.route('**/api/v1/saved-workflows/**/probe', (route) =>
+    route.fulfill({
+      json: {
+        probe: {
+          workflowId: 'w1',
+          workflowName: 'Invoices',
+          graphNodes: nodes,
+          nodes: defaultProbeNodes(nodes.slice(1)),
+          documentName,
+          documentSize: 12345,
+          durationMs: 4200,
+          finishedAt: '2026-12-22T15:00:00Z'
+        }
+      }
+    })
+  );
+  await page.setViewportSize({ width: 375, height: 800 });
+  await openSeededWorkflow(page, workflows, nodes);
+  await expect(page.locator('.wf-bar').getByText('Probe finished', { exact: true })).toBeVisible();
+  await ensureProbePanelOpen(page);
+  const panel = page.getByLabel('Probe panel', { exact: true });
+  const chooser = page.getByLabel('Invoice file', { exact: true });
+  await expect(panel).toContainText('Choose a Document to run.');
+  await expect(panel.getByRole('button', { name: 'Run Probe', exact: true })).toBeDisabled();
+  await expect(panel).not.toContainText(documentName);
+  await expect(chooser).toHaveJSProperty('files.length', 0);
+
+  const expectNoOverflow = async () => {
+    for (const box of [page.locator('html'), page.locator('.wf-input-pane')]) {
+      expect(
+        await box.evaluate((el) => el.scrollWidth - el.clientWidth),
+        String(box)
+      ).toBeLessThanOrEqual(0);
+    }
+  };
+
+  // The panel covers the graph at this width.
+  await page.getByRole('button', { name: 'Hide Probe panel' }).click();
+  await selectDagNode(page, 'OCR');
+  await expect(page.locator('button.graph-node').filter({ hasText: 'Invoice file' })).toContainText(
+    documentName
+  );
+  await page.getByRole('tab', { name: 'Input' }).click();
+  const pane = page.locator('.wf-input-pane');
+  await expect(pane).toContainText(`${documentName} · 12.1 KB`);
+  await expectNoOverflow();
+
+  await page.locator('button.graph-node').filter({ hasText: 'Extract' }).click();
+  await page.getByRole('tab', { name: 'Input' }).click();
+  await expect(pane.getByText(documentName, { exact: true })).toBeVisible();
+  await expectNoOverflow();
+
+  await chooser.setInputFiles({
+    name: 'other.pdf',
+    mimeType: 'application/pdf',
+    buffer: Buffer.from('%PDF-1.4')
+  });
+  await expect(page.getByText(documentName)).toHaveCount(0);
+});
+
 test('restores the saved Probe after a reload', async ({ page }) => {
   const { workflows } = await mockWorkflowFixtures(page);
   const file = {
