@@ -535,6 +535,18 @@
   {/if}
 {/snippet}
 
+{#snippet notSavedNotice()}
+  <!-- Always in the page, so screen readers announce the text when it arrives. -->
+  <div class="wf-unsaved" role="status">
+    <!-- An error hides the Displays, so there are no results for the notice to speak about. -->
+    {#if workflowStore.probeResult?.saved === false && !workflowStore.probeBusy && !(displays.length && workflowStore.probeError)}
+      <p class="note wf-unsaved-note">
+        These results were not saved. They will be lost when you leave this page.
+      </p>
+    {/if}
+  </div>
+{/snippet}
+
 {#snippet errorDetails(message: string, label = 'Error details')}
   <div class="wf-error" role="alert">
     <label>
@@ -795,6 +807,7 @@
             <h2 class="wf-col-title">Results</h2>
             <span class="wf-col-spacer"></span>{@render compactRun()}
           </header>
+          {@render notSavedNotice()}
           <div class="display-results">
             {#if !activeDisplays.length}
               <p class="note">No active Displays. Enable one in Node Graphs.</p>
@@ -836,6 +849,7 @@
               <CopyButton label={copyLabel} text={copyText} />
             {/if}
           </header>
+          {@render notSavedNotice()}
 
           {#if workflowStore.probeError}
             <p class="note error wf-probe-banner" role="alert">{workflowStore.probeError}</p>
@@ -1697,6 +1711,10 @@
   .wf-probe-banner {
     margin: 0;
     padding: 8px 16px;
+  }
+  .wf-unsaved-note {
+    margin: 12px 16px 0;
+    padding-block: 8px;
   }
   .linkish {
     background: none;

@@ -68,6 +68,8 @@ export interface WorkflowProbeNode {
 export interface WorkflowProbeResult {
   workflowId: string;
   nodes: WorkflowProbeNode[];
+  /** False when the API ran the Probe but could not keep it. */
+  saved: boolean;
 }
 
 export { badgeForConnector, nodeKindForConnector } from '../graph-model.ts';
@@ -484,9 +486,14 @@ export async function runWorkflowProbe(
   if (
     !isJsonRecord(record) ||
     typeof record.workflowId !== 'string' ||
-    !Array.isArray(record.nodes)
+    !Array.isArray(record.nodes) ||
+    typeof record.saved !== 'boolean'
   ) {
     throw malformed();
   }
-  return { workflowId: record.workflowId, nodes: record.nodes.map(parseProbeNode) };
+  return {
+    workflowId: record.workflowId,
+    nodes: record.nodes.map(parseProbeNode),
+    saved: record.saved
+  };
 }
