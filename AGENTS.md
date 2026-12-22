@@ -1,6 +1,6 @@
 # Goldfin
 
-Single-tenant tool for evaluating document-extraction prompts. **v1** (`docs/adr/0014-v1-is-a-workflow-playground-without-scoring.md`) runs one Document through an operator-built Workflow of OCR, LLM and REST Connectors and shows what each node extracted. Nothing about an execution is stored. Datasets arrive in v2, and scoring after that. `prototypes/ocr only workflow/ocr-playground.html` and its tests are the v1 UI and request spec. Use `GLOSSARY.md` terms verbatim.
+Single-tenant tool for evaluating document-extraction prompts. **v1** (`docs/adr/0014-v1-is-a-workflow-playground-without-scoring.md`) runs one Document through an operator-built Workflow of OCR, LLM and REST Connectors and shows what each node extracted. Only the latest Probe of each saved Workflow is kept. Datasets arrive in v2, and scoring after that. `prototypes/ocr only workflow/ocr-playground.html` and its tests are the v1 UI and request spec. Use `GLOSSARY.md` terms verbatim.
 
 ## Invariants
 
@@ -13,7 +13,7 @@ Every change keeps these two. The ADRs hold the reasons.
 
 Two containers over Postgres (ADR 0010 as amended by 0013; changing them needs an ADR): `web` (nginx + static SvelteKit) and `api` (Go). Migrations are `goose` files in `db/migrations/`, applied by `make migrate`, a one-shot Compose service. Local Compose runs `postgres`, `migrate` and `api`; the UI runs from `make run` (`portless run`).
 
-- `cmd/goldfin/` is the `api` entry point. `internal/handler` mounts the routes; `internal/api` saves and lists Connectors; `internal/probe` runs synchronous Probes; `internal/azureocr` is the Azure Document Intelligence client; `internal/secretbox` encrypts Credentials; `internal/testdb` gives each DB test a disposable schema.
+- `cmd/goldfin/` is the `api` entry point. `internal/handler` mounts the routes; `internal/api` saves and lists Connectors and serves each saved Workflow's latest Probe; `internal/probe` runs synchronous Probes and writes that latest one; `internal/azureocr` is the Azure Document Intelligence client; `internal/secretbox` encrypts Credentials; `internal/testdb` gives each DB test a disposable schema.
 - `src/lib/<surface>/` holds each surface's API client and store (`connectors`, `ocr`, `prompts`); files directly in `src/lib/` are shared; `src/routes/` holds pages; `Goldfin_Components/` is the design system. Code outside that package (`src/`, `tests/`) may import it only via `$goldfin/lib/index.js` and `$goldfin/goldfin.css` (no deep `$goldfin/…` paths); `make lint` runs `pnpm lint:boundaries` (dependency-cruiser) to enforce that, to let a surface import another surface only through its `api.ts`, and to forbid dependency cycles in the scanned graph.
 
 ## Commands
