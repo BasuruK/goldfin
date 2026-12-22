@@ -13,7 +13,7 @@
 ## Invariants unchanged
 
 - A node still carries only a **Connector** reference (plus Prompt and model ids where applicable). No **Credential** reaches a node or a saved graph ([ADR 0005](0005-credential-handling.md), [ADR 0013](0013-walking-skeleton-synchronous-saves.md)).
-- Nothing about a **Probe** is stored. Canvas positions are editor configuration, not execution data ([ADR 0014](0014-v1-is-a-workflow-playground-without-scoring.md)).
+- Canvas positions are editor configuration, not execution data. What is kept about a **Probe** is set by the 2026-12-22 amendment to [ADR 0014](0014-v1-is-a-workflow-playground-without-scoring.md).
 
 ## Deferred
 
