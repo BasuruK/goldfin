@@ -60,6 +60,18 @@ export function formatDuration(ms: number): string {
   return `${m} m ${String(rem).padStart(2, '0')} s`;
 }
 
+/** When a Probe finished: the time alone if that was today in local time, else the date too. */
+export function formatFinishedAt(finishedAt: number, now: number): string {
+  const finished = new Date(finishedAt);
+  const today = new Date(now);
+  const clock = { hour: '2-digit', minute: '2-digit' } as const;
+  if (finished.toDateString() === today.toDateString()) {
+    return finished.toLocaleTimeString([], clock);
+  }
+  const year = finished.getFullYear() === today.getFullYear() ? undefined : 'numeric';
+  return finished.toLocaleString([], { year, month: 'short', day: 'numeric', ...clock });
+}
+
 export function formatTokens(n: number | null | undefined): string {
   if (n === null || n === undefined) return '—';
   return n.toLocaleString('en-US');
