@@ -171,6 +171,15 @@
 
   const fileNode = $derived(workflowStore.draft?.nodes.find((node) => node.operation === 'file'));
   let fileDrop: { browse: () => void };
+  // The Document the shown results came from; a restored Probe has its name and size but no file.
+  const resultDocument = $derived.by(() => {
+    const saved = workflowStore.savedProbe;
+    if (saved) return { name: saved.documentName, size: saved.documentSize };
+    return workflowStore.probeDocument;
+  });
+  const resultDocumentLabel = $derived(
+    resultDocument ? `${resultDocument.name} · ${(resultDocument.size / 1024).toFixed(1)} KB` : ''
+  );
   const documentValidation = $derived.by(() => {
     const file = workflowStore.probeDocument;
     if (!file) return null;
@@ -267,8 +276,8 @@
         outcomes[id] = { tone: 'muted', text: 'Not reached' };
       }
     }
-    if (fileNode && workflowStore.probeDocument) {
-      outcomes[fileNode.id] = { tone: 'muted', text: workflowStore.probeDocument.name };
+    if (fileNode && resultDocument) {
+      outcomes[fileNode.id] = { tone: 'muted', text: resultDocument.name };
     }
     return outcomes;
   });
@@ -383,17 +392,12 @@
     if (!node) return '';
     const connector = connectorById(node.connectorId);
     const kind = nodeKindForConnector(connector);
-    if (kind !== 'llm') {
-      const file = workflowStore.probeDocument;
-      return file ? `${file.name} · ${(file.size / 1024).toFixed(1)} KB` : '';
-    }
+    if (kind !== 'llm') return resultDocumentLabel;
     return node.inputNodeIds
       .map((fromId) => {
         const name = nodeLabel(fromId);
         const text =
-          (fromId === fileNode?.id
-            ? workflowStore.probeDocument?.name
-            : probeByNodeId[fromId]?.text) ?? '';
+          (fromId === fileNode?.id ? resultDocument?.name : probeByNodeId[fromId]?.text) ?? '';
         return `## ${name}\n\n${text}`;
       })
       .join('\n\n');
@@ -972,7 +976,7 @@
                           {nodeLabel(fromId)}
                         </h3>
                         {#if fromId === fileNode?.id}
-                          <p class="note">{workflowStore.probeDocument?.name}</p>
+                          <p class="note wf-document-name">{resultDocument?.name}</p>
                         {:else if upstream?.text}
                           <MarkdownField fill value={upstream.text} class="embedded wf-md" />
                         {:else}
@@ -983,12 +987,7 @@
                       <p class="note">No upstream inputs.</p>
                     {/each}
                   {:else}
-                    <ReadRow
-                      label="Document"
-                      value={workflowStore.probeDocument
-                        ? `${workflowStore.probeDocument.name} · ${(workflowStore.probeDocument.size / 1024).toFixed(1)} KB`
-                        : '—'}
-                    />
+                    <ReadRow label="Document" value={resultDocumentLabel || '—'} />
                   {/if}
                 {/if}
               </div>
@@ -1577,6 +1576,9 @@
   .wf-json :global(.jsonbox) {
     block-size: 100%;
     flex: 1 1 auto;
+  }
+  .wf-document-name {
+    overflow-wrap: anywhere;
   }
   .wf-input-pane {
     display: flex;
