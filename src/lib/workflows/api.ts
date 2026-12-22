@@ -68,11 +68,25 @@ export interface WorkflowProbeNode {
 export interface WorkflowProbeResult {
   workflowId: string;
   nodes: WorkflowProbeNode[];
+  /** False when the API ran the Probe but could not keep it. */
+  saved: boolean;
 }
 
 export { badgeForConnector, nodeKindForConnector } from '../graph-model.ts';
 export { draftFingerprint, isAutoDefaultNodeName, type WorkflowDraft } from './draft.ts';
 export { sinkNodeIds, validateWorkflowGraph } from './graph.ts';
+
+/** The latest Probe kept for a saved Workflow. */
+export interface SavedProbe {
+  workflowId: string;
+  workflowName: string;
+  graphNodes: SavedWorkflow['nodes'];
+  nodes: WorkflowProbeNode[];
+  documentName: string;
+  documentSize: number;
+  durationMs: number;
+  finishedAt: number;
+}
 
 export function connectorShowsModels(providerType: string): boolean {
   return (
@@ -248,7 +262,7 @@ function probeTimeoutMs(nodeCount: number): number {
   return PROBE_PER_NODE_MS * count + PROBE_BASE_MS;
 }
 
-export function draftFromSaved(workflow: SavedWorkflow): WorkflowNodeDraft[] {
+export function draftFromSaved(workflow: Pick<SavedWorkflow, 'nodes'>): WorkflowNodeDraft[] {
   return workflow.nodes.map((node) => ({
     ...node,
     name: node.name,
@@ -394,6 +408,47 @@ export async function deleteSavedWorkflow(id: string): Promise<void> {
   });
 }
 
+// eslint-disable-next-line complexity -- mirrors saved Probe JSON
+function parseSavedProbe(value: unknown): SavedProbe {
+  if (!isJsonRecord(value)) throw malformed();
+  const { workflowId, workflowName, graphNodes, nodes, documentName, documentSize, durationMs } =
+    value;
+  const finishedAt = typeof value.finishedAt === 'string' ? Date.parse(value.finishedAt) : NaN;
+  if (
+    typeof workflowId !== 'string' ||
+    typeof workflowName !== 'string' ||
+    !Array.isArray(graphNodes) ||
+    !Array.isArray(nodes) ||
+    typeof documentName !== 'string' ||
+    typeof documentSize !== 'number' ||
+    typeof durationMs !== 'number' ||
+    !Number.isFinite(documentSize) ||
+    !Number.isFinite(durationMs) ||
+    !Number.isFinite(finishedAt)
+  ) {
+    throw malformed();
+  }
+  return {
+    workflowId,
+    workflowName,
+    graphNodes: graphNodes.map(parseNode),
+    nodes: nodes.map(parseProbeNode),
+    documentName,
+    documentSize,
+    durationMs,
+    finishedAt
+  };
+}
+
+export async function getSavedProbe(workflowId: string): Promise<SavedProbe | null> {
+  const record = await requestJson(
+    `${SAVED_WORKFLOWS_PATH}/${encodeURIComponent(workflowId)}/probe`,
+    REJECTED
+  );
+  if (!isJsonRecord(record)) throw malformed();
+  return record.probe === null ? null : parseSavedProbe(record.probe);
+}
+
 export async function runWorkflowProbe(
   workflowId: string,
   document: File,
@@ -431,9 +486,14 @@ export async function runWorkflowProbe(
   if (
     !isJsonRecord(record) ||
     typeof record.workflowId !== 'string' ||
-    !Array.isArray(record.nodes)
+    !Array.isArray(record.nodes) ||
+    typeof record.saved !== 'boolean'
   ) {
     throw malformed();
   }
-  return { workflowId: record.workflowId, nodes: record.nodes.map(parseProbeNode) };
+  return {
+    workflowId: record.workflowId,
+    nodes: record.nodes.map(parseProbeNode),
+    saved: record.saved
+  };
 }

@@ -6,6 +6,8 @@ import {
   draftFromSaved,
   nodeKindForConnector,
   runWorkflowProbe,
+  getSavedProbe,
+  type SavedProbe,
   type LinkedWorkflow,
   type WorkflowNodeDraft,
   type WorkflowProbeResult
@@ -16,6 +18,7 @@ import {
   loadPricing,
   probeFingerprint as buildProbeFingerprint,
   savePricing,
+  savedProbeStale,
   type ModelPricing
 } from './probe-view.ts';
 
@@ -36,6 +39,8 @@ export interface WorkflowStoreState {
   probeStartedAt: number | null;
   probeWallMs: number | null;
   probeFinishedAt: number | null;
+  /** The restored Probe as the API returned it; null once another result replaces it. */
+  savedProbe: SavedProbe | null;
   outputView: 'tree' | 'text';
   resultTab: 'output' | 'input';
 }
@@ -57,6 +62,7 @@ export const workflowStore = $state<WorkflowStoreState>({
   probeStartedAt: null,
   probeWallMs: null,
   probeFinishedAt: null,
+  savedProbe: null,
   outputView: 'tree',
   resultTab: 'output'
 });
@@ -64,6 +70,8 @@ export const workflowStore = $state<WorkflowStoreState>({
 let listOperation = 0;
 let probeOperation = 0;
 let probeAbort: AbortController | null = null;
+/** Bumped by anything that makes a pending saved-Probe response unwanted. */
+let restoreOperation = 0;
 
 function connectorById(id: string): SavedConnector | undefined {
   return workflowStore.connectors.find((connector) => connector.id === id);
@@ -71,6 +79,7 @@ function connectorById(id: string): SavedConnector | undefined {
 
 function cancelProbe(): void {
   probeOperation += 1;
+  restoreOperation += 1;
   probeAbort?.abort();
   probeAbort = null;
   workflowStore.probeBusy = false;
@@ -80,9 +89,14 @@ function clearProbeState(): void {
   workflowStore.probeResult = null;
   workflowStore.probeError = '';
   workflowStore.probeSinkIds = {};
+  workflowStore.probeFingerprint = null;
+  workflowStore.probeWallMs = null;
+  workflowStore.probeFinishedAt = null;
+  workflowStore.savedProbe = null;
 }
 
 export function chooseDocument(file: File | null) {
+  restoreOperation += 1;
   clearProbeState();
   workflowStore.probeDocument = file;
 }
@@ -131,12 +145,29 @@ export async function loadWorkflowPage(id: string | null): Promise<void> {
     workflowStore.listState = 'loaded';
     workflowStore.pricing = loadPricing();
     showWorkflow(saved);
+    void restoreProbe(saved.id);
   } catch (error) {
     if (operation !== listOperation) return;
     workflowStore.listState = 'failed';
     workflowStore.listError =
       error instanceof ApiError ? error.message : 'Could not load Workflows. Try again.';
   }
+}
+
+async function restoreProbe(workflowId: string): Promise<void> {
+  const operation = restoreOperation;
+  let saved: SavedProbe | null;
+  try {
+    saved = await getSavedProbe(workflowId);
+  } catch {
+    return; // The Workflow stays usable with the empty state.
+  }
+  if (!saved || operation !== restoreOperation) return;
+  workflowStore.savedProbe = saved;
+  workflowStore.probeResult = { workflowId: saved.workflowId, nodes: saved.nodes, saved: true };
+  workflowStore.probeSinkIds = sinkNodeIds(saved.graphNodes);
+  workflowStore.probeWallMs = saved.durationMs;
+  workflowStore.probeFinishedAt = saved.finishedAt;
 }
 
 export function disposeWorkflowsPage(): void {
@@ -195,6 +226,7 @@ export async function runProbe(): Promise<void> {
     }
     const result = await runWorkflowProbe(saved.id, file, saved.nodes.length, controller.signal);
     if (operation !== probeOperation) return;
+    workflowStore.savedProbe = null;
     workflowStore.probeResult = result;
     workflowStore.probeFingerprint = fingerprint;
     workflowStore.probeSinkIds = sinkNodeIds(draft.nodes);
@@ -233,8 +265,11 @@ export function setModelPrice(key: string, field: 'input' | 'output', raw: strin
 
 export function probeStale(): boolean {
   const draft = workflowStore.draft;
-  if (!draft || !workflowStore.probeFingerprint || !workflowStore.probeResult) return false;
-  return buildProbeFingerprint(draft, promptVersionIdsAtProbe()) !== workflowStore.probeFingerprint;
+  if (!draft || !workflowStore.probeResult) return false;
+  const versions = promptVersionIdsAtProbe();
+  if (workflowStore.savedProbe) return savedProbeStale(draft, workflowStore.savedProbe, versions);
+  if (!workflowStore.probeFingerprint) return false;
+  return buildProbeFingerprint(draft, versions) !== workflowStore.probeFingerprint;
 }
 
 export function nodeLabel(nodeId: string): string {

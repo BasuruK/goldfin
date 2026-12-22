@@ -55,6 +55,7 @@
     estimateCost,
     formatCost,
     formatDuration,
+    formatFinishedAt,
     formatTokens,
     nodeOutcome,
     nullLineIndexesFromValue,
@@ -171,6 +172,15 @@
 
   const fileNode = $derived(workflowStore.draft?.nodes.find((node) => node.operation === 'file'));
   let fileDrop: { browse: () => void };
+  // The Document the shown results came from; a restored Probe has its name and size but no file.
+  const resultDocument = $derived.by(() => {
+    const saved = workflowStore.savedProbe;
+    if (saved) return { name: saved.documentName, size: saved.documentSize };
+    return workflowStore.probeDocument;
+  });
+  const resultDocumentLabel = $derived(
+    resultDocument ? `${resultDocument.name} · ${(resultDocument.size / 1024).toFixed(1)} KB` : ''
+  );
   const documentValidation = $derived.by(() => {
     const file = workflowStore.probeDocument;
     if (!file) return null;
@@ -263,12 +273,12 @@
       if (item) {
         const base = nodeOutcome(item);
         if (base) outcomes[id] = base;
-      } else if (failedNode) {
+      } else if (failedNode && id !== fileNode?.id) {
         outcomes[id] = { tone: 'muted', text: 'Not reached' };
       }
     }
-    if (fileNode && workflowStore.probeDocument) {
-      outcomes[fileNode.id] = { tone: 'muted', text: workflowStore.probeDocument.name };
+    if (fileNode && resultDocument) {
+      outcomes[fileNode.id] = { tone: 'muted', text: resultDocument.name };
     }
     return outcomes;
   });
@@ -343,11 +353,14 @@
 
   const finishedClock = $derived(
     workflowStore.probeFinishedAt
-      ? new Date(workflowStore.probeFinishedAt).toLocaleTimeString([], {
-          hour: '2-digit',
-          minute: '2-digit'
-        })
+      ? // shortcut: a page left open past midnight keeps the time-only label; add a timer if that matters.
+        formatFinishedAt(workflowStore.probeFinishedAt, Date.now())
       : ''
+  );
+
+  // The narrow header may wrap between the finish time and the total, never inside either.
+  const lastProbeAside = $derived(
+    [finishedClock, wallLabel].map((part) => part.replaceAll(' ', '\u00a0')).join('\u00a0· ')
   );
 
   function costFor(node: WorkflowProbeNode): number | null {
@@ -383,17 +396,12 @@
     if (!node) return '';
     const connector = connectorById(node.connectorId);
     const kind = nodeKindForConnector(connector);
-    if (kind !== 'llm') {
-      const file = workflowStore.probeDocument;
-      return file ? `${file.name} · ${(file.size / 1024).toFixed(1)} KB` : '';
-    }
+    if (kind !== 'llm') return resultDocumentLabel;
     return node.inputNodeIds
       .map((fromId) => {
         const name = nodeLabel(fromId);
         const text =
-          (fromId === fileNode?.id
-            ? workflowStore.probeDocument?.name
-            : probeByNodeId[fromId]?.text) ?? '';
+          (fromId === fileNode?.id ? resultDocument?.name : probeByNodeId[fromId]?.text) ?? '';
         return `## ${name}\n\n${text}`;
       })
       .join('\n\n');
@@ -525,6 +533,18 @@
       Run
     </Button>
   {/if}
+{/snippet}
+
+{#snippet notSavedNotice()}
+  <!-- Always in the page, so screen readers announce the text when it arrives. -->
+  <div class="wf-unsaved" role="status">
+    <!-- An error hides the Displays, so there are no results for the notice to speak about. -->
+    {#if workflowStore.probeResult?.saved === false && !workflowStore.probeBusy && !(displays.length && workflowStore.probeError)}
+      <p class="note wf-unsaved-note">
+        These results were not saved. They will be lost when you leave this page.
+      </p>
+    {/if}
+  </div>
 {/snippet}
 
 {#snippet errorDetails(message: string, label = 'Error details')}
@@ -713,7 +733,7 @@
 
           <FieldGroup
             label="Last Probe"
-            aside={workflowStore.probeResult ? `${finishedClock} · ${wallLabel}` : 'No Probe yet'}
+            aside={workflowStore.probeResult ? lastProbeAside : 'No Probe yet'}
           >
             {#if workflowStore.probeResult}
               <ProbeWaterfall
@@ -787,6 +807,7 @@
             <h2 class="wf-col-title">Results</h2>
             <span class="wf-col-spacer"></span>{@render compactRun()}
           </header>
+          {@render notSavedNotice()}
           <div class="display-results">
             {#if !activeDisplays.length}
               <p class="note">No active Displays. Enable one in Node Graphs.</p>
@@ -828,6 +849,7 @@
               <CopyButton label={copyLabel} text={copyText} />
             {/if}
           </header>
+          {@render notSavedNotice()}
 
           {#if workflowStore.probeError}
             <p class="note error wf-probe-banner" role="alert">{workflowStore.probeError}</p>
@@ -972,7 +994,7 @@
                           {nodeLabel(fromId)}
                         </h3>
                         {#if fromId === fileNode?.id}
-                          <p class="note">{workflowStore.probeDocument?.name}</p>
+                          <p class="note wf-document-name">{resultDocument?.name}</p>
                         {:else if upstream?.text}
                           <MarkdownField fill value={upstream.text} class="embedded wf-md" />
                         {:else}
@@ -983,12 +1005,7 @@
                       <p class="note">No upstream inputs.</p>
                     {/each}
                   {:else}
-                    <ReadRow
-                      label="Document"
-                      value={workflowStore.probeDocument
-                        ? `${workflowStore.probeDocument.name} · ${(workflowStore.probeDocument.size / 1024).toFixed(1)} KB`
-                        : '—'}
-                    />
+                    <ReadRow label="Document" value={resultDocumentLabel || '—'} />
                   {/if}
                 {/if}
               </div>
@@ -1578,6 +1595,9 @@
     block-size: 100%;
     flex: 1 1 auto;
   }
+  .wf-document-name {
+    overflow-wrap: anywhere;
+  }
   .wf-input-pane {
     display: flex;
     flex-direction: column;
@@ -1691,6 +1711,10 @@
   .wf-probe-banner {
     margin: 0;
     padding: 8px 16px;
+  }
+  .wf-unsaved-note {
+    margin: 12px 16px 0;
+    padding-block: 8px;
   }
   .linkish {
     background: none;

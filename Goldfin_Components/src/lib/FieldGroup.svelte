@@ -47,6 +47,10 @@
     align-items: baseline;
     gap: 8px;
   }
+  /* A long aside wraps; the heading keeps its line. */
+  .section-group-head h3 {
+    flex-shrink: 0;
+  }
   .section-group-head .asideline {
     display: flex;
     align-items: center;

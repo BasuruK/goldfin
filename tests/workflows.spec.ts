@@ -68,7 +68,9 @@ async function fulfillWorkflowItemRoute(
   if (path.endsWith('/probe')) {
     assert.equal(request.headers()['goldfin-node-outputs'], 'true');
     record(request);
-    await route.fulfill({ json: { workflowId: id, nodes: defaultProbeNodes(wf?.nodes ?? []) } });
+    await route.fulfill({
+      json: { workflowId: id, saved: true, nodes: defaultProbeNodes(wf?.nodes ?? []) }
+    });
     return;
   }
   const method = request.method();
@@ -165,6 +167,14 @@ async function attachFixtureDocument(page: Page) {
   });
 }
 
+/** Mocks a Probe run; reading the saved Probe falls through to the fixture's `{ probe: null }`. */
+async function routeProbeRun(page: Page, handler: (route: Route) => unknown) {
+  await page.route('**/api/v1/saved-workflows/**/probe', async (route) => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    await handler(route);
+  });
+}
+
 async function mockWorkflowFixtures(page: Page) {
   const workflows: Workflow[] = [];
   const writes: { method: string; path: string; body: unknown }[] = [];
@@ -250,6 +260,9 @@ async function mockWorkflowFixtures(page: Page) {
 
   await page.route('**/api/v1/saved-workflows/**', (route) =>
     fulfillWorkflowItemRoute(route, workflows, record)
+  );
+  await page.route('**/api/v1/saved-workflows/**/probe', (route) =>
+    route.request().method() === 'GET' ? route.fulfill({ json: { probe: null } }) : route.fallback()
   );
 
   return { workflows, writes };
@@ -337,13 +350,13 @@ test('timeline replays locally, pauses and shows node usage on focus', async ({ 
     );
   });
   let calls = 0;
-  await page.route('**/api/v1/saved-workflows/**/probe', async (route) => {
+  await routeProbeRun(page, async (route) => {
     calls++;
     const nodes = defaultProbeNodes(linearWorkflowNodes()).map((node) => ({
       ...node,
       durationMs: 5000
     }));
-    await route.fulfill({ json: { workflowId: 'w1', nodes } });
+    await route.fulfill({ json: { workflowId: 'w1', saved: true, nodes } });
   });
   await saveLinearWorkflow(page, workflows);
   await attachFixtureDocument(page);
@@ -368,7 +381,7 @@ test('timeline replays locally, pauses and shows node usage on focus', async ({ 
 
 test('shows stopReason on an incomplete LLM node', async ({ page }) => {
   const { workflows } = await mockWorkflowFixtures(page);
-  await page.route('**/api/v1/saved-workflows/**/probe', async (route) => {
+  await routeProbeRun(page, async (route) => {
     const path = new URL(route.request().url()).pathname;
     const id = path.split('/').filter(Boolean)[3] ?? 'w1';
     const wf = workflows.find((item) => item.id === id);
@@ -377,6 +390,7 @@ test('shows stopReason on an incomplete LLM node', async ({ page }) => {
     await route.fulfill({
       json: {
         workflowId: id,
+        saved: true,
         nodes: [
           {
             nodeId: ocr?.id ?? 'ocr',
@@ -419,7 +433,7 @@ test('shows stopReason on an incomplete LLM node', async ({ page }) => {
 
 test('shows fail-fast error output without fabricated text', async ({ page }) => {
   const { workflows } = await mockWorkflowFixtures(page);
-  await page.route('**/api/v1/saved-workflows/**/probe', async (route) => {
+  await routeProbeRun(page, async (route) => {
     const path = new URL(route.request().url()).pathname;
     const id = path.split('/').filter(Boolean)[3] ?? 'w1';
     const wf = workflows.find((item) => item.id === id);
@@ -427,6 +441,7 @@ test('shows fail-fast error output without fabricated text', async ({ page }) =>
     await route.fulfill({
       json: {
         workflowId: id,
+        saved: true,
         nodes: [
           {
             nodeId: ocr?.id ?? 'ocr',
@@ -515,7 +530,7 @@ test('graph canvas fits all nodes at 1440', async ({ page }) => {
 
 test('graph node status does not overlap name', async ({ page }) => {
   const { workflows } = await mockWorkflowFixtures(page);
-  await page.route('**/api/v1/saved-workflows/**/probe', async (route) => {
+  await routeProbeRun(page, async (route) => {
     const id = workflowIdFromProbeUrl(route.request().url());
     const wf = workflows.find((item) => item.id === id);
     const ocr = wf?.nodes.find((node) => node.name === 'OCR');
@@ -523,6 +538,7 @@ test('graph node status does not overlap name', async ({ page }) => {
     await route.fulfill({
       json: {
         workflowId: id,
+        saved: true,
         nodes: [
           {
             nodeId: ocr?.id ?? 'ocr',
@@ -592,7 +608,7 @@ for (const viewport of [
 
 test('JSON tree null jump unfolds and highlights', async ({ page }) => {
   const { workflows } = await mockWorkflowFixtures(page);
-  await page.route('**/api/v1/saved-workflows/**/probe', async (route) => {
+  await routeProbeRun(page, async (route) => {
     const id = workflowIdFromProbeUrl(route.request().url());
     const wf = workflows.find((item) => item.id === id);
     const llm = wf?.nodes.find((node) => node.name === 'Extract');
@@ -600,6 +616,7 @@ test('JSON tree null jump unfolds and highlights', async ({ page }) => {
     await route.fulfill({
       json: {
         workflowId: id,
+        saved: true,
         nodes: [
           {
             nodeId: ocr?.id ?? 'o',
@@ -640,7 +657,7 @@ test('JSON tree null jump unfolds and highlights', async ({ page }) => {
 test('Text view shows verbatim JSON number formatting', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   const { workflows } = await mockWorkflowFixtures(page);
-  await page.route('**/api/v1/saved-workflows/**/probe', async (route) => {
+  await routeProbeRun(page, async (route) => {
     const id = workflowIdFromProbeUrl(route.request().url());
     const llm = workflows
       .find((item) => item.id === id)
@@ -648,6 +665,7 @@ test('Text view shows verbatim JSON number formatting', async ({ page }) => {
     await route.fulfill({
       json: {
         workflowId: id,
+        saved: true,
         nodes: [
           {
             nodeId: llm?.id ?? 'l',
@@ -676,7 +694,7 @@ test('Text view shows verbatim JSON number formatting', async ({ page }) => {
 
 test('fenced JSON is not parsed as JSON', async ({ page }) => {
   const { workflows } = await mockWorkflowFixtures(page);
-  await page.route('**/api/v1/saved-workflows/**/probe', async (route) => {
+  await routeProbeRun(page, async (route) => {
     const id = workflowIdFromProbeUrl(route.request().url());
     const llm = workflows
       .find((item) => item.id === id)
@@ -684,6 +702,7 @@ test('fenced JSON is not parsed as JSON', async ({ page }) => {
     await route.fulfill({
       json: {
         workflowId: id,
+        saved: true,
         nodes: [
           {
             nodeId: llm?.id ?? 'l',
@@ -786,9 +805,9 @@ test('stop aborts an in-flight probe', async ({ page }) => {
   const gate = new Promise<void>((resolve) => {
     release = resolve;
   });
-  await page.route('**/api/v1/saved-workflows/**/probe', async (route) => {
+  await routeProbeRun(page, async (route) => {
     await gate;
-    await route.fulfill({ json: { workflowId: 'w1', nodes: defaultProbeNodes([]) } });
+    await route.fulfill({ json: { workflowId: 'w1', saved: true, nodes: defaultProbeNodes([]) } });
   });
   await clickRunProbe(page);
   await expect(page.getByRole('button', { name: /^Stop:/ })).toBeEnabled({ timeout: 5000 });
@@ -850,10 +869,11 @@ async function runDisplays(page: Page, text: string, stopReason?: string) {
     connectorId: '',
     inputNodeIds: ['n2']
   }));
-  await page.route('**/api/v1/saved-workflows/**/probe', (route) =>
+  await routeProbeRun(page, (route) =>
     route.fulfill({
       json: {
         workflowId: 'w1',
+        saved: true,
         nodes: displays.map(({ id, name }) => ({
           nodeId: id,
           nodeName: name,
@@ -1137,12 +1157,13 @@ test('TOON failure shows the full parser message in Results and node status', as
     '"';
   const reply = '```toon\nheader:\n  total: 100\n  total: 200\n```';
   let probes = 0;
-  await page.route('**/api/v1/saved-workflows/**/probe', (route) => {
+  await routeProbeRun(page, (route) => {
     assert.equal(route.request().headers()['goldfin-node-outputs'], 'true');
     probes++;
     return route.fulfill({
       json: {
         workflowId: 'w1',
+        saved: true,
         nodes: [
           ...defaultProbeNodes([ocr]),
           {
@@ -1301,13 +1322,14 @@ test('File chooses one Document for this Workflow and accepts UTF-8 input', asyn
   await expect(
     page.getByLabel('Probe panel', { exact: true }).getByText('invoice.txt', { exact: true })
   ).toBeVisible();
-  await page.route('**/api/v1/saved-workflows/**/probe', async (route) => {
+  await routeProbeRun(page, async (route) => {
     const body = route.request().postDataBuffer()?.toString();
     expect(body?.match(/name="document"/g)).toHaveLength(1);
     expect(body).toContain('Amount 8');
     await route.fulfill({
       json: {
         workflowId: 'w1',
+        saved: true,
         nodes: [
           {
             nodeId: source.id,
@@ -1334,4 +1356,367 @@ test('File chooses one Document for this Workflow and accepts UTF-8 input', asyn
   await page.reload();
   await expect(page.getByText('Choose a file', { exact: true }).first()).toBeVisible();
   await expect(page.getByText('empty.bin')).toHaveCount(0);
+});
+
+const STALE = /Workflow changed since this Probe/;
+
+for (const { change, promptVersion, removed } of [
+  { change: 'a node that ran has left the Node Graph', promptVersion: 1, removed: true },
+  { change: 'a node that ran has a newer Prompt version', promptVersion: 2, removed: false }
+]) {
+  test(`marks a restored Probe stale when ${change}`, async ({ page }) => {
+    const errors: Error[] = [];
+    page.on('pageerror', (error) => errors.push(error));
+    const { workflows } = await mockWorkflowFixtures(page);
+    const [ocr, extract] = linearWorkflowNodes();
+    const check = { ...extract!, id: 'n3', name: 'Check', inputNodeIds: ['n2'] };
+    const graphNodes = removed ? [ocr!, extract!, check] : [ocr!, extract!];
+    const results = defaultProbeNodes(graphNodes).map((node) =>
+      node.kind === 'llm' ? { ...node, promptVersion, text: `${node.nodeName} output` } : node
+    );
+    await page.route('**/api/v1/saved-workflows/**/probe', (route) =>
+      route.fulfill({
+        json: {
+          probe: {
+            workflowId: 'w1',
+            workflowName: 'Invoices',
+            graphNodes,
+            nodes: results,
+            documentName: 'invoice.pdf',
+            documentSize: 12345,
+            durationMs: 4200,
+            finishedAt: '2026-12-22T15:00:00Z'
+          }
+        }
+      })
+    );
+    await openSeededWorkflow(page, workflows);
+
+    await expect(page.getByText(STALE).first()).toBeVisible();
+    await expect(page.getByText('Extract output').first()).toBeVisible();
+    if (removed) {
+      await openDrawer(page);
+      const graph = page.getByLabel('Workflow graph preview');
+      await expect(graph.getByText(/✓ /)).toHaveCount(2);
+      await page.getByRole('button', { name: 'Timeline' }).click();
+      const timeline = page.getByRole('group', { name: 'Node execution timeline' });
+      await timeline.getByRole('button', { name: /^Check,/ }).click();
+      await expect(page.getByText('Check output').first()).toBeVisible();
+    }
+    assert.deepEqual(errors, []);
+  });
+}
+
+test('a restored Probe names its Document although none is chosen', async ({ page }) => {
+  const { workflows } = await mockWorkflowFixtures(page);
+  const source = {
+    id: 'file',
+    name: 'Invoice file',
+    operation: 'file',
+    connectorId: '',
+    inputNodeIds: []
+  };
+  const [ocr, extract] = linearWorkflowNodes();
+  const nodes = [
+    source,
+    { ...ocr!, inputNodeIds: ['file'] },
+    { ...extract!, inputNodeIds: ['file'] }
+  ];
+  const documentName = 'invoice'.repeat(18) + '.pdf';
+  await page.route('**/api/v1/saved-workflows/**/probe', (route) =>
+    route.fulfill({
+      json: {
+        probe: {
+          workflowId: 'w1',
+          workflowName: 'Invoices',
+          graphNodes: nodes,
+          nodes: defaultProbeNodes(nodes.slice(1)),
+          documentName,
+          documentSize: 12345,
+          durationMs: 4200,
+          finishedAt: '2026-12-22T15:00:00Z'
+        }
+      }
+    })
+  );
+  await page.setViewportSize({ width: 375, height: 800 });
+  await openSeededWorkflow(page, workflows, nodes);
+  await expect(page.locator('.wf-bar').getByText('Probe finished', { exact: true })).toBeVisible();
+  await ensureProbePanelOpen(page);
+  const panel = page.getByLabel('Probe panel', { exact: true });
+  const chooser = page.getByLabel('Invoice file', { exact: true });
+  await expect(panel).toContainText('Choose a Document to run.');
+  await expect(panel.getByRole('button', { name: 'Run Probe', exact: true })).toBeDisabled();
+  await expect(panel).not.toContainText(documentName);
+  await expect(chooser).toHaveJSProperty('files.length', 0);
+
+  const expectNoOverflow = async () => {
+    for (const box of [page.locator('html'), page.locator('.wf-input-pane')]) {
+      expect(
+        await box.evaluate((el) => el.scrollWidth - el.clientWidth),
+        String(box)
+      ).toBeLessThanOrEqual(0);
+    }
+  };
+
+  // The panel covers the graph at this width.
+  await page.getByRole('button', { name: 'Hide Probe panel' }).click();
+  await selectDagNode(page, 'OCR');
+  await expect(page.locator('button.graph-node').filter({ hasText: 'Invoice file' })).toContainText(
+    documentName
+  );
+  await page.getByRole('tab', { name: 'Input' }).click();
+  const pane = page.locator('.wf-input-pane');
+  await expect(pane).toContainText(`${documentName} · 12.1 KB`);
+  await expectNoOverflow();
+
+  await page.locator('button.graph-node').filter({ hasText: 'Extract' }).click();
+  await page.getByRole('tab', { name: 'Input' }).click();
+  await expect(pane.getByText(documentName, { exact: true })).toBeVisible();
+  await expectNoOverflow();
+
+  await chooser.setInputFiles({
+    name: 'other.pdf',
+    mimeType: 'application/pdf',
+    buffer: Buffer.from('%PDF-1.4')
+  });
+  await expect(page.getByText(documentName)).toHaveCount(0);
+});
+
+test('restores the saved Probe after a reload', async ({ page }) => {
+  const { workflows } = await mockWorkflowFixtures(page);
+  const file = {
+    id: 'file',
+    name: 'Invoice file',
+    operation: 'file',
+    connectorId: '',
+    inputNodeIds: []
+  };
+  const [ocr, extract] = linearWorkflowNodes();
+  const nodes = [
+    file,
+    { ...ocr!, inputNodeIds: ['file'] },
+    extract!,
+    { ...extract!, id: 'n3', name: 'Check', inputNodeIds: ['n2'] }
+  ];
+  const results = [
+    defaultProbeNodes(nodes.slice(1, 2))[0],
+    {
+      nodeId: 'n2',
+      nodeName: 'Extract',
+      kind: 'llm',
+      status: 'failed',
+      error: 'The model refused the request.',
+      durationMs: 1200
+    }
+  ];
+  let saved: unknown = null;
+  await page.route('**/api/v1/saved-workflows/**/probe', (route) =>
+    route.fulfill({ json: { probe: saved } })
+  );
+  await openSeededWorkflow(page, workflows, nodes);
+  const bar = page.locator('.wf-bar');
+  await expect(bar.getByText('Ready', { exact: true })).toBeVisible();
+
+  saved = {
+    workflowId: 'w1',
+    workflowName: 'Invoices',
+    graphNodes: nodes,
+    nodes: results,
+    documentName: 'invoice.pdf',
+    documentSize: 12345,
+    durationMs: 4200,
+    finishedAt: '2026-12-22T15:00:00Z'
+  };
+  // Days after the Probe finished, so its label carries the date.
+  await page.clock.setFixedTime(new Date('2026-12-28T12:00:00Z'));
+  await page.reload();
+  await expect(bar.getByText('Probe failed', { exact: true })).toBeVisible();
+  // A restored Probe was saved by definition.
+  await expect(page.locator('.wf-unsaved')).toBeEmpty();
+  await ensureProbePanelOpen(page);
+  await expect(page.getByLabel('Probe panel', { exact: true })).toContainText('4.20 s');
+  await expect(page.getByLabel('Probe panel', { exact: true })).toContainText(/Dec\s2[23]/);
+  await expect(page.getByRole('textbox', { name: /Error details/ }).first()).toHaveValue(
+    'The model refused the request.'
+  );
+
+  await openDrawer(page);
+  const graph = page.getByLabel('Workflow graph preview');
+  await expect(graph.getByText('Not reached')).toHaveCount(1);
+  await graph.getByText('OCR', { exact: true }).first().click();
+  await expect(page.getByText('Known OCR text').first()).toBeVisible();
+  // A completed result carries the stale mark; the failed one selected on open does not.
+  await expect(page.getByText(STALE)).toHaveCount(0);
+  await page.getByRole('button', { name: 'Timeline' }).click();
+  const timeline = page.getByRole('group', { name: 'Node execution timeline' });
+  await expect(timeline.getByRole('button', { name: /^Extract,/ })).toBeVisible();
+
+  // Choosing a Document clears the screen; the reload brings the saved Probe back.
+  await page.getByLabel('Invoice file', { exact: true }).setInputFiles({
+    name: 'other.pdf',
+    mimeType: 'application/pdf',
+    buffer: Buffer.from('%PDF-1.4')
+  });
+  await expect(bar.getByText('Ready', { exact: true })).toBeVisible();
+  await page.reload();
+  await expect(bar.getByText('Probe failed', { exact: true })).toBeVisible();
+});
+
+test('opens the Workflow when the saved Probe cannot be read, and ignores a late one', async ({
+  page
+}) => {
+  const { workflows } = await mockWorkflowFixtures(page);
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  let reads = 0;
+  await page.route('**/api/v1/saved-workflows/**/probe', async (route) => {
+    if (route.request().method() === 'POST') return route.fallback();
+    reads += 1;
+    if (reads === 1) return route.fulfill({ status: 500, json: { message: 'boom' } });
+    await held;
+    await route.fulfill({
+      json: {
+        probe: {
+          workflowId: 'w1',
+          workflowName: 'Monthly',
+          graphNodes: linearWorkflowNodes(),
+          nodes: [
+            {
+              nodeId: 'n2',
+              nodeName: 'Extract',
+              kind: 'llm',
+              status: 'failed',
+              error: 'Stale saved error',
+              durationMs: 1
+            }
+          ],
+          documentName: 'old.pdf',
+          documentSize: 1,
+          durationMs: 1,
+          finishedAt: '2026-12-22T15:00:00Z'
+        }
+      }
+    });
+  });
+  await saveLinearWorkflow(page, workflows);
+  await expect(page.locator('.wf-bar').getByText('Ready', { exact: true })).toBeVisible();
+
+  // The second read is still pending: the Workflow shows, and choosing a Document wins over it.
+  await page.reload();
+  await attachFixtureDocument(page);
+  const late = page.waitForResponse((response) => response.url().endsWith('/probe'));
+  release();
+  await (await late).finished();
+  const bar = page.locator('.wf-bar');
+  await expect(bar.getByText('Probe failed', { exact: true })).toHaveCount(0);
+  await expect(bar.getByText('Ready', { exact: true })).toBeVisible();
+  await clickRunProbe(page);
+  await waitProbeFinished(page);
+});
+
+const NOT_SAVED = 'These results were not saved. They will be lost when you leave this page.';
+
+test('an unsaved Probe is announced with its results until the next Probe or Document', async ({
+  page
+}) => {
+  await page.setViewportSize({ width: 375, height: 800 });
+  const { workflows } = await mockWorkflowFixtures(page);
+  let reply = { status: 200, saved: false };
+  let held = Promise.resolve();
+  await routeProbeRun(page, async (route) => {
+    await held;
+    await route.fulfill({
+      status: reply.status,
+      json: { workflowId: 'w1', saved: reply.saved, nodes: defaultProbeNodes([]) }
+    });
+  });
+  await saveLinearWorkflow(page, workflows);
+  await attachFixtureDocument(page);
+  const region = page.getByLabel('Result column').locator('.wf-unsaved');
+  const run = page.locator('.wf-result').getByRole('button', { name: 'Run', exact: true });
+  const input = page.getByRole('tab', { name: 'Input' });
+  // The live region is in the page before there is anything to announce.
+  await expect(region).toHaveAttribute('role', 'status');
+  await expect(region).toBeEmpty();
+
+  let release!: () => void;
+  const hold = () => {
+    held = new Promise<void>((resolve) => (release = resolve));
+  };
+  hold();
+  await run.click();
+  await input.focus();
+  release();
+  await expect(region).toHaveText(NOT_SAVED);
+  await expect(region).toBeInViewport();
+  await expect(input).toBeFocused();
+
+  hold();
+  await run.click();
+  await expect(region).toBeEmpty();
+  reply = { status: 200, saved: true };
+  release();
+  await expect(run).toBeEnabled();
+  await expect(region).toBeEmpty();
+
+  reply = { status: 200, saved: false };
+  await run.click();
+  await expect(region).toHaveText(NOT_SAVED);
+  // A failed Probe leaves the unsaved results on screen, so the notice returns with them.
+  reply = { status: 500, saved: false };
+  await run.click();
+  await expect(page.locator('.wf-probe-banner[role="alert"]')).toBeVisible();
+  await expect(region).toHaveText(NOT_SAVED);
+
+  await page.getByLabel('Document', { exact: true }).setInputFiles({
+    name: 'other.pdf',
+    mimeType: 'application/pdf',
+    buffer: Buffer.from('%PDF-1.4')
+  });
+  await expect(region).toBeEmpty();
+});
+
+test('Displays show the unsaved notice with results and drop it when an error hides them', async ({
+  page
+}) => {
+  const { workflows } = await mockWorkflowFixtures(page);
+  const display = {
+    id: 'd1',
+    name: 'Result 1',
+    operation: 'display',
+    displayId: 1,
+    connectorId: '',
+    inputNodeIds: ['n2']
+  };
+  let status = 200;
+  await routeProbeRun(page, (route) =>
+    route.fulfill({
+      status,
+      json: {
+        workflowId: 'w1',
+        saved: false,
+        nodes: [
+          {
+            nodeId: 'd1',
+            nodeName: 'Result 1',
+            kind: 'display',
+            status: 'completed',
+            text: 'done',
+            durationMs: 0
+          }
+        ]
+      }
+    })
+  );
+  await openSeededWorkflow(page, workflows, [...linearWorkflowNodes(), display]);
+  await attachFixtureDocument(page);
+  await clickRunProbe(page);
+  const column = page.getByLabel('Result column');
+  await expect(column.getByRole('article')).toBeVisible();
+  await expect(column.locator('.wf-unsaved')).toHaveText(NOT_SAVED);
+  status = 500;
+  await clickRunProbe(page);
+  await expect(column.getByRole('alert')).toBeVisible();
+  await expect(column.locator('.wf-unsaved')).toBeEmpty();
 });

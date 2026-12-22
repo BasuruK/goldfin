@@ -11,6 +11,7 @@ import {
   deleteSavedWorkflow,
   deleteWorkflow,
   draftFromSaved,
+  getSavedProbe,
   listWorkflows,
   nodeKindForConnector,
   runWorkflowProbe,
@@ -169,6 +170,7 @@ describe('runWorkflowProbe', () => {
       if (String(url).includes('/probe')) {
         return jsonResponse(200, {
           workflowId: 'w1',
+          saved: true,
           nodes: [
             {
               nodeId: 'n1',
@@ -192,6 +194,7 @@ describe('runWorkflowProbe', () => {
     mock.method(globalThis, 'fetch', async () =>
       jsonResponse(200, {
         workflowId: 'w1',
+        saved: true,
         nodes: [
           {
             nodeId: 'n1',
@@ -212,6 +215,7 @@ describe('runWorkflowProbe', () => {
     mock.method(globalThis, 'fetch', async () =>
       jsonResponse(200, {
         workflowId: 'w1',
+        saved: true,
         nodes: [
           {
             nodeId: 'n1',
@@ -406,19 +410,27 @@ describe('Workflow Probe protocol', () => {
       assert.ok(document instanceof File);
       assert.equal(document.name, 'fixture.pdf');
       assert.equal(await document.text(), 'document');
-      return jsonResponse(200, { workflowId: 'workflow 1', nodes: [node] });
+      return jsonResponse(200, { workflowId: 'workflow 1', saved: true, nodes: [node] });
     });
     assert.deepEqual(await runWorkflowProbe('workflow 1', file, 0), {
       workflowId: 'workflow 1',
+      saved: true,
       nodes: [node]
     });
+  });
+
+  it('carries whether the Probe was saved', async () => {
+    replyWith(200, { workflowId: 'w', saved: false, nodes: [] });
+    assert.equal((await runWorkflowProbe('w', file, 1)).saved, false);
   });
 
   it('rejects malformed Probe responses and preserves status-specific errors', async () => {
     for (const result of [
       null,
-      { workflowId: 1, nodes: [] },
-      { workflowId: 'w', nodes: {} },
+      { workflowId: 1, saved: true, nodes: [] },
+      { workflowId: 'w', nodes: [] },
+      { workflowId: 'w', saved: 'true', nodes: [] },
+      { workflowId: 'w', saved: true, nodes: {} },
       ...[
         null,
         { ...node, nodeId: 1 },
@@ -427,7 +439,7 @@ describe('Workflow Probe protocol', () => {
         { ...node, status: 'pending' },
         { ...node, durationMs: '0' },
         { ...node, durationMs: Infinity }
-      ].map((item) => ({ workflowId: 'w', nodes: [item] }))
+      ].map((item) => ({ workflowId: 'w', saved: true, nodes: [item] }))
     ]) {
       mock.restoreAll();
       replyWith(200, result);
@@ -503,5 +515,59 @@ describe('saved Workflow library', () => {
     }
     replyWith(200, { workflows: {} });
     await assert.rejects(listSavedWorkflows(), ApiError);
+  });
+});
+
+describe('saved Probe', () => {
+  const probe = {
+    workflowId: 'w 1',
+    workflowName: 'Daily',
+    graphNodes: [{ id: 'n1', name: 'OCR', connectorId: 'c1', inputNodeIds: [] }],
+    nodes: [{ nodeId: 'n1', nodeName: 'OCR', kind: 'ocr', status: 'completed', durationMs: 1 }],
+    documentName: 'invoice.pdf',
+    documentSize: 12345,
+    durationMs: 4200,
+    finishedAt: '2026-12-22T15:00:00Z'
+  };
+
+  it('reads the whole saved Probe, or null when there is none', async () => {
+    mock.method(globalThis, 'fetch', async (url: string) => {
+      assert.match(String(url), /\/api\/v1\/saved-workflows\/w%201\/probe$/);
+      return jsonResponse(200, { probe });
+    });
+    assert.deepEqual(await getSavedProbe('w 1'), {
+      ...probe,
+      finishedAt: Date.parse(probe.finishedAt)
+    });
+    mock.restoreAll();
+    replyWith(200, { probe: null });
+    assert.equal(await getSavedProbe('w 1'), null);
+  });
+
+  it('rejects a malformed saved Probe', async () => {
+    for (const body of [
+      null,
+      {},
+      { workflowId: 'w 1', nodes: [] },
+      ...[
+        { workflowId: 1 },
+        { workflowName: 1 },
+        { graphNodes: {} },
+        { graphNodes: [null] },
+        { nodes: {} },
+        { nodes: [null] },
+        { documentName: 1 },
+        { documentSize: '1' },
+        { documentSize: Infinity },
+        { durationMs: '1' },
+        { durationMs: Infinity },
+        { finishedAt: 'never' },
+        { finishedAt: 1 }
+      ].map((change) => ({ probe: { ...probe, ...change } }))
+    ]) {
+      mock.restoreAll();
+      replyWith(200, body);
+      await assert.rejects(getSavedProbe('w'), ApiError, JSON.stringify(body));
+    }
   });
 });

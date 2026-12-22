@@ -1,6 +1,6 @@
 import type { GraphNodeTone } from '../graph-model.ts';
 import type { LlmUsage } from '../llm/api.ts';
-import type { WorkflowProbeNode } from './api.ts';
+import { draftFromSaved, type SavedProbe, type WorkflowProbeNode } from './api.ts';
 import { draftFingerprint, type WorkflowDraft } from './draft.ts';
 
 export type OutputParse =
@@ -16,7 +16,7 @@ function nullLineIndexesFromPretty(pretty: string): number[] {
   return pretty
     .split('\n')
     .map((line, index) => (/(?:^|:\s*)null,?$/i.test(line.trim()) ? index : -1))
-    .filter(index => index >= 0);
+    .filter((index) => index >= 0);
 }
 
 /** Line indexes aligned with JSONViewer `safeStringify` output. */
@@ -41,7 +41,11 @@ export function parseOutput(text: string): OutputParse {
   } catch (error) {
     const message = error instanceof Error ? error.message : 'invalid JSON';
     const match = /position (\d+)/.exec(message);
-    return { kind: 'text', reason: 'invalid', detail: match ? `invalid JSON at position ${match[1]}` : message };
+    return {
+      kind: 'text',
+      reason: 'invalid',
+      detail: match ? `invalid JSON at position ${match[1]}` : message
+    };
   }
 }
 
@@ -54,6 +58,18 @@ export function formatDuration(ms: number): string {
   const m = Math.floor(totalSec / 60);
   const rem = totalSec % 60;
   return `${m} m ${String(rem).padStart(2, '0')} s`;
+}
+
+/** When a Probe finished: the time alone if that was today in local time, else the date too. */
+export function formatFinishedAt(finishedAt: number, now: number): string {
+  const finished = new Date(finishedAt);
+  const today = new Date(now);
+  const clock = { hour: '2-digit', minute: '2-digit' } as const;
+  if (finished.toDateString() === today.toDateString()) {
+    return finished.toLocaleTimeString([], clock);
+  }
+  const year = finished.getFullYear() === today.getFullYear() ? undefined : 'numeric';
+  return finished.toLocaleString([], { year, month: 'short', day: 'numeric', ...clock });
 }
 
 export function formatTokens(n: number | null | undefined): string {
@@ -117,7 +133,8 @@ function parsePricing(value: unknown): Record<string, ModelPricing> {
     if (typeof raw !== 'object' || raw === null) continue;
     const row = raw as Record<string, unknown>;
     const input = typeof row.input === 'number' && Number.isFinite(row.input) ? row.input : null;
-    const output = typeof row.output === 'number' && Number.isFinite(row.output) ? row.output : null;
+    const output =
+      typeof row.output === 'number' && Number.isFinite(row.output) ? row.output : null;
     out[key] = { input, output };
   }
   return out;
@@ -137,8 +154,31 @@ export function savePricing(pricing: Record<string, ModelPricing>): void {
   localStorage.setItem(PRICING_KEY, JSON.stringify(pricing));
 }
 
-export function probeFingerprint(draft: WorkflowDraft, promptVersionIds: Record<string, number>): string {
+export function probeFingerprint(
+  draft: WorkflowDraft,
+  promptVersionIds: Record<string, number>
+): string {
   return `${draftFingerprint(draft)}|${JSON.stringify(promptVersionIds)}`;
+}
+
+/** A restored Probe has no fingerprint, so compare what it executed with the Workflow now. */
+export function savedProbeStale(
+  draft: WorkflowDraft,
+  saved: SavedProbe,
+  promptVersionIds: Record<string, number>
+): boolean {
+  const executed = {
+    workflowId: saved.workflowId,
+    name: saved.workflowName,
+    nodes: draftFromSaved({ nodes: saved.graphNodes })
+  };
+  if (draftFingerprint(draft) !== draftFingerprint(executed)) return true;
+  // Only nodes that ran a Prompt record its version.
+  return saved.nodes.some((result) => {
+    if (result.promptVersion === undefined) return false;
+    const promptId = draft.nodes.find((node) => node.id === result.nodeId)?.promptId ?? '';
+    return promptVersionIds[promptId] !== result.promptVersion;
+  });
 }
 
 export interface SaveAndRunPlan {
@@ -189,8 +229,7 @@ export function saveAndRunPlan(state: {
   const parts: string[] = [];
   if (state.workflowDirty || state.workflowUnsaved) parts.push('Workflow changes');
   for (const id of state.promptDirtyIds) parts.push(`Prompt v+1 for ${id}`);
-  const status =
-    dirty && parts.length > 0 ? `Saves ${parts.join(' and ')}, then runs.` : '';
+  const status = dirty && parts.length > 0 ? `Saves ${parts.join(' and ')}, then runs.` : '';
   return {
     saveWorkflow: state.workflowDirty || state.workflowUnsaved,
     appendPrompts: [...state.promptDirtyIds],
@@ -250,8 +289,8 @@ export function probeSummary(
     }
   }
   let chip: 'stopped' | 'running' | 'ok' | 'error' = 'ok';
-  if (nodes.some(n => n.status === 'failed')) chip = 'error';
-  else if (nodes.some(n => n.status === 'incomplete')) chip = 'running';
+  if (nodes.some((n) => n.status === 'failed')) chip = 'error';
+  else if (nodes.some((n) => n.status === 'incomplete')) chip = 'running';
   return {
     tokensIn: hasInputUsage ? tokensIn : null,
     tokensOut: hasOutputUsage ? tokensOut : null,
