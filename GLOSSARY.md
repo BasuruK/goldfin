@@ -2,7 +2,9 @@
 
 Goldfin evaluates a financial organization's system prompt for document field extraction. It runs a pipeline (OCR, then LLM extraction) over a customer-built dataset and produces scores that say which stage lost the value.
 
-**v1 scope** ([ADR 0014](docs/adr/0014-v1-is-a-workflow-playground-without-scoring.md)): the operator runs one Document through a **Workflow** and reads what it extracted. Every v1 execution is a **Probe**. The scoring terms below (Field, Match, Verdict, Coverage, Judge, Attribution) and Run, Dataset and Comparison are decided but deferred: Dataset in v2, scoring after it.
+**v1 scope** ([ADR 0014](docs/adr/0014-v1-is-a-workflow-playground-without-scoring.md)): the operator runs one Document through a **Workflow** and reads what it extracted. Every v1 execution is a **Probe**.
+
+**v2 scope** ([ADR 0017](docs/adr/0017-dataset-runs-in-the-background.md)): the operator collects Documents in a **Dataset** and executes a Workflow over all of them as an unscored **Run**. The scoring terms below (Field, Match, Verdict, Coverage, Judge, Attribution), Ground truth, Dataset version and Comparison are decided but deferred until after it.
 
 ## Language
 
@@ -17,7 +19,7 @@ One step of the pipeline, executed on its own as well as in sequence. Goldfin ru
 _Avoid_: Step, Phase, Stage result
 
 **State**:
-Where a Document sits in the Pipeline. Five of them: `pending` (not reached, and also where a Run resumes), `running`, `scored`, `failed` (terminal, and records which Stage and why), `cancelled` (aborted by a user at a checkpoint). There is no `skipped` state: a document the Run never reached is `pending`, and a second word for the same thing is how a state machine grows a state nobody can explain.
+Where a Document sits in a Run. Five of them: `pending` (not reached), `running`, `scored` (`completed` in an unscored Run), `failed` (terminal, and records which Stage and why), `cancelled` (aborted by a user at a checkpoint). There is no `skipped` state: a document the Run never reached is `pending`, and a second word for the same thing is how a state machine grows a state nobody can explain.
 _Avoid_: Status, Phase, Step, Outcome
 
 **Extraction**:
@@ -75,15 +77,15 @@ _Avoid_: Validator, Reviewer, Grader
 ### The objects a user makes
 
 **Document**:
-One file a Dataset version holds, carrying the source bytes the Pipeline runs over. Goldfin owns those bytes. They are copied in at ingest, never referenced where they happen to sit. The unit a Run iterates and the denominator of Coverage.
+One file a Dataset holds, carrying the source bytes a Workflow runs over. It has its own identity, so two Documents in one Dataset may share a name. Goldfin owns those bytes. They are copied in at ingest, never referenced where they happen to sit. The unit a Run iterates and the denominator of Coverage.
 _Avoid_: File, Page, Item, Record
 
 **Dataset**:
-A named container of Dataset versions, holding the Documents with their Ground truth and declaring the Fields to be scored.
+A named collection of Documents that a Run executes over. The operator adds and removes Documents in place. With scoring it becomes a container of Dataset versions, holding the Ground truth and declaring the Fields to be scored.
 _Avoid_: Test set, Corpus, Benchmark, Fixture
 
 **Dataset version**:
-One immutable revision of a Dataset: its Documents, Fields and Ground truth together. A Run points at a version, never at a mutable Dataset, exactly as it points at a Prompt version. A version stays editable until a Run references it.
+Deferred with scoring; until then a Run remembers which Documents it used. One immutable revision of a Dataset: its Documents, Fields and Ground truth together. A Run points at a version, never at a mutable Dataset, exactly as it points at a Prompt version. A version stays editable until a Run references it.
 _Avoid_: Snapshot, Revision, Iteration, Dataset v2
 
 **Prompt**:
@@ -95,7 +97,7 @@ One immutable revision of a Prompt. The editor saves a separate Prompt with its 
 _Avoid_: Revision, Version, Iteration
 
 **Run**:
-One execution of the Pipeline over one Dataset using one Prompt version and a set of Connectors. Stored and diffable, so "is v2 better than v1?" is a question Goldfin answers. A Run **copies the definition of each Connector it used**, so a later edit to that Connector cannot change what this Run meant; re-attempting a Document is a new Run, never a repair of this one.
+One execution of a Workflow over every Document in one Dataset, each Document independently. It is stored until the operator deletes it. An **unscored** Run holds what each Document's nodes returned and no Verdict; every Run is unscored until scoring arrives. With scoring, a Run executes the Pipeline using one Prompt version and is diffable, so "is v2 better than v1?" is a question Goldfin answers. A Run **copies the definition of each Connector it used**, so a later edit to that Connector cannot change what this Run meant; re-attempting a Document is a new Run, never a repair of this one.
 _Avoid_: Evaluation, Test run, Experiment, Job
 
 **Comparison**:
@@ -103,11 +105,11 @@ The diff between two Runs. A first-class question, not a report Goldfin happens 
 _Avoid_: Diff, Delta, Regression report
 
 **Workflow**:
-A saved directed acyclic graph of nodes that one Document flows through. A node uses a Connector (plus a Prompt for an LLM node) or performs a [built-in operation](docs/adr/0016-workflow-operations.md). Cycles are refused. Any shape is allowed, including several LLM nodes in sequence; the two-Stage Pipeline is one particular Workflow.
+A saved directed acyclic graph of nodes that one Document flows through at a time. Its Document comes from an upload (a Probe) or from a Dataset (a Run, or a Probe of one chosen Document). A node uses a Connector (plus a Prompt for an LLM node) or performs a [built-in operation](docs/adr/0016-workflow-operations.md). Cycles are refused. Any shape is allowed, including several LLM nodes in sequence; the two-Stage Pipeline is one particular Workflow.
 _Avoid_: Flow, Graph, Chain, Pipeline (for a user-built graph)
 
 **Probe**:
-One execution of a Workflow over one Document. It returns per-node status and the active Display outputs. Without Displays, it returns each node’s output. With Displays, Workflows also requests intermediate outputs for inspection. It is all of v1, and only the latest one per saved Workflow is kept. It has no Field, no Match, no Verdict, no Coverage, so no denominator and nothing to compare. It answers *does this parse, what did it cost, what came back*, which is a different question from *is v2 better than v1* and is answered by a Run. A Probe's output **never becomes a Verdict**: it was run by a person, against a prompt they were still editing, and promoting it to a score is Goldfin grading its own homework.
+One execution of a Workflow over one Document. It returns per-node status and the active Display outputs. Without Displays, it returns each node’s output. With Displays, Workflows also requests intermediate outputs for inspection. Only the latest one per saved Workflow is kept. It has no Field, no Match, no Verdict, no Coverage, so no denominator and nothing to compare. It answers *does this parse, what did it cost, what came back*, which is a different question from *is v2 better than v1* and is answered by a Run. A Probe's output **never becomes a Verdict**: it was run by a person, against a prompt they were still editing, and promoting it to a score is Goldfin grading its own homework.
 _Avoid_: Test, Try it, Quick run, Smoke test
 
 ### Talking to the outside
