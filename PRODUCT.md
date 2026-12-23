@@ -35,7 +35,7 @@ Current UI work follows `DESIGN.md` and the existing component system and ships 
 ## Capabilities and Constraints
 
 - **Connectors**: Registered `ocr`, `llm`, and `fused` configurations; Credentials are encrypted at rest and never returned to the client; a save is one synchronous request with no save-time check yet (ADR 0013).
-- **Workflows & Probes (v1)**: Any acyclic graph of Connector nodes over one Document; output is shown, not stored (ADR 0014).
+- **Workflows & Probes (v1)**: Any acyclic graph of Connector nodes over one Document; output is shown, and only the latest Probe of each saved Workflow is kept (ADR 0014).
 - **Runs (v2+)**: Copy Connector definitions at start; re-attempts are new Runs, not repairs (ADR 0008).
 - **API boundary**: Connector saves encrypt Credentials at rest; only the probe/run outbound path decrypts in-process until a worker exists (ADR 0005, 0013).
 - **Frontend**: Static SvelteKit; nginx proxies `/api` so the browser avoids CORS.
