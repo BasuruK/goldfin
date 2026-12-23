@@ -29,8 +29,8 @@ through a Workflow, and read each result. The first slice does only that: no Gro
 - **Every Run is kept until the operator deletes it or its Workflow.** A Run copies its Document list, graph, Prompt text and
   Connector definitions at the start, with `{{credential}}` still a placeholder. Connectors are resolved once, at the start, so
   an edit cannot change a Run in progress.
-- **Deleting a Document erases its bytes.** Past Runs keep its name and extracted text until they are deleted. A Dataset
-  named by a graph, and anything an active Run uses, cannot be deleted.
+- **Deleting a Document erases its bytes.** Past Runs, and a Workflow's latest Probe, keep its name and extracted text. A
+  Dataset named by a graph, and anything an active Run uses, cannot be deleted.
 
 ## Reversed from issue #2
 
@@ -46,7 +46,8 @@ Each earlier rule protects a score, and nothing is scored yet.
 
 - **Two Runs of one Dataset may cover different Documents.** Each Run shows its own count and list.
 - **A Run cannot be reproduced after a Document is deleted.** Its results remain, but its input does not.
-- **Fully erasing a sensitive Document takes two deletions**: the Document, and the Runs that extracted text from it.
+- **Deleting a sensitive Document does not erase the text extracted from it.** The operator must also delete every Run that
+  used it, and clear any saved Probe of it by probing another Document on that Workflow or deleting the Workflow.
 - **The `api` holds decrypted Credentials in memory for the length of a Run**, not of one request. They are never written with
   the Run.
 - **One more service to back up.** Postgres and RustFS are backed up separately and can disagree after a restore.
