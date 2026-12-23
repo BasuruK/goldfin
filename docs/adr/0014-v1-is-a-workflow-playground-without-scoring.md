@@ -1,6 +1,8 @@
 # v1 runs one Document through a Workflow and shows what it extracted; scoring comes later
 
 > **Amended 2026-12-22** ([#294](https://github.com/BasuruK/goldfin/issues/294)): the latest Probe of each saved Workflow is kept: every node's result, including intermediate outputs, the graph as it was probed, the Document's name and size, and when it finished and how long it took. A Probe that returns node results replaces it, including one where a node failed; a stopped Probe, or one rejected before any node ran, leaves it in place. Deleting the Workflow deletes it. Document bytes are never stored. Extracted text is plain JSON, not encrypted: only Credentials are. A Probe sent to the Node Graph route is not kept. It is still a Probe, not a Run.
+>
+> **Amended by [ADR 0017](0017-dataset-runs-in-the-background.md)**: v2 starts with Datasets and unscored Runs. A Dataset's Document bytes are stored in RustFS; a Document uploaded for a Probe is still never stored. Dataset versions stay deferred with scoring.
 
 v1 is the shape in `prototypes/ocr only workflow/ocr-playground.html`. The operator saves Connectors and Prompts,
 wires them into a **Workflow**, runs it over **one Document**, and reads the output. There is no Ground truth, Field,
