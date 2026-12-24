@@ -518,3 +518,39 @@ func TestWorkflowProbesKeepOnePerSavedWorkflow(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestDatasetSchemaRoundTripAndRollback(t *testing.T) {
+	_, db := testdb.New(t)
+	ctx := t.Context()
+	migrateTo(t, db, 20261224120000)
+	if _, err := db.ExecContext(ctx, `INSERT INTO datasets (id, name) VALUES ('invoices', 'Invoices')`); err != nil {
+		t.Fatal(err)
+	}
+	const addDocument = `
+		INSERT INTO dataset_documents (dataset_id, name, media_type, size)
+		VALUES ('invoices', 'invoice.pdf', 'application/pdf', 12345)`
+	for range 2 {
+		if _, err := db.ExecContext(ctx, addDocument); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := db.ExecContext(ctx, `DELETE FROM datasets WHERE id = 'invoices'`); err == nil {
+		t.Fatal("removed a Dataset that still has Documents")
+	}
+
+	migrator, err := migrations.NewSchemaProvider(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := migrator.Down(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var datasets, documents sql.NullString
+	if err := db.QueryRowContext(ctx, "SELECT to_regclass('datasets'), to_regclass('dataset_documents')").Scan(&datasets, &documents); err != nil {
+		t.Fatal(err)
+	}
+	if datasets.Valid || documents.Valid {
+		t.Fatalf("tables survived rollback: %q %q", datasets.String, documents.String)
+	}
+	migrateTo(t, db, 20261224120000)
+}
