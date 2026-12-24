@@ -1,0 +1,167 @@
+package blobstore_test
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/BasuruK/goldfin/internal/blobstore"
+)
+
+const accessKey = "sentinel-access"
+
+// stubRustFS answers as RustFS 1.1.0 was recorded to: 404 NoSuchKey for a missing key, 204 for any delete.
+func stubRustFS(t *testing.T) blobstore.Store {
+	t.Helper()
+	objects := &blobstore.Fake{}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		key, inBucket := strings.CutPrefix(r.URL.Path, "/documents/")
+		if !inBucket || !strings.Contains(r.Header.Get("Authorization"), "Credential="+accessKey+"/") {
+			t.Errorf("unsigned or outside the bucket: %s %s", r.Method, r.URL.Path)
+		}
+		switch r.Method {
+		case http.MethodPut:
+			data, _ := io.ReadAll(r.Body)
+			_ = objects.Put(r.Context(), key, data)
+		case http.MethodGet:
+			data, err := objects.Get(r.Context(), key)
+			if err != nil {
+				s3Error(w, http.StatusNotFound, "NoSuchKey", "The specified key does not exist.")
+				return
+			}
+			_, _ = io.Copy(w, bytes.NewReader(data))
+		case http.MethodDelete:
+			_ = objects.Delete(r.Context(), key)
+			w.WriteHeader(http.StatusNoContent)
+		}
+	}))
+	t.Cleanup(server.Close)
+	return newStore(t, server.URL)
+}
+
+func s3Error(w http.ResponseWriter, status int, code, message string) {
+	w.Header().Set("Content-Type", "application/xml")
+	w.WriteHeader(status)
+	_, _ = fmt.Fprintf(w, "<Error><Code>%s</Code><Message>%s</Message></Error>", code, message)
+}
+
+func newStore(t *testing.T, endpoint string) blobstore.Store {
+	t.Helper()
+	store, err := blobstore.New(blobstore.Config{Endpoint: endpoint, Bucket: "documents", AccessKey: accessKey, SecretKey: "secret"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return store
+}
+
+func TestStoreKeepsBytesUntilDeleted(t *testing.T) {
+	t.Run("RustFS", func(t *testing.T) { keepsBytesUntilDeleted(t, stubRustFS(t)) })
+	t.Run("fake", func(t *testing.T) { keepsBytesUntilDeleted(t, &blobstore.Fake{}) })
+}
+
+func keepsBytesUntilDeleted(t *testing.T, store blobstore.Store) {
+	t.Helper()
+	ctx := context.Background()
+	data := []byte("first")
+
+	if err := store.Put(ctx, "doc", data); err != nil {
+		t.Fatal(err)
+	}
+	data[0] = 'X'
+	got, err := store.Get(ctx, "doc")
+	if err != nil || !bytes.Equal(got, []byte("first")) {
+		t.Fatalf("got %q, %v; want the bytes as they were put", got, err)
+	}
+	got[0] = 'Y'
+	if again, _ := store.Get(ctx, "doc"); string(again) != "first" {
+		t.Fatalf("got %q after changing a returned slice", again)
+	}
+
+	for range 2 {
+		if err := store.Delete(ctx, "doc"); err != nil {
+			t.Fatalf("delete: %v", err)
+		}
+	}
+	if _, err := store.Get(ctx, "doc"); !errors.Is(err, blobstore.ErrNotFound) {
+		t.Fatalf("got %v, want ErrNotFound", err)
+	}
+}
+
+func TestFailuresAreToldApartFromAMissingKey(t *testing.T) {
+	refusing := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		// A server that echoes the key, as some S3 errors do.
+		s3Error(w, http.StatusForbidden, "InvalidAccessKeyId", accessKey+" does not exist")
+	}))
+	t.Cleanup(refusing.Close)
+	noBucket := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		s3Error(w, http.StatusNotFound, "NoSuchBucket", "The specified bucket does not exist")
+	}))
+	t.Cleanup(noBucket.Close)
+	gone := httptest.NewServer(nil)
+	gone.Close()
+
+	ctx := context.Background()
+	for name, endpoint := range map[string]string{"refused": refusing.URL, "no bucket": noBucket.URL, "unreachable": gone.URL} {
+		t.Run(name, func(t *testing.T) {
+			store := newStore(t, endpoint)
+			_, getErr := store.Get(ctx, "doc")
+			for op, err := range map[string]error{"put": store.Put(ctx, "doc", []byte("x")), "get": getErr, "delete": store.Delete(ctx, "doc")} {
+				if !errors.Is(err, blobstore.ErrUnavailable) || errors.Is(err, blobstore.ErrNotFound) {
+					t.Fatalf("%s: got %v, want ErrUnavailable", op, err)
+				}
+				if strings.Contains(err.Error(), accessKey) {
+					t.Fatalf("%s: the access key is in the error: %v", op, err)
+				}
+			}
+		})
+	}
+}
+
+func TestGetRefusesMoreThanTheReadLimit(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		size, _ := strconv.Atoi(strings.TrimPrefix(r.URL.Path, "/documents/"))
+		_, _ = w.Write(make([]byte, size))
+	}))
+	t.Cleanup(server.Close)
+	store := newStore(t, server.URL)
+
+	const limit = 64 << 20
+	if data, err := store.Get(context.Background(), strconv.Itoa(limit)); err != nil || len(data) != limit {
+		t.Fatalf("at the limit: %d bytes, %v", len(data), err)
+	}
+	if data, err := store.Get(context.Background(), strconv.Itoa(limit+1)); err == nil || data != nil {
+		t.Fatalf("over the limit: %d bytes, %v; want an error and no bytes", len(data), err)
+	}
+}
+
+func TestNewRefusesIncompleteSettings(t *testing.T) {
+	valid := blobstore.Config{Endpoint: "http://rustfs:9000", Bucket: "documents", AccessKey: accessKey, SecretKey: "secret"}
+	for name, spoil := range map[string]func(*blobstore.Config){
+		"no endpoint":   func(c *blobstore.Config) { c.Endpoint = "" },
+		"no scheme":     func(c *blobstore.Config) { c.Endpoint = "rustfs:9000" },
+		"not a web URL": func(c *blobstore.Config) { c.Endpoint = "ftp://rustfs:9000" },
+		"no host":       func(c *blobstore.Config) { c.Endpoint = "http://" },
+		"no bucket":     func(c *blobstore.Config) { c.Bucket = "" },
+		"no access key": func(c *blobstore.Config) { c.AccessKey = "" },
+		"no secret key": func(c *blobstore.Config) { c.SecretKey = "" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			cfg := valid
+			spoil(&cfg)
+			if _, err := blobstore.New(cfg); err == nil {
+				t.Fatal("accepted")
+			}
+		})
+	}
+	valid.Endpoint = "https://store.example"
+	if _, err := blobstore.New(valid); err != nil {
+		t.Fatalf("https: %v", err)
+	}
+}
