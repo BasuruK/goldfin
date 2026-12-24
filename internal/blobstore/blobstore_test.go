@@ -16,7 +16,10 @@ import (
 	"github.com/BasuruK/goldfin/internal/blobstore"
 )
 
-const accessKey = "sentinel-access"
+const (
+	accessKey = "sentinel-access"
+	readLimit = 64 << 20
+)
 
 // stubRustFS answers as RustFS 1.1.0 was recorded to: 404 NoSuchKey for a missing key, 204 for any delete.
 func stubRustFS(t *testing.T) blobstore.Store {
@@ -154,12 +157,65 @@ func TestGetRefusesMoreThanTheReadLimit(t *testing.T) {
 	t.Cleanup(server.Close)
 	store := newStore(t, server.URL)
 
-	const limit = 64 << 20
-	if data, err := store.Get(context.Background(), strconv.Itoa(limit)); err != nil || len(data) != limit {
+	if data, err := store.Get(context.Background(), strconv.Itoa(readLimit)); err != nil || len(data) != readLimit {
 		t.Fatalf("at the limit: %d bytes, %v", len(data), err)
 	}
-	if data, err := store.Get(context.Background(), strconv.Itoa(limit+1)); !errors.Is(err, blobstore.ErrUnavailable) || data != nil {
+	if data, err := store.Get(context.Background(), strconv.Itoa(readLimit+1)); !errors.Is(err, blobstore.ErrUnavailable) || data != nil {
 		t.Fatalf("over the limit: %d bytes, %v; want ErrUnavailable and no bytes", len(data), err)
+	}
+}
+
+func TestFakeRefusesMoreThanTheReadLimit(t *testing.T) {
+	ctx := context.Background()
+	store := &blobstore.Fake{}
+	for size, refused := range map[int]bool{readLimit: false, readLimit + 1: true} {
+		if err := store.Put(ctx, "doc", make([]byte, size)); err != nil {
+			t.Fatal(err)
+		}
+		data, err := store.Get(ctx, "doc")
+		if refused != errors.Is(err, blobstore.ErrUnavailable) || refused != (data == nil) {
+			t.Fatalf("%d bytes stored: got %d bytes, %v", size, len(data), err)
+		}
+	}
+}
+
+func TestAnOversizedErrorResponseIsCutOff(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = io.Copy(w, bytes.NewReader(make([]byte, readLimit+1)))
+	}))
+	t.Cleanup(server.Close)
+	store := newStore(t, server.URL)
+
+	ctx := context.Background()
+	_, getErr := store.Get(ctx, "doc")
+	for op, err := range map[string]error{"put": store.Put(ctx, "doc", []byte("x")), "get": getErr, "delete": store.Delete(ctx, "doc")} {
+		if !errors.Is(err, blobstore.ErrUnavailable) || !strings.Contains(err.Error(), "read limit") {
+			t.Errorf("%s: got %v, want the read limit", op, err)
+		}
+	}
+}
+
+func TestACancelledCallFailsAndChangesNothing(t *testing.T) {
+	for name, store := range map[string]blobstore.Store{"RustFS": stubRustFS(t), "fake": &blobstore.Fake{}} {
+		t.Run(name, func(t *testing.T) {
+			ctx := context.Background()
+			if err := store.Put(ctx, "doc", []byte("kept")); err != nil {
+				t.Fatal(err)
+			}
+			cancelled, cancel := context.WithCancel(ctx)
+			cancel()
+
+			_, getErr := store.Get(cancelled, "doc")
+			for op, err := range map[string]error{"put": store.Put(cancelled, "doc", []byte("new")), "get": getErr, "delete": store.Delete(cancelled, "doc")} {
+				if !errors.Is(err, blobstore.ErrUnavailable) {
+					t.Errorf("%s: got %v, want ErrUnavailable", op, err)
+				}
+			}
+			if got, err := store.Get(ctx, "doc"); string(got) != "kept" {
+				t.Errorf("got %q, %v after cancelled calls", got, err)
+			}
+		})
 	}
 }
 

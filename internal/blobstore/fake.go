@@ -13,7 +13,10 @@ type Fake struct {
 }
 
 // Put stores a copy of data.
-func (f *Fake) Put(_ context.Context, key string, data []byte) error {
+func (f *Fake) Put(ctx context.Context, key string, data []byte) error {
+	if ctx.Err() != nil {
+		return ErrUnavailable
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.objects == nil {
@@ -24,18 +27,27 @@ func (f *Fake) Put(_ context.Context, key string, data []byte) error {
 }
 
 // Get returns a copy of the stored bytes.
-func (f *Fake) Get(_ context.Context, key string) ([]byte, error) {
+func (f *Fake) Get(ctx context.Context, key string) ([]byte, error) {
+	if ctx.Err() != nil {
+		return nil, ErrUnavailable
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	data, ok := f.objects[key]
 	if !ok {
 		return nil, ErrNotFound
 	}
+	if len(data) > maxReadBytes {
+		return nil, errTooLarge
+	}
 	return bytes.Clone(data), nil
 }
 
 // Delete removes the key if it is there.
-func (f *Fake) Delete(_ context.Context, key string) error {
+func (f *Fake) Delete(ctx context.Context, key string) error {
+	if ctx.Err() != nil {
+		return ErrUnavailable
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	delete(f.objects, key)

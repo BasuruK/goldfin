@@ -22,13 +22,26 @@ var (
 	ErrNotFound = errors.New("blob store: no bytes under this key")
 	// ErrUnavailable covers every other failure: the store is unreachable or refused the request.
 	ErrUnavailable = errors.New("blob store: request failed")
+
+	errTooLarge = fmt.Errorf("%w: a response exceeded the read limit", ErrUnavailable)
 )
 
 const (
 	requestTimeout = time.Minute
-	// maxReadBytes caps what Get holds in memory, well above the 30 MB Document limit (ADR 0017).
+	// maxReadBytes caps any response body, well above the 30 MB Document limit (ADR 0017).
 	maxReadBytes = 64 << 20
 )
+
+// cappedTransport limits every response body, including error bodies the SDK reads whole.
+type cappedTransport struct{}
+
+func (cappedTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	resp, err := http.DefaultTransport.RoundTrip(r)
+	if err == nil {
+		resp.Body = http.MaxBytesReader(nil, resp.Body, maxReadBytes)
+	}
+	return resp, err
+}
 
 // Store keeps bytes by key. Deleting a missing key succeeds, so a delete can be repeated.
 type Store interface {
@@ -62,7 +75,8 @@ func New(cfg Config) (*S3, error) {
 		Region:       "us-east-1",
 		Credentials:  credentials.NewStaticCredentialsProvider(cfg.AccessKey, cfg.SecretKey, ""),
 		HTTPClient: &http.Client{
-			Timeout: requestTimeout,
+			Transport: cappedTransport{},
+			Timeout:   requestTimeout,
 			// Following a redirect can turn a put or delete into a GET that answers 200 and reports success.
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		},
@@ -85,12 +99,9 @@ func (s *S3) Get(ctx context.Context, key string) ([]byte, error) {
 		return nil, collapse(err)
 	}
 	defer func() { _ = out.Body.Close() }()
-	data, err := io.ReadAll(io.LimitReader(out.Body, maxReadBytes+1))
+	data, err := io.ReadAll(out.Body)
 	if err != nil {
-		return nil, ErrUnavailable
-	}
-	if len(data) > maxReadBytes {
-		return nil, fmt.Errorf("%w: the stored bytes exceed the read limit", ErrUnavailable)
+		return nil, collapse(err)
 	}
 	return data, nil
 }
@@ -104,11 +115,14 @@ func (s *S3) Delete(ctx context.Context, key string) error {
 // collapse replaces SDK errors, whose text is the server's and may name the access key.
 func collapse(err error) error {
 	var missing *types.NoSuchKey
+	var tooLarge *http.MaxBytesError
 	switch {
 	case err == nil:
 		return nil
 	case errors.As(err, &missing):
 		return ErrNotFound
+	case errors.As(err, &tooLarge):
+		return errTooLarge
 	default:
 		return ErrUnavailable
 	}
