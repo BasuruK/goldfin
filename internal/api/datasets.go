@@ -10,13 +10,11 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/BasuruK/goldfin/internal/workflow"
 	"github.com/jackc/pgx/v5"
 )
 
-const (
-	DatasetsPath        = "/api/v1/datasets"
-	datasetMaxNameRunes = 80
-)
+const DatasetsPath = "/api/v1/datasets"
 
 type datasetResponse struct {
 	ID        string    `json:"id"`
@@ -50,11 +48,18 @@ func (s *server) registerDatasetRoutes(mux *http.ServeMux) {
 
 func (s *server) getDataset(w http.ResponseWriter, r *http.Request) {
 	failure := map[string]string{"message": "Could not load the Dataset."}
+	notFound := map[string]string{"message": "Dataset not found."}
+	id := r.PathValue("id")
+	// Postgres text cannot hold NUL or invalid UTF-8, so no Dataset has such an id.
+	if !utf8.ValidString(id) || strings.ContainsRune(id, 0) {
+		writeJSON(w, http.StatusNotFound, notFound)
+		return
+	}
 	var out datasetDetail
-	err := s.pool.QueryRow(r.Context(), `SELECT id, name, created_at FROM datasets WHERE id = $1`, r.PathValue("id")).
+	err := s.pool.QueryRow(r.Context(), `SELECT id, name, created_at FROM datasets WHERE id = $1`, id).
 		Scan(&out.ID, &out.Name, &out.CreatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
-		writeJSON(w, http.StatusNotFound, map[string]string{"message": "Dataset not found."})
+		writeJSON(w, http.StatusNotFound, notFound)
 		return
 	}
 	if err != nil {
@@ -125,7 +130,6 @@ func decodeDatasetName(w http.ResponseWriter, r *http.Request) (string, bool) {
 	if err := dec.Decode(&body); err != nil {
 		return "", false
 	}
-	name := strings.TrimSpace(body.Name)
-	// Postgres text cannot hold NUL, so reject it here as a 400 rather than fail the insert as a 503.
-	return name, name != "" && utf8.RuneCountInString(name) <= datasetMaxNameRunes && !strings.ContainsRune(name, 0)
+	name, err := workflow.NormalizeName(body.Name)
+	return name, err == nil
 }

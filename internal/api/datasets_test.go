@@ -153,9 +153,12 @@ func TestAPIOpensADatasetWithItsDocuments(t *testing.T) {
 
 func TestAPIReportsAnUnknownDataset(t *testing.T) {
 	handler, _, _ := newAPI(t)
-	res := request(t, handler, http.MethodGet, "/api/v1/datasets/missing", "")
-	var got map[string]string
-	if err := json.Unmarshal(res.Body.Bytes(), &got); err != nil || res.Code != http.StatusNotFound || got["message"] != "Dataset not found." {
-		t.Fatalf("got %d %s", res.Code, res.Body)
+	// The last two decode to bytes Postgres text cannot hold.
+	for _, id := range []string{"missing", "%00", "%FF"} {
+		res := request(t, handler, http.MethodGet, "/api/v1/datasets/"+id, "")
+		var got map[string]string
+		if err := json.Unmarshal(res.Body.Bytes(), &got); err != nil || res.Code != http.StatusNotFound || got["message"] != "Dataset not found." {
+			t.Fatalf("%s: got %d %s", id, res.Code, res.Body)
+		}
 	}
 }
