@@ -101,8 +101,9 @@ dev:
 	portless run || status=$$?; \
 	exit $$status
 
+# Compose interpolates the whole file even to stop it; placeholders let `down` run without the RustFS keys.
 down:
-	$(COMPOSE) down
+	RUSTFS_ACCESS_KEY=unused RUSTFS_SECRET_KEY=unused $(COMPOSE) down
 
 migrate:
 	$(COMPOSE) run --rm migrate
