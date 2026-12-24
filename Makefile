@@ -24,7 +24,7 @@ help:
 	@echo "  make check    lint, security scans, Go race tests with coverage, web unit tests"
 	@echo "  make test-go  Go race tests and coverage reports in reports/go/"
 	@echo "  make lint     build, vet, golangci-lint, Go complexity, svelte-check, eslint, component CSS, dependency-cruiser, knip (pre-push hook)"
-	@echo "  make up       Start postgres, migrate, api; wait until api is healthy"
+	@echo "  make up       Start postgres, migrate, api, rustfs; wait until api and rustfs are healthy"
 	@echo "  make run      Vite on the host via portless (after make up)"
 	@echo "  make watch    Rebuild api on Go changes (foreground; run make up after)"
 	@echo "  make dev      make up, then Vite and api auto-rebuild in one terminal"
@@ -69,7 +69,7 @@ check: lint
 up:
 	$(COMPOSE) up -d --build postgres
 	$(COMPOSE) run --rm --build migrate
-	$(COMPOSE) up -d --build --no-deps --wait api
+	$(COMPOSE) up -d --build --no-deps --wait api rustfs
 
 # `run` does not call `up`; run `make up` first. Vite at https://<worktree-prefix>goldfin.localhost (portless).
 # Set API_URL in `.env` to https://api.goldfin.localhost for the `/api` proxy. Postgres stays on 127.0.0.1:5432.
