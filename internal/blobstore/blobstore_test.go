@@ -125,6 +125,27 @@ func TestFailuresAreToldApartFromAMissingKey(t *testing.T) {
 	}
 }
 
+func TestARedirectIsNotFollowed(t *testing.T) {
+	for _, status := range []int{http.StatusMovedPermanently, http.StatusFound, http.StatusSeeOther, http.StatusTemporaryRedirect} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path != "/elsewhere" {
+					http.Redirect(w, r, "/elsewhere", status)
+				}
+			}))
+			t.Cleanup(server.Close)
+			store := newStore(t, server.URL)
+
+			ctx := context.Background()
+			for op, err := range map[string]error{"put": store.Put(ctx, "doc", []byte("x")), "delete": store.Delete(ctx, "doc")} {
+				if !errors.Is(err, blobstore.ErrUnavailable) {
+					t.Errorf("%s: got %v, want ErrUnavailable", op, err)
+				}
+			}
+		})
+	}
+}
+
 func TestGetRefusesMoreThanTheReadLimit(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		size, _ := strconv.Atoi(strings.TrimPrefix(r.URL.Path, "/documents/"))
@@ -137,8 +158,8 @@ func TestGetRefusesMoreThanTheReadLimit(t *testing.T) {
 	if data, err := store.Get(context.Background(), strconv.Itoa(limit)); err != nil || len(data) != limit {
 		t.Fatalf("at the limit: %d bytes, %v", len(data), err)
 	}
-	if data, err := store.Get(context.Background(), strconv.Itoa(limit+1)); err == nil || data != nil {
-		t.Fatalf("over the limit: %d bytes, %v; want an error and no bytes", len(data), err)
+	if data, err := store.Get(context.Background(), strconv.Itoa(limit+1)); !errors.Is(err, blobstore.ErrUnavailable) || data != nil {
+		t.Fatalf("over the limit: %d bytes, %v; want ErrUnavailable and no bytes", len(data), err)
 	}
 }
 

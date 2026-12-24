@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -25,7 +26,7 @@ var (
 
 const (
 	requestTimeout = time.Minute
-	// maxReadBytes caps what Get holds in memory; upload enforces the smaller Document limit.
+	// maxReadBytes caps what Get holds in memory, well above the 30 MB Document limit (ADR 0017).
 	maxReadBytes = 64 << 20
 )
 
@@ -60,7 +61,11 @@ func New(cfg Config) (*S3, error) {
 		UsePathStyle: true,
 		Region:       "us-east-1",
 		Credentials:  credentials.NewStaticCredentialsProvider(cfg.AccessKey, cfg.SecretKey, ""),
-		HTTPClient:   &http.Client{Timeout: requestTimeout},
+		HTTPClient: &http.Client{
+			Timeout: requestTimeout,
+			// Following a redirect can turn a put or delete into a GET that answers 200 and reports success.
+			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+		},
 		// ponytail: one attempt; add retries when a passing RustFS error fails a Document.
 		RetryMaxAttempts: 1,
 	})
@@ -85,7 +90,7 @@ func (s *S3) Get(ctx context.Context, key string) ([]byte, error) {
 		return nil, ErrUnavailable
 	}
 	if len(data) > maxReadBytes {
-		return nil, errors.New("blob store: the stored bytes exceed the read limit")
+		return nil, fmt.Errorf("%w: the stored bytes exceed the read limit", ErrUnavailable)
 	}
 	return data, nil
 }
