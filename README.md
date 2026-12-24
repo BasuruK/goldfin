@@ -6,11 +6,11 @@ Requires Docker, [portless](https://portless.sh), Go, pnpm, and a repo-root `.en
 
 ```sh
 cp .env.example .env
-# Set POSTGRES_USER, POSTGRES_PASSWORD, POSTGRES_DB, and APP_KEY before make up.
+# Set POSTGRES_USER, POSTGRES_PASSWORD, POSTGRES_DB, APP_KEY, RUSTFS_ACCESS_KEY and RUSTFS_SECRET_KEY before make up.
 # APP_KEY is standard base64 for 32 random bytes (Credential encryption); e.g.:
 #   APP_KEY=$(openssl rand -base64 32)
 pnpm install --frozen-lockfile
-make up    # postgres, migrate, api → https://api.goldfin.localhost
+make up    # postgres, migrate, api → https://api.goldfin.localhost; rustfs → http://127.0.0.1:9000
 make run   # Vite via portless → https://<prefix>goldfin.localhost (branch/worktree prefix when applicable)
 make dev   # make up, then Vite and api auto-rebuild together (one terminal)
 ```

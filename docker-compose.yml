@@ -19,6 +19,27 @@ services:
       timeout: 5s
       retries: 10
 
+  rustfs:
+    image: rustfs/rustfs:1.1.0@sha256:2b7ab5b97481d4670de29826b09999ec809ad94e1825cec39642023477742620
+    environment:
+      RUSTFS_ACCESS_KEY: ${RUSTFS_ACCESS_KEY:?set in .env}
+      RUSTFS_SECRET_KEY: ${RUSTFS_SECRET_KEY:?set in .env}
+      # Empty sends logs to stdout instead of files inside the container.
+      RUSTFS_OBS_LOG_DIRECTORY: ""
+    ports:
+      - "127.0.0.1:9000:9000"
+    labels:
+      # portless would otherwise move 9000 to a random host port.
+      portless.enable: "false"
+    volumes:
+      - goldfin-rustfs-data:/data
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:9000/health/ready"]
+      start_period: 30s
+      interval: 2s
+      timeout: 5s
+      retries: 10
+
   migrate:
     build: { context: ., dockerfile: Dockerfile.dev }
     command: ["migrate"]
@@ -55,3 +76,4 @@ services:
 
 volumes:
   goldfin-pgdata:
+  goldfin-rustfs-data:
