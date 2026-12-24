@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/BasuruK/goldfin/internal/blobstore"
@@ -141,6 +142,33 @@ func TestGetRefusesMoreThanTheReadLimit(t *testing.T) {
 	}
 }
 
+func TestGetRefusesACutOffBody(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Length", "10")
+		_, _ = w.Write([]byte("abc"))
+	}))
+	t.Cleanup(server.Close)
+
+	data, err := newStore(t, server.URL).Get(context.Background(), "doc")
+	if !errors.Is(err, blobstore.ErrUnavailable) || data != nil {
+		t.Fatalf("got %q, %v; want ErrUnavailable and no bytes", data, err)
+	}
+}
+
+func TestACallIsSentOnce(t *testing.T) {
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		requests.Add(1)
+		s3Error(w, http.StatusServiceUnavailable, "SlowDown", "busy")
+	}))
+	t.Cleanup(server.Close)
+
+	_, _ = newStore(t, server.URL).Get(context.Background(), "doc")
+	if got := requests.Load(); got != 1 {
+		t.Fatalf("sent %d times, want 1", got)
+	}
+}
+
 func TestNewRefusesIncompleteSettings(t *testing.T) {
 	valid := blobstore.Config{Endpoint: "http://rustfs:9000", Bucket: "documents", AccessKey: accessKey, SecretKey: "secret"}
 	for name, spoil := range map[string]func(*blobstore.Config){
@@ -148,6 +176,7 @@ func TestNewRefusesIncompleteSettings(t *testing.T) {
 		"no scheme":     func(c *blobstore.Config) { c.Endpoint = "rustfs:9000" },
 		"not a web URL": func(c *blobstore.Config) { c.Endpoint = "ftp://rustfs:9000" },
 		"no host":       func(c *blobstore.Config) { c.Endpoint = "http://" },
+		"unparseable":   func(c *blobstore.Config) { c.Endpoint = "http://[::1" },
 		"no bucket":     func(c *blobstore.Config) { c.Bucket = "" },
 		"no access key": func(c *blobstore.Config) { c.AccessKey = "" },
 		"no secret key": func(c *blobstore.Config) { c.SecretKey = "" },
