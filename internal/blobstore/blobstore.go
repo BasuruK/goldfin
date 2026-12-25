@@ -86,6 +86,12 @@ func New(cfg Config) (*S3, error) {
 	return &S3{client: client, bucket: cfg.Bucket}, nil
 }
 
+// EnsureBucket creates the bucket if it is missing. RustFS answers success for one we already own.
+func (s *S3) EnsureBucket(ctx context.Context) error {
+	_, err := s.client.CreateBucket(ctx, &s3.CreateBucketInput{Bucket: &s.bucket})
+	return collapse(err)
+}
+
 // Put stores data under key, replacing what was there.
 func (s *S3) Put(ctx context.Context, key string, data []byte) error {
 	_, err := s.client.PutObject(ctx, &s3.PutObjectInput{Bucket: &s.bucket, Key: &key, Body: bytes.NewReader(data)})
