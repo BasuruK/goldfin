@@ -50,6 +50,8 @@ func TestAPIRefusesABlankOrOverLongDatasetName(t *testing.T) {
 		"not_a_string":  `{"name":1}`,
 		"unknown_field": `{"name":"A","color":"#111111"}`,
 		"duplicate_key": `{"name":"A","name":"B"}`,
+		"other_case":    `{"Name":"A"}`,
+		"both_cases":    `{"name":"A","Name":"B"}`,
 		"not_an_object": `[]`,
 	} {
 		t.Run(name, func(t *testing.T) {

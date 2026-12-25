@@ -1,7 +1,6 @@
 package api
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
 	"io"
@@ -119,17 +118,11 @@ func (s *server) createDataset(w http.ResponseWriter, r *http.Request) {
 
 func decodeDatasetName(w http.ResponseWriter, r *http.Request) (string, bool) {
 	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
-	if err != nil || rejectDuplicateJSONKeys(raw) != nil {
+	// A map keeps keys exact; a struct would also take "Name" for "name".
+	var body map[string]string
+	if err != nil || rejectDuplicateJSONKeys(raw) != nil || json.Unmarshal(raw, &body) != nil || len(body) != 1 {
 		return "", false
 	}
-	var body struct {
-		Name string `json:"name"`
-	}
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&body); err != nil {
-		return "", false
-	}
-	name, err := workflow.NormalizeName(body.Name)
+	name, err := workflow.NormalizeName(body["name"])
 	return name, err == nil
 }
