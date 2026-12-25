@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -56,7 +57,7 @@ func s3Error(w http.ResponseWriter, status int, code, message string) {
 	_, _ = fmt.Fprintf(w, "<Error><Code>%s</Code><Message>%s</Message></Error>", code, message)
 }
 
-func newStore(t *testing.T, endpoint string) blobstore.Store {
+func newStore(t *testing.T, endpoint string) *blobstore.S3 {
 	t.Helper()
 	store, err := blobstore.New(blobstore.Config{Endpoint: endpoint, Bucket: "documents", AccessKey: accessKey, SecretKey: "secret"})
 	if err != nil {
@@ -243,6 +244,49 @@ func TestACallIsSentOnce(t *testing.T) {
 	_, _ = newStore(t, server.URL).Get(context.Background(), "doc")
 	if got := requests.Load(); got != 1 {
 		t.Fatalf("sent %d times, want 1", got)
+	}
+}
+
+func TestEnsureBucketCreatesTheBucket(t *testing.T) {
+	var requests []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.Contains(r.Header.Get("Authorization"), "Credential="+accessKey+"/") {
+			t.Error("unsigned")
+		}
+		requests = append(requests, r.Method+" "+r.URL.Path)
+		// RustFS 1.1.0 was recorded to answer a first create and a repeat alike.
+		w.Header().Set("Location", "/documents")
+	}))
+	t.Cleanup(server.Close)
+	store := newStore(t, server.URL)
+
+	for range 2 {
+		if err := store.EnsureBucket(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if want := []string{"PUT /documents", "PUT /documents"}; !slices.Equal(requests, want) {
+		t.Fatalf("sent %v, want %v", requests, want)
+	}
+}
+
+func TestEnsureBucketFailsWithoutNamingAKey(t *testing.T) {
+	// The replies RustFS 1.1.0 was recorded to give a wrong access key and a wrong secret key.
+	for code, message := range map[string]string{
+		"InvalidAccessKeyId":    "The Access Key Id you provided does not exist in our records.",
+		"SignatureDoesNotMatch": "The request signature we calculated does not match the signature you provided.",
+	} {
+		t.Run(code, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				s3Error(w, http.StatusForbidden, code, accessKey+": "+message)
+			}))
+			t.Cleanup(server.Close)
+
+			err := newStore(t, server.URL).EnsureBucket(context.Background())
+			if !errors.Is(err, blobstore.ErrUnavailable) || strings.Contains(err.Error(), accessKey) {
+				t.Fatalf("got %v, want ErrUnavailable without the access key", err)
+			}
+		})
 	}
 }
 
