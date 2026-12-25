@@ -76,10 +76,10 @@ const (
 	shutdownTimeout   = 10 * time.Second
 )
 
-func buildAPIMux(pool *pgxpool.Pool, box *secretbox.Box) http.Handler {
+func buildAPIMux(pool *pgxpool.Pool, box *secretbox.Box, store blobstore.Store) http.Handler {
 	mux := http.NewServeMux()
 	registerAPIRoutes(mux)
-	mux.Handle("/api/", handler.New(pool, box, nil))
+	mux.Handle("/api/", handler.New(pool, box, store, nil))
 	return mux
 }
 
@@ -129,7 +129,7 @@ func runAPI(ctx context.Context, addr string) error {
 	if ctx.Err() != nil {
 		return nil
 	}
-	pool, box, err := openStores(ctx)
+	pool, box, store, err := openStores(ctx)
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil
@@ -137,7 +137,7 @@ func runAPI(ctx context.Context, addr string) error {
 		return err
 	}
 	defer pool.Close()
-	srv := configureAPIServer(ctx, buildAPIMux(pool, box))
+	srv := configureAPIServer(ctx, buildAPIMux(pool, box, store))
 	ln, err := (&net.ListenConfig{}).Listen(ctx, "tcp", addr)
 	if err != nil {
 		return err
@@ -171,44 +171,44 @@ func runAPI(ctx context.Context, addr string) error {
 }
 
 // openStores opens what api needs before it listens. The caller closes the pool.
-func openStores(ctx context.Context) (*pgxpool.Pool, *secretbox.Box, error) {
+func openStores(ctx context.Context) (*pgxpool.Pool, *secretbox.Box, blobstore.Store, error) {
 	pool, key, err := openDatabase(ctx)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
+	var store blobstore.Store
 	box, err := secretbox.New(key)
 	if err == nil {
-		err = createBucket(ctx)
+		store, err = openBlobStore(ctx)
 	}
 	if err != nil {
 		pool.Close()
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
-	return pool, box, nil
+	return pool, box, store, nil
 }
 
-// createBucket checks the blob store settings and makes sure its bucket is there (ADR 0017).
-// ponytail: the client is dropped; return it when the first route stores a Document.
-func createBucket(ctx context.Context) error {
+// openBlobStore checks the blob store settings and makes sure its bucket is there (ADR 0017).
+func openBlobStore(ctx context.Context) (blobstore.Store, error) {
 	endpoint, noEndpoint := requireEnv("RUSTFS_ENDPOINT")
 	bucket, noBucket := requireEnv("RUSTFS_BUCKET")
 	accessKey, noAccessKey := requireEnv("RUSTFS_ACCESS_KEY")
 	secretKey, noSecretKey := requireEnv("RUSTFS_SECRET_KEY")
 	if err := errors.Join(noEndpoint, noBucket, noAccessKey, noSecretKey); err != nil {
-		return err
+		return nil, err
 	}
 	store, err := blobstore.New(blobstore.Config{Endpoint: endpoint, Bucket: bucket, AccessKey: accessKey, SecretKey: secretKey})
 	if err != nil {
 		// With every setting present, New can only refuse the endpoint.
-		return fmt.Errorf("RUSTFS_ENDPOINT: %w", err)
+		return nil, fmt.Errorf("RUSTFS_ENDPOINT: %w", err)
 	}
 	startupCtx, cancel := context.WithTimeout(ctx, pingTimeout)
 	defer cancel()
 	// ponytail: one try, as Compose waits for a healthy RustFS; retry when api is deployed without that.
 	if err := store.EnsureBucket(startupCtx); err != nil {
-		return fmt.Errorf("could not create the bucket, check RUSTFS_ENDPOINT, RUSTFS_BUCKET and the keys: %w", err)
+		return nil, fmt.Errorf("could not create the bucket, check RUSTFS_ENDPOINT, RUSTFS_BUCKET and the keys: %w", err)
 	}
-	return nil
+	return store, nil
 }
 
 // healthcheck probes the local API. addr is the bind address, so only its port is used: a wildcard
