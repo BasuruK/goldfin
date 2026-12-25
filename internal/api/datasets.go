@@ -5,9 +5,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/BasuruK/goldfin/internal/workflow"
 	"github.com/jackc/pgx/v5"
@@ -43,6 +41,7 @@ func (s *server) registerDatasetRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET "+DatasetsPath, s.listDatasets)
 	mux.HandleFunc("POST "+DatasetsPath, s.createDataset)
 	mux.HandleFunc("GET "+DatasetsPath+"/{id}", s.getDataset)
+	mux.HandleFunc("PATCH "+DatasetsPath+"/{id}", s.renameDataset)
 }
 
 func (s *server) getDataset(w http.ResponseWriter, r *http.Request) {
@@ -50,7 +49,7 @@ func (s *server) getDataset(w http.ResponseWriter, r *http.Request) {
 	notFound := map[string]string{"message": "Dataset not found."}
 	id := r.PathValue("id")
 	// Postgres text cannot hold NUL or invalid UTF-8, so no Dataset has such an id.
-	if !utf8.ValidString(id) || strings.ContainsRune(id, 0) {
+	if !postgresText(id) {
 		writeJSON(w, http.StatusNotFound, notFound)
 		return
 	}
@@ -114,6 +113,31 @@ func (s *server) createDataset(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusCreated, out)
+}
+
+func (s *server) renameDataset(w http.ResponseWriter, r *http.Request) {
+	name, ok := decodeDatasetName(w, r)
+	if !ok {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"message": "Enter a Dataset name of 1 to 80 characters."})
+		return
+	}
+	var out datasetSummary
+	id := r.PathValue("id")
+	err := pgx.ErrNoRows
+	if postgresText(id) {
+		err = s.pool.QueryRow(r.Context(), `
+			UPDATE datasets SET name = $2, updated_at = now() WHERE id = $1
+			RETURNING id, name, created_at, (SELECT count(*) FROM dataset_documents WHERE dataset_id = $1)`, id, name,
+		).Scan(&out.ID, &out.Name, &out.CreatedAt, &out.DocumentCount)
+	}
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		writeJSON(w, http.StatusNotFound, map[string]string{"message": "Dataset not found."})
+	case err != nil:
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"message": "Could not save the Dataset."})
+	default:
+		writeJSON(w, http.StatusOK, out)
+	}
 }
 
 func decodeDatasetName(w http.ResponseWriter, r *http.Request) (string, bool) {
