@@ -51,8 +51,9 @@ func readDocumentPart(r *http.Request) (name, declared string, data []byte, err 
 		err = errDocumentTooLarge
 		return
 	}
-	// FileName drops any directory part, as RFC 7578 asks.
+	// FileName drops only this platform's separators; a Windows client's path must go too.
 	name, declared = part.FileName(), part.Header.Get("Content-Type")
+	name = name[strings.LastIndexByte(name, '\\')+1:]
 	if _, next := reader.NextPart(); !errors.Is(next, io.EOF) {
 		err = errors.Join(errNotOneDocument, next)
 	}

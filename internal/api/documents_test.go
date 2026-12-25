@@ -128,6 +128,11 @@ func TestAPIUploadsEachSupportedTypeWithItsOwnIDAndTheNameAsUploaded(t *testing.
 			t.Fatalf("%s: %+v", c.name, got)
 		}
 		seen[got.ID] = true
+		if windows := uploadDocument(t, handler, id, `C:\scans\`+c.name, c.data); windows.Name != c.name {
+			t.Fatalf("a Windows path was kept: %q", windows.Name)
+		} else {
+			seen[windows.ID] = true
+		}
 		// The Document id is the blob key, which is how a delete will find the bytes.
 		if stored, err := store.Get(t.Context(), got.ID); err != nil || !bytes.Equal(stored, c.data) {
 			t.Fatalf("%s: stored %q %v", c.name, stored, err)
