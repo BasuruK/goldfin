@@ -121,15 +121,24 @@ func busyAddr(t *testing.T) string {
 	return busy.Addr().String()
 }
 
-func TestOpenStoresReturnsTheCredentialBox(t *testing.T) {
-	startupSettings(t, func(http.ResponseWriter, *http.Request) {})
-	pool, box, err := openStores(t.Context())
+func TestOpenStoresReturnsTheCredentialBoxAndTheBlobStore(t *testing.T) {
+	var requests []string
+	startupSettings(t, func(_ http.ResponseWriter, r *http.Request) {
+		requests = append(requests, r.Method+" "+r.URL.Path)
+	})
+	pool, box, store, err := openStores(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer pool.Close()
 	if box == nil {
 		t.Fatal("no box to encrypt Credentials with")
+	}
+	if err := store.Put(t.Context(), "doc", []byte("bytes")); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"PUT /goldfin-documents", "PUT /goldfin-documents/doc"}; !slices.Equal(requests, want) {
+		t.Fatalf("the store got %v, want %v", requests, want)
 	}
 }
 
@@ -222,7 +231,7 @@ func TestProductionAPIServerExposesOCRProbeAndConnectors(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv := configureAPIServer(t.Context(), buildAPIMux(pool, box))
+	srv := configureAPIServer(t.Context(), buildAPIMux(pool, box, &blobstore.Fake{}))
 	ln, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
