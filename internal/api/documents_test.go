@@ -5,12 +5,18 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"io"
+	"log"
+	"log/slog"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"net/textproto"
+	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/BasuruK/goldfin/internal/blobstore"
 	"github.com/BasuruK/goldfin/internal/handler"
@@ -19,18 +25,26 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// spyStore is the Fake with a record of the keys written.
+// spyStore is the Fake with a record of the keys written, and a hook that runs once the bytes are in.
 type spyStore struct {
 	blobstore.Fake
-	mu   sync.Mutex
-	keys []string
+	mu       sync.Mutex
+	keys     []string
+	budget   time.Duration // what was left of the context at the last write
+	afterPut func() error
 }
 
 func (s *spyStore) Put(ctx context.Context, key string, data []byte) error {
 	err := s.Fake.Put(ctx, key, data)
 	s.mu.Lock()
 	s.keys = append(s.keys, key)
+	if deadline, ok := ctx.Deadline(); ok {
+		s.budget = time.Until(deadline)
+	}
 	s.mu.Unlock()
+	if err == nil && s.afterPut != nil {
+		return s.afterPut()
+	}
 	return err
 }
 
@@ -228,5 +242,173 @@ func TestAPIUploadToAnUnknownDatasetIsNotFoundAndWritesNoBytes(t *testing.T) {
 			got["message"] != "Dataset not found." || len(store.keys) != 0 {
 			t.Fatalf("%s: got %d %s, %d blobs written", id, res.Code, res.Body, len(store.keys))
 		}
+	}
+}
+
+func TestAPIFailedUploadLeavesNoDocumentNoBytesAndNoContentsInLogsOrErrors(t *testing.T) {
+	var logs bytes.Buffer
+	previous, writer, flags := slog.Default(), log.Writer(), log.Flags()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	t.Cleanup(func() {
+		slog.SetDefault(previous)
+		log.SetOutput(writer)
+		log.SetFlags(flags)
+	})
+	const secret = "PAYSLIP-4417"
+	exec := func(t *testing.T, pool *pgxpool.Pool, sql string) {
+		t.Helper()
+		if _, err := pool.Exec(context.WithoutCancel(t.Context()), sql); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, c := range map[string]struct {
+		// sabotage runs once the bytes are stored.
+		sabotage func(t *testing.T, pool *pgxpool.Pool, cancel context.CancelFunc) error
+		status   int
+	}{
+		"the store fails after writing": {func(*testing.T, *pgxpool.Pool, context.CancelFunc) error {
+			return blobstore.ErrUnavailable
+		}, http.StatusServiceUnavailable},
+		"the row is refused": {func(t *testing.T, pool *pgxpool.Pool, _ context.CancelFunc) error {
+			exec(t, pool, "ALTER TABLE dataset_documents ADD CHECK (size < 0) NOT VALID")
+			return nil
+		}, http.StatusServiceUnavailable},
+		"the request is cancelled": {func(_ *testing.T, _ *pgxpool.Pool, cancel context.CancelFunc) error {
+			cancel()
+			return nil
+		}, http.StatusServiceUnavailable},
+		"the Dataset is deleted": {func(t *testing.T, pool *pgxpool.Pool, _ context.CancelFunc) error {
+			exec(t, pool, "DELETE FROM datasets")
+			return nil
+		}, http.StatusNotFound},
+	} {
+		t.Run(name, func(t *testing.T) {
+			handler, pool, store := newUploadAPI(t)
+			id := createDataset(t, handler, "Invoices").ID
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			store.afterPut = func() error { return c.sabotage(t, pool, cancel) }
+			contentType, body := uploadBody(t, []byte(secret), named("a.txt"))
+			res := upload(ctx, handler, id, contentType, body)
+			if res.Code != c.status || strings.Contains(res.Body.String(), secret) {
+				t.Fatalf("got %d %s", res.Code, res.Body)
+			}
+			if len(store.keys) != 1 || countDocuments(t, pool) != 0 {
+				t.Fatalf("%d writes, %d Documents", len(store.keys), countDocuments(t, pool))
+			}
+			if _, err := store.Get(t.Context(), store.keys[0]); !errors.Is(err, blobstore.ErrNotFound) {
+				t.Fatalf("bytes left behind: %v", err)
+			}
+		})
+	}
+	if strings.Contains(logs.String(), secret) {
+		t.Fatal("the Document contents reached the logs")
+	}
+}
+
+func TestAPIRefusesThe201stDocumentWhenTwoUploadsArriveTogether(t *testing.T) {
+	handler, pool, store := newUploadAPI(t)
+	id := createDataset(t, handler, "Invoices").ID
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO dataset_documents (dataset_id, name, media_type, size)
+		SELECT $1, 'a.txt', 'text/plain', 1 FROM generate_series(1, 199)`, id); err != nil {
+		t.Fatal(err)
+	}
+	// Holding back inserts puts both uploads inside their transaction before either can add a row.
+	hold, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = hold.Rollback(context.WithoutCancel(ctx)) }()
+	var holder int
+	if err := hold.QueryRow(ctx, "SELECT pg_backend_pid()").Scan(&holder); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := hold.Exec(ctx, "LOCK TABLE dataset_documents IN EXCLUSIVE MODE"); err != nil {
+		t.Fatal(err)
+	}
+	contentType, body := uploadBody(t, []byte("total 10"), named("b.txt"))
+	results := make(chan *httptest.ResponseRecorder, 2)
+	for range 2 {
+		go func() { results <- upload(ctx, handler, id, contentType, body) }()
+	}
+	for blocked := 0; blocked < 2; time.Sleep(10 * time.Millisecond) {
+		// Both wait on a lock: behind the test, or one behind the other.
+		if err := pool.QueryRow(ctx, `
+			WITH RECURSIVE blocked(pid) AS (
+				SELECT pid FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid))
+				UNION
+				SELECT a.pid FROM pg_stat_activity a JOIN blocked b ON b.pid = ANY(pg_blocking_pids(a.pid))
+			)
+			SELECT count(*) FROM blocked`, holder).Scan(&blocked); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := hold.Rollback(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	first, second := <-results, <-results
+	if first.Code > second.Code {
+		first, second = second, first
+	}
+	if first.Code != http.StatusCreated || second.Code != http.StatusConflict ||
+		!strings.Contains(second.Body.String(), `"The Dataset already holds 200 Documents."`) {
+		t.Fatalf("got %d %s and %d %s", first.Code, first.Body, second.Code, second.Body)
+	}
+	kept := 0
+	for _, key := range store.keys {
+		if _, err := store.Get(ctx, key); err == nil {
+			kept++
+		}
+	}
+	if n := countDocuments(t, pool); n != 200 || kept != 1 {
+		t.Fatalf("%d Documents, %d blobs", n, kept)
+	}
+	// The limit is per Dataset.
+	uploadDocument(t, handler, createDataset(t, handler, "Receipts").ID, "c.txt", []byte("total 10"))
+}
+
+func TestAPIGivesAnUploadItsOwnDeadlineAndLeavesOtherRoutesAsTheyWere(t *testing.T) {
+	handler, _, store := newUploadAPI(t)
+	id := createDataset(t, handler, "Invoices").ID
+	server := httptest.NewUnstartedServer(handler)
+	server.Config.ReadTimeout, server.Config.WriteTimeout = 500*time.Millisecond, 500*time.Millisecond
+	server.Start()
+	defer server.Close()
+	// slowly sends the body in two halves, further apart than the server's timeouts.
+	slowly := func(path, contentType string, body []byte) int {
+		t.Helper()
+		reader, writer := io.Pipe()
+		go func() {
+			_, _ = writer.Write(body[:len(body)/2])
+			time.Sleep(time.Second)
+			_, _ = writer.Write(body[len(body)/2:])
+			_ = writer.Close()
+		}()
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, server.URL+path, reader)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Content-Type", contentType)
+		res, err := server.Client().Do(req)
+		if err != nil {
+			return 0
+		}
+		defer func() { _ = res.Body.Close() }()
+		return res.StatusCode
+	}
+	contentType, body := uploadBody(t, []byte("total 10"), named("a.txt"))
+	if status := slowly("/api/v1/datasets/"+id+"/documents", contentType, body); status != http.StatusCreated {
+		t.Fatalf("slow upload: %d", status)
+	}
+	// The database and store work has longer than the five seconds other routes get.
+	if store.budget < time.Minute {
+		t.Fatalf("the write had %s left", store.budget)
+	}
+	if status := slowly("/api/v1/datasets", "application/json", []byte(`{"name":"Slow"}`)); status == http.StatusCreated {
+		t.Fatal("another route outlived the server's timeouts")
 	}
 }
