@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -12,6 +13,13 @@ import (
 )
 
 const DatasetsPath = "/api/v1/datasets"
+
+// deleteDatasetBudget allows each byte delete of a full Dataset 600 ms.
+// ponytail: a delete that runs out keeps the Dataset and starts over when repeated; delete the bytes in
+// parallel, or in the background, when a store is that slow. Each upload waiting on the Dataset row lock also
+// holds a pool connection, so a slow store during a delete can exhaust the pool; when other routes answer 503
+// during a Dataset delete, make uploads to that Dataset fail at once instead of waiting.
+const deleteDatasetBudget = maxDatasetDocuments * 600 * time.Millisecond
 
 type datasetResponse struct {
 	ID        string    `json:"id"`
@@ -138,6 +146,55 @@ func (s *server) renameDataset(w http.ResponseWriter, r *http.Request) {
 	default:
 		writeJSON(w, http.StatusOK, out)
 	}
+}
+
+func (s *server) deleteDataset(w http.ResponseWriter, r *http.Request) {
+	outlastServerTimeouts(w, deleteDatasetBudget)
+	id := r.PathValue("id")
+	err := pgx.ErrNoRows
+	if postgresText(id) {
+		err = s.removeDataset(r.Context(), id)
+	}
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		writeJSON(w, http.StatusNotFound, map[string]string{"message": "Dataset not found."})
+	case err != nil:
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"message": "Could not delete the Dataset."})
+	default:
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
+// removeDataset deletes every Document's bytes, then the rows. After a failure the Dataset stays, but some
+// listed Documents may have no bytes until the delete is repeated, which finishes the job. It holds the
+// Dataset's row lock that insertDocument takes, so an upload either lands before the Documents are listed, or
+// finds no Dataset and deletes its own bytes.
+func (s *server) removeDataset(ctx context.Context, id string) error {
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		var found string
+		if err := tx.QueryRow(ctx, `SELECT id FROM datasets WHERE id = $1 FOR UPDATE`, id).Scan(&found); err != nil {
+			return err
+		}
+		rows, err := tx.Query(ctx, `SELECT id FROM dataset_documents WHERE dataset_id = $1`, id)
+		if err != nil {
+			return err
+		}
+		documentIDs, err := pgx.CollectRows(rows, pgx.RowTo[string])
+		if err != nil {
+			return err
+		}
+		// ponytail: a Dataset a Workflow or an active Run uses is not refused; neither exists yet (ADR 0017).
+		for _, documentID := range documentIDs {
+			if err := s.store.Delete(ctx, documentID); err != nil {
+				return err
+			}
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM dataset_documents WHERE dataset_id = $1`, id); err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, `DELETE FROM datasets WHERE id = $1`, id)
+		return err
+	})
 }
 
 func decodeDatasetName(w http.ResponseWriter, r *http.Request) (string, bool) {
