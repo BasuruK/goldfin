@@ -32,6 +32,15 @@ type spyStore struct {
 	keys     []string
 	budget   time.Duration // what was left of the context at the last write
 	afterPut func() error
+	// deleteErr, when set, is what Delete answers, and the bytes stay.
+	deleteErr error
+}
+
+func (s *spyStore) Delete(ctx context.Context, key string) error {
+	if s.deleteErr != nil {
+		return s.deleteErr
+	}
+	return s.Fake.Delete(ctx, key)
 }
 
 func (s *spyStore) Put(ctx context.Context, key string, data []byte) error {
@@ -411,4 +420,123 @@ func TestAPIGivesAnUploadItsOwnDeadlineAndLeavesOtherRoutesAsTheyWere(t *testing
 	if status := slowly("/api/v1/datasets", "application/json", []byte(`{"name":"Slow"}`)); status == http.StatusCreated {
 		t.Fatal("another route outlived the server's timeouts")
 	}
+}
+
+func deleteDocument(t *testing.T, h http.Handler, datasetID, documentID string) *httptest.ResponseRecorder {
+	t.Helper()
+	return request(t, h, http.MethodDelete, "/api/v1/datasets/"+datasetID+"/documents/"+documentID, "")
+}
+
+func TestAPIDeletesADocumentAndItsBytesAndKeepsTheOthers(t *testing.T) {
+	handler, pool, store := newUploadAPI(t)
+	id := createDataset(t, handler, "Invoices").ID
+	gone := uploadDocument(t, handler, id, "a.txt", []byte("total 10"))
+	kept := uploadDocument(t, handler, id, "b.txt", []byte("total 20"))
+	res := deleteDocument(t, handler, id, gone.ID)
+	if res.Code != http.StatusNoContent || res.Body.Len() != 0 {
+		t.Fatalf("got %d %s", res.Code, res.Body)
+	}
+	if n := countDocuments(t, pool); n != 1 {
+		t.Fatalf("%d Documents", n)
+	}
+	if _, err := store.Get(t.Context(), gone.ID); !errors.Is(err, blobstore.ErrNotFound) {
+		t.Fatalf("bytes left behind: %v", err)
+	}
+	if _, err := store.Get(t.Context(), kept.ID); err != nil {
+		t.Fatalf("another Document's bytes: %v", err)
+	}
+}
+
+// listedDocuments counts the Documents the Dataset still shows.
+func listedDocuments(t *testing.T, h http.Handler, datasetID string) int {
+	t.Helper()
+	res := request(t, h, http.MethodGet, "/api/v1/datasets/"+datasetID, "")
+	var opened struct{ Documents []uploaded }
+	if err := json.Unmarshal(res.Body.Bytes(), &opened); err != nil || res.Code != http.StatusOK {
+		t.Fatalf("open: %d %s", res.Code, res.Body)
+	}
+	return len(opened.Documents)
+}
+
+func wantMessage(t *testing.T, res *httptest.ResponseRecorder, status int, message string) {
+	t.Helper()
+	var got map[string]string
+	if err := json.Unmarshal(res.Body.Bytes(), &got); err != nil || res.Code != status || got["message"] != message {
+		t.Fatalf("got %d %s, want %d %q", res.Code, res.Body, status, message)
+	}
+}
+
+func TestAPIKeepsADocumentListedAndReportsAnErrorWhenTheStoreIsUnreachable(t *testing.T) {
+	handler, _, store := newUploadAPI(t)
+	id := createDataset(t, handler, "Invoices").ID
+	doc := uploadDocument(t, handler, id, "a.txt", []byte("total 10"))
+	store.deleteErr = blobstore.ErrUnavailable
+	wantMessage(t, deleteDocument(t, handler, id, doc.ID), http.StatusServiceUnavailable, "Could not delete the Document.")
+	if n := listedDocuments(t, handler, id); n != 1 {
+		t.Fatalf("%d Documents listed", n)
+	}
+}
+
+func TestAPIReportsADocumentOfAnotherDatasetAsNotFoundAndDeletesNothing(t *testing.T) {
+	handler, _, store := newUploadAPI(t)
+	invoices := createDataset(t, handler, "Invoices").ID
+	receipts := createDataset(t, handler, "Receipts").ID
+	doc := uploadDocument(t, handler, invoices, "a.txt", []byte("total 10"))
+	wantMessage(t, deleteDocument(t, handler, receipts, doc.ID), http.StatusNotFound, "Document not found.")
+	if _, err := store.Get(t.Context(), doc.ID); err != nil || listedDocuments(t, handler, invoices) != 1 {
+		t.Fatalf("the Document was touched: %v", err)
+	}
+}
+
+func TestAPIReportsAnUnknownDocumentAsNotFound(t *testing.T) {
+	handler, _, _ := newUploadAPI(t)
+	id := createDataset(t, handler, "Invoices").ID
+	doc := uploadDocument(t, handler, id, "a.txt", []byte("total 10"))
+	// The last two of each decode to bytes Postgres text cannot hold.
+	for _, c := range [][2]string{
+		{id, "missing"}, {id, "%00"}, {id, "%FF"},
+		{"missing", doc.ID}, {"%00", doc.ID}, {"%FF", doc.ID},
+	} {
+		wantMessage(t, deleteDocument(t, handler, c[0], c[1]), http.StatusNotFound, "Document not found.")
+	}
+}
+
+func TestAPICompletesAHalfFinishedDeleteWhenItIsRepeated(t *testing.T) {
+	handler, pool, store := newUploadAPI(t)
+	id := createDataset(t, handler, "Invoices").ID
+	doc := uploadDocument(t, handler, id, "a.txt", []byte("total 10"))
+	// A reference to the row makes Postgres refuse its delete, after the bytes are gone.
+	if _, err := pool.Exec(t.Context(), "CREATE TABLE hold (id text REFERENCES dataset_documents)"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(t.Context(), "INSERT INTO hold VALUES ($1)", doc.ID); err != nil {
+		t.Fatal(err)
+	}
+	wantMessage(t, deleteDocument(t, handler, id, doc.ID), http.StatusServiceUnavailable, "Could not delete the Document.")
+	if _, err := store.Get(t.Context(), doc.ID); !errors.Is(err, blobstore.ErrNotFound) || listedDocuments(t, handler, id) != 1 {
+		t.Fatalf("want the bytes gone and the Document listed: %v", err)
+	}
+	if _, err := pool.Exec(t.Context(), "DROP TABLE hold"); err != nil {
+		t.Fatal(err)
+	}
+	if res := deleteDocument(t, handler, id, doc.ID); res.Code != http.StatusNoContent || listedDocuments(t, handler, id) != 0 {
+		t.Fatalf("repeat: %d %s", res.Code, res.Body)
+	}
+}
+
+func TestAPIDeletingADocumentFreesAPlaceInAFullDataset(t *testing.T) {
+	handler, pool, _ := newUploadAPI(t)
+	id := createDataset(t, handler, "Invoices").ID
+	doc := uploadDocument(t, handler, id, "a.txt", []byte("total 10"))
+	if _, err := pool.Exec(t.Context(), `
+		INSERT INTO dataset_documents (dataset_id, name, media_type, size)
+		SELECT $1, 'a.txt', 'text/plain', 1 FROM generate_series(1, 199)`, id); err != nil {
+		t.Fatal(err)
+	}
+	contentType, body := uploadBody(t, []byte("total 10"), named("b.txt"))
+	wantMessage(t, upload(t.Context(), handler, id, contentType, body), http.StatusConflict, "The Dataset already holds 200 Documents.")
+	if res := deleteDocument(t, handler, id, doc.ID); res.Code != http.StatusNoContent {
+		t.Fatalf("delete: %d %s", res.Code, res.Body)
+	}
+	uploadDocument(t, handler, id, "b.txt", []byte("total 10"))
 }
