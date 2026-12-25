@@ -2,7 +2,6 @@
 package probe
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -13,6 +12,7 @@ import (
 	"time"
 
 	"github.com/BasuruK/goldfin/internal/azureocr"
+	"github.com/BasuruK/goldfin/internal/document"
 	"github.com/BasuruK/goldfin/internal/foundryocr"
 	"github.com/BasuruK/goldfin/internal/secretbox"
 	"github.com/BasuruK/goldfin/internal/workflow"
@@ -72,7 +72,7 @@ func (h *ocrHandler) serveOCR(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var connectorID, modelID string
-	var document []byte
+	var upload []byte
 	var documentMIME string
 	connectorIDSeen := false
 	modelIDSeen := false
@@ -113,7 +113,7 @@ func (h *ocrHandler) serveOCR(w http.ResponseWriter, r *http.Request) {
 			}
 			documentSeen = true
 			documentMIME = strings.TrimSpace(part.Header.Get("Content-Type"))
-			document, err = readBoundedBytes(part, maxDocumentBytes)
+			upload, err = readBoundedBytes(part, maxDocumentBytes)
 		default:
 			writeJSON(w, http.StatusBadRequest, map[string]string{"message": "Invalid OCR request."})
 			return
@@ -124,11 +124,11 @@ func (h *ocrHandler) serveOCR(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	connectorID = strings.TrimSpace(connectorID)
-	if (modelIDSeen && strings.TrimSpace(modelID) == "") || connectorID == "" || len(document) == 0 {
+	if (modelIDSeen && strings.TrimSpace(modelID) == "") || connectorID == "" || len(upload) == 0 {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"message": "Invalid OCR request."})
 		return
 	}
-	documentMIME = normalizeDocumentMIME(documentMIME, document)
+	documentMIME = document.DetectOCRType(documentMIME, upload)
 	if documentMIME == "" {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"message": "Invalid OCR request."})
 		return
@@ -145,14 +145,14 @@ func (h *ocrHandler) serveOCR(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"message": "Could not run OCR."})
 		return
 	}
-	doc := azureocr.Document{Bytes: document, MIMEType: documentMIME}
+	doc := azureocr.Document{Bytes: upload, MIMEType: documentMIME}
 	var extraction azureocr.Extraction
 	switch resolved.provider {
 	case "azure_document_intelligence":
 		extraction, err = h.azureExecutor.Extract(ctx, resolved.azure, doc)
 	case "azure_foundry":
 		var foundryResult foundryocr.Extraction
-		foundryResult, err = h.foundryExecutor.Extract(ctx, resolved.foundry, foundryocr.Document{Bytes: document, MIMEType: documentMIME})
+		foundryResult, err = h.foundryExecutor.Extract(ctx, resolved.foundry, foundryocr.Document{Bytes: upload, MIMEType: documentMIME})
 		extraction = azureocr.Extraction{Content: foundryResult.Content, Pages: foundryResult.Pages}
 	default:
 		writeJSON(w, http.StatusBadRequest, map[string]string{"message": "Invalid OCR request."})
@@ -168,47 +168,6 @@ func (h *ocrHandler) serveOCR(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"content": extraction.Content, "pages": extraction.Pages})
-}
-
-func normalizeDocumentMIME(header string, document []byte) string {
-	declared, _, err := mime.ParseMediaType(strings.TrimSpace(header))
-	if err != nil {
-		declared = ""
-	}
-	declared = strings.ToLower(declared)
-	sniffed := strings.ToLower(http.DetectContentType(document))
-	if sniffed == "application/zip" {
-		sniffed = azureocr.DOCXMIME // Sniffing cannot tell a DOCX from any other ZIP; Azure rejects a plain ZIP.
-	}
-	if azureocr.SupportedMIME(sniffed) && documentMatchesMIME(sniffed, document) {
-		if declared == "" || declared == "application/octet-stream" || declared == sniffed {
-			return sniffed
-		}
-		return ""
-	}
-	if azureocr.SupportedMIME(declared) && documentMatchesMIME(declared, document) {
-		return declared
-	}
-	return ""
-}
-
-func documentMatchesMIME(mimeType string, document []byte) bool {
-	switch mimeType {
-	case azureocr.PDFMIME:
-		scan := document
-		if len(scan) > 1024 {
-			scan = scan[:1024]
-		}
-		return bytes.Contains(scan, []byte("%PDF-"))
-	case azureocr.JPEGMIME:
-		return len(document) >= 3 && document[0] == 0xFF && document[1] == 0xD8 && document[2] == 0xFF
-	case azureocr.PNGMIME:
-		return len(document) >= 8 && bytes.Equal(document[:8], []byte{0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A})
-	case azureocr.DOCXMIME:
-		return len(document) >= 4 && document[0] == 'P' && document[1] == 'K' && document[2] == 3 && document[3] == 4
-	default:
-		return false
-	}
 }
 
 func (h *ocrHandler) resolve(ctx context.Context, connectorID, modelID string) (ocrResolved, error) {
