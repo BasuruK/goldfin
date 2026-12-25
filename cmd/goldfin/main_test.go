@@ -11,10 +11,12 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/BasuruK/goldfin/internal/blobstore"
 	"github.com/BasuruK/goldfin/internal/secretbox"
 	"github.com/BasuruK/goldfin/internal/testdb"
 )
@@ -92,27 +94,111 @@ func TestRunAPIReturnsNilAfterCancel(t *testing.T) {
 	}
 }
 
-func TestRunAPIDoesNotLogListeningWhenBindFails(t *testing.T) {
+const blobStoreKey = "sentinel-blob-key"
+
+// startupSettings gives runAPI a real database and a blob store served by rustfs.
+func startupSettings(t *testing.T, rustfs http.HandlerFunc) {
+	t.Helper()
 	pool, _ := testdb.New(t)
+	server := httptest.NewServer(rustfs)
+	t.Cleanup(server.Close)
 	t.Setenv("DATABASE_URL", pool.Config().ConnConfig.ConnString())
 	t.Setenv("APP_KEY", base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{1}, 32)))
+	t.Setenv("RUSTFS_ENDPOINT", server.URL)
+	t.Setenv("RUSTFS_BUCKET", "goldfin-documents")
+	t.Setenv("RUSTFS_ACCESS_KEY", blobStoreKey)
+	t.Setenv("RUSTFS_SECRET_KEY", blobStoreKey)
+}
+
+// busyAddr is taken, so a runAPI that wrongly gets through startup fails at once instead of serving.
+func busyAddr(t *testing.T) string {
+	t.Helper()
+	busy, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = busy.Close() })
+	return busy.Addr().String()
+}
+
+func TestOpenStoresReturnsTheCredentialBox(t *testing.T) {
+	startupSettings(t, func(http.ResponseWriter, *http.Request) {})
+	pool, box, err := openStores(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	if box == nil {
+		t.Fatal("no box to encrypt Credentials with")
+	}
+}
+
+func TestRunAPIRefusesABadBlobStoreSetting(t *testing.T) {
+	for _, tc := range []struct{ name, setting, value string }{
+		{name: "no endpoint", setting: "RUSTFS_ENDPOINT"},
+		{name: "endpoint without a scheme", setting: "RUSTFS_ENDPOINT", value: "rustfs:9000"},
+		{name: "no bucket", setting: "RUSTFS_BUCKET"},
+		{name: "no access key", setting: "RUSTFS_ACCESS_KEY"},
+		{name: "no secret key", setting: "RUSTFS_SECRET_KEY"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			startupSettings(t, func(http.ResponseWriter, *http.Request) { t.Error("the store was called") })
+			t.Setenv(tc.setting, tc.value)
+
+			err := runAPI(t.Context(), busyAddr(t))
+			if err == nil || !strings.Contains(err.Error(), tc.setting) || strings.Contains(err.Error(), blobStoreKey) {
+				t.Fatalf("got %v, want a refusal naming %s and no key", err, tc.setting)
+			}
+		})
+	}
+}
+
+func TestRunAPIStopsWhenTheBucketCannotBeCreated(t *testing.T) {
+	// The status and code RustFS 1.1.0 was recorded to give a wrong key, with the key echoed back.
+	startupSettings(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/xml")
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = io.WriteString(w, "<Error><Code>InvalidAccessKeyId</Code><Message>"+blobStoreKey+"</Message></Error>")
+	})
+
+	err := runAPI(t.Context(), busyAddr(t))
+	if !errors.Is(err, blobstore.ErrUnavailable) || !strings.Contains(err.Error(), "bucket") || strings.Contains(err.Error(), blobStoreKey) {
+		t.Fatalf("got %v, want a bucket failure with no key", err)
+	}
+}
+
+func TestRunAPIReturnsNilWhenCancelledWhileCreatingTheBucket(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	startupSettings(t, func(_ http.ResponseWriter, r *http.Request) {
+		cancel()
+		<-r.Context().Done()
+	})
+
+	if err := runAPI(ctx, busyAddr(t)); err != nil {
+		t.Fatalf("runAPI cancelled during startup: %v", err)
+	}
+}
+
+func TestRunAPIDoesNotLogListeningWhenBindFails(t *testing.T) {
+	var created []string
+	startupSettings(t, func(_ http.ResponseWriter, r *http.Request) {
+		created = append(created, r.Method+" "+r.URL.Path)
+	})
 	var logs bytes.Buffer
 	prev := slog.Default()
 	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
 	t.Cleanup(func() { slog.SetDefault(prev) })
 
-	busy, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = busy.Close() }()
-
 	var bindError *net.OpError
-	if err := runAPI(t.Context(), busy.Addr().String()); !errors.As(err, &bindError) || bindError.Op != "listen" {
+	if err := runAPI(t.Context(), busyAddr(t)); !errors.As(err, &bindError) || bindError.Op != "listen" {
 		t.Fatalf("expected a bind error, got %v", err)
 	}
 	if bytes.Contains(logs.Bytes(), []byte("api listening")) {
 		t.Fatalf("logged listening although the bind failed: %s", logs.String())
+	}
+	if want := []string{"PUT /goldfin-documents"}; !slices.Equal(created, want) {
+		t.Fatalf("before listening the store got %v, want %v", created, want)
 	}
 }
 
