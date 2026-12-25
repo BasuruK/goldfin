@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/BasuruK/goldfin/internal/api"
 	"github.com/BasuruK/goldfin/internal/azureocr"
 	"github.com/BasuruK/goldfin/internal/document"
 	"github.com/BasuruK/goldfin/internal/foundryocr"
@@ -23,7 +24,7 @@ import (
 const (
 	ocrPath              = "/api/v1/probes/ocr"
 	OCRPattern           = "POST " + ocrPath
-	maxDocumentBytes     = 30_000_000
+	maxDocumentBytes     = api.MaxDocumentBytes
 	maxMultipartOverhead = 1 << 20
 )
 
