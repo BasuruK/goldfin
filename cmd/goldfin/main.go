@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/BasuruK/goldfin/db/migrations"
+	"github.com/BasuruK/goldfin/internal/blobstore"
 	"github.com/BasuruK/goldfin/internal/handler"
 	"github.com/BasuruK/goldfin/internal/secretbox"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -128,7 +129,7 @@ func runAPI(ctx context.Context, addr string) error {
 	if ctx.Err() != nil {
 		return nil
 	}
-	pool, key, err := openDatabase(ctx)
+	pool, box, err := openStores(ctx)
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil
@@ -136,10 +137,6 @@ func runAPI(ctx context.Context, addr string) error {
 		return err
 	}
 	defer pool.Close()
-	box, err := secretbox.New(key)
-	if err != nil {
-		return err
-	}
 	srv := configureAPIServer(ctx, buildAPIMux(pool, box))
 	ln, err := (&net.ListenConfig{}).Listen(ctx, "tcp", addr)
 	if err != nil {
@@ -169,6 +166,47 @@ func runAPI(ctx context.Context, addr string) error {
 	}
 	if err := <-errCh; !errors.Is(err, http.ErrServerClosed) {
 		return err
+	}
+	return nil
+}
+
+// openStores opens what api needs before it listens. The caller closes the pool.
+func openStores(ctx context.Context) (*pgxpool.Pool, *secretbox.Box, error) {
+	pool, key, err := openDatabase(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	box, err := secretbox.New(key)
+	if err == nil {
+		err = createBucket(ctx)
+	}
+	if err != nil {
+		pool.Close()
+		return nil, nil, err
+	}
+	return pool, box, nil
+}
+
+// createBucket checks the blob store settings and makes sure its bucket is there (ADR 0017).
+// ponytail: the client is dropped; return it when the first route stores a Document.
+func createBucket(ctx context.Context) error {
+	endpoint, noEndpoint := requireEnv("RUSTFS_ENDPOINT")
+	bucket, noBucket := requireEnv("RUSTFS_BUCKET")
+	accessKey, noAccessKey := requireEnv("RUSTFS_ACCESS_KEY")
+	secretKey, noSecretKey := requireEnv("RUSTFS_SECRET_KEY")
+	if err := errors.Join(noEndpoint, noBucket, noAccessKey, noSecretKey); err != nil {
+		return err
+	}
+	store, err := blobstore.New(blobstore.Config{Endpoint: endpoint, Bucket: bucket, AccessKey: accessKey, SecretKey: secretKey})
+	if err != nil {
+		// With every setting present, New can only refuse the endpoint.
+		return fmt.Errorf("RUSTFS_ENDPOINT: %w", err)
+	}
+	startupCtx, cancel := context.WithTimeout(ctx, pingTimeout)
+	defer cancel()
+	// ponytail: one try, as Compose waits for a healthy RustFS; retry when api is deployed without that.
+	if err := store.EnsureBucket(startupCtx); err != nil {
+		return fmt.Errorf("could not create the bucket, check RUSTFS_ENDPOINT, RUSTFS_BUCKET and the keys: %w", err)
 	}
 	return nil
 }

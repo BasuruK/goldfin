@@ -66,10 +66,11 @@ check: lint
 	pnpm --dir Goldfin_Components test
 
 # Run migrate explicitly so the stack does not rely on an implicit migrate container for `up`.
+# api starts with --no-deps, which skips depends_on, so RustFS must be healthy before it.
 up:
-	$(COMPOSE) up -d --build postgres
+	$(COMPOSE) up -d --build --wait postgres rustfs
 	$(COMPOSE) run --rm --build migrate
-	$(COMPOSE) up -d --build --no-deps --wait api rustfs
+	$(COMPOSE) up -d --build --no-deps --wait api
 
 # `run` does not call `up`; run `make up` first. Vite at https://<worktree-prefix>goldfin.localhost (portless).
 # Set API_URL in `.env` to https://api.goldfin.localhost for the `/api` proxy. Postgres stays on 127.0.0.1:5432.

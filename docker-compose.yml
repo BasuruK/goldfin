@@ -56,10 +56,15 @@ services:
       DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}?sslmode=disable
       API_ADDR: 0.0.0.0:8080
       APP_KEY: ${APP_KEY:?set in .env}
+      RUSTFS_ENDPOINT: http://rustfs:9000
+      RUSTFS_BUCKET: goldfin-documents
+      RUSTFS_ACCESS_KEY: ${RUSTFS_ACCESS_KEY:?set in .env}
+      RUSTFS_SECRET_KEY: ${RUSTFS_SECRET_KEY:?set in .env}
     ports:
       - "127.0.0.1:8080:8080"
     depends_on:
       migrate: { condition: service_completed_successfully }
+      rustfs: { condition: service_healthy }
     healthcheck:
       test: ["CMD", "/goldfin", "healthcheck"]
       interval: 2s
