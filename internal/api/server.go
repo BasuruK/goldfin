@@ -35,8 +35,8 @@ type server struct {
 	store blobstore.Store
 }
 
-// NewHandler borrows the caller-owned pool and store. It bounds a request to five seconds, and a Document
-// upload to uploadBudget.
+// NewHandler borrows the caller-owned pool and store. It bounds a request to five seconds, a Document
+// upload to uploadBudget, and a Dataset delete to deleteDatasetBudget.
 func NewHandler(pool *pgxpool.Pool, box *secretbox.Box, store blobstore.Store) http.Handler {
 	s := server{pool: pool, box: box, store: store}
 	mux := http.NewServeMux()
@@ -51,7 +51,16 @@ func NewHandler(pool *pgxpool.Pool, box *secretbox.Box, store blobstore.Store) h
 	root := http.NewServeMux()
 	root.Handle("/", within(5*time.Second, mux))
 	root.Handle("POST "+DatasetsPath+"/{id}/documents", within(uploadBudget, http.HandlerFunc(s.uploadDocument)))
+	root.Handle("DELETE "+DatasetsPath+"/{id}", within(deleteDatasetBudget, http.HandlerFunc(s.deleteDataset)))
 	return root
+}
+
+// outlastServerTimeouts lets a route run past the server's read and write timeouts; the margin leaves time to answer.
+func outlastServerTimeouts(w http.ResponseWriter, budget time.Duration) {
+	deadline := time.Now().Add(budget + 30*time.Second)
+	rc := http.NewResponseController(w)
+	_ = rc.SetReadDeadline(deadline)
+	_ = rc.SetWriteDeadline(deadline)
 }
 
 // within keeps a response out of caches and bounds the request's context.
