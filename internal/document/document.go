@@ -15,7 +15,7 @@ import (
 )
 
 // DetectType returns the MIME type of a PDF, JPEG, PNG, DOCX or plain-text Document, or "" to refuse it.
-// Empty data counts as plain text, so callers refuse an empty file first.
+// Empty data counts as plain text, so callers refuse an empty Document first.
 func DetectType(header string, data []byte) string {
 	switch detected := DetectOCRType(header, data); {
 	case detected == azureocr.DOCXMIME && !isDOCX(data):
