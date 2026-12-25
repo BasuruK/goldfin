@@ -138,8 +138,8 @@ func (s *server) saveDocument(ctx context.Context, datasetID string, doc *datase
 		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 		defer cancel()
 		// ponytail: a commit that Postgres applied but could not confirm loses a listed Document's bytes here;
-		// look for the row first when that is seen. A failed delete, or a crash between the two writes, leaves
-		// bytes with no row; add a sweep when such bytes are seen.
+		// look for the row first when that is seen. A failed delete, a crash between the two writes, or a timed-out
+		// put that the store finishes after this delete leaves bytes with no row; add a sweep when such bytes are seen.
 		_ = s.store.Delete(cleanup, doc.ID)
 	}
 	return err
