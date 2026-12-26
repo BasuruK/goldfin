@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/BasuruK/goldfin/internal/azureocr"
+	"github.com/BasuruK/goldfin/internal/blobstore"
 	"github.com/BasuruK/goldfin/internal/handler"
 	"github.com/BasuruK/goldfin/internal/secretbox"
 	"github.com/BasuruK/goldfin/internal/testdb"
@@ -35,7 +36,7 @@ func newHandler(t *testing.T, transport http.RoundTripper) http.Handler {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return handler.New(pool, box, transport)
+	return handler.New(pool, box, &blobstore.Fake{}, transport)
 }
 
 func createAzureConnector(t *testing.T, h http.Handler) string {

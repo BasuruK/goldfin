@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/BasuruK/goldfin/internal/blobstore"
 	"github.com/BasuruK/goldfin/internal/handler"
 	"github.com/BasuruK/goldfin/internal/secretbox"
 	"github.com/BasuruK/goldfin/internal/testdb"
@@ -32,7 +33,7 @@ func newHandlerWithPool(t *testing.T, transport http.RoundTripper) (http.Handler
 	if err != nil {
 		t.Fatal(err)
 	}
-	return handler.New(pool, box, transport), pool
+	return handler.New(pool, box, &blobstore.Fake{}, transport), pool
 }
 
 func workflowProbeRequest(t *testing.T, workflowID string, document []byte, mime string) *http.Request {

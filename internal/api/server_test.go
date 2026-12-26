@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/BasuruK/goldfin/internal/blobstore"
 	"github.com/BasuruK/goldfin/internal/handler"
 	"github.com/BasuruK/goldfin/internal/secretbox"
 	"github.com/BasuruK/goldfin/internal/testdb"
@@ -26,7 +27,7 @@ func newAPI(t *testing.T) (http.Handler, *pgxpool.Pool, *secretbox.Box) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return handler.New(pool, box, nil), pool, box
+	return handler.New(pool, box, &blobstore.Fake{}, nil), pool, box
 }
 
 func request(t *testing.T, handler http.Handler, method, path, body string) *httptest.ResponseRecorder {
