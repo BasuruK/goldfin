@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/BasuruK/goldfin/internal/document"
@@ -15,13 +16,18 @@ import (
 const (
 	// MaxDocumentBytes is the largest Document accepted: 30 MB (ADR 0017).
 	MaxDocumentBytes = 30_000_000
+	// maxDatasetDocuments is the most Documents a Dataset holds (ADR 0017).
+	maxDatasetDocuments = 200
 	// maxUploadOverhead is the room for multipart framing around the bytes.
 	maxUploadOverhead = 1 << 20
+	// uploadBudget covers 30 MB arriving at 1 Mbit/s, which takes four minutes, and then being saved.
+	uploadBudget = 5 * time.Minute
 )
 
 var (
 	errNotOneDocument   = errors.New("the upload is not one Document")
 	errDocumentTooLarge = errors.New("the Document is too large")
+	errDatasetFull      = errors.New("the Dataset is full")
 )
 
 type refusal struct {
@@ -90,6 +96,11 @@ func postgresText(s string) bool {
 }
 
 func (s *server) uploadDocument(w http.ResponseWriter, r *http.Request) {
+	// The upload outlasts the server's read and write timeouts; the margin leaves time to answer.
+	deadline := time.Now().Add(uploadBudget + 30*time.Second)
+	rc := http.NewResponseController(w)
+	_ = rc.SetReadDeadline(deadline)
+	_ = rc.SetWriteDeadline(deadline)
 	out, data, refused := readDocument(w, r)
 	if refused != nil {
 		writeJSON(w, refused.status, map[string]string{"message": refused.message})
@@ -107,6 +118,8 @@ func (s *server) uploadDocument(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
 		writeJSON(w, http.StatusNotFound, map[string]string{"message": "Dataset not found."})
+	case errors.Is(err, errDatasetFull):
+		writeJSON(w, http.StatusConflict, map[string]string{"message": "The Dataset already holds 200 Documents."})
 	case err != nil:
 		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"message": "Could not save the Document."})
 	default:
@@ -114,13 +127,42 @@ func (s *server) uploadDocument(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// saveDocument writes the bytes under the Document id, then the row.
+// saveDocument writes the bytes under the Document id, then the row. If either write fails it deletes the bytes.
 func (s *server) saveDocument(ctx context.Context, datasetID string, doc *datasetDocument, data []byte) error {
-	if err := s.store.Put(ctx, doc.ID, data); err != nil {
-		return err
+	err := s.store.Put(ctx, doc.ID, data)
+	if err == nil {
+		err = s.insertDocument(ctx, datasetID, doc)
 	}
-	return s.pool.QueryRow(ctx, `
-		INSERT INTO dataset_documents (id, dataset_id, name, media_type, size)
-		VALUES ($1, $2, $3, $4, $5) RETURNING uploaded_at`,
-		doc.ID, datasetID, doc.Name, doc.MediaType, doc.Size).Scan(&doc.UploadedAt)
+	if err != nil {
+		// The request may be why the write failed, so the delete does not inherit its cancellation.
+		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		defer cancel()
+		// ponytail: a commit that Postgres applied but could not confirm loses a listed Document's bytes here;
+		// look for the row first when that is seen. A failed delete, a crash between the two writes, or a timed-out
+		// put that the store finishes after this delete leaves bytes with no row; add a sweep when such bytes are seen.
+		_ = s.store.Delete(cleanup, doc.ID)
+	}
+	return err
+}
+
+// insertDocument holds the Dataset's row lock, so uploads count and insert one at a time. A Dataset delete
+// must take the same lock before it lists the Documents whose bytes it removes.
+func (s *server) insertDocument(ctx context.Context, datasetID string, doc *datasetDocument) error {
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		var found string
+		if err := tx.QueryRow(ctx, `SELECT id FROM datasets WHERE id = $1 FOR UPDATE`, datasetID).Scan(&found); err != nil {
+			return err
+		}
+		var held int
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM dataset_documents WHERE dataset_id = $1`, datasetID).Scan(&held); err != nil {
+			return err
+		}
+		if held >= maxDatasetDocuments {
+			return errDatasetFull
+		}
+		return tx.QueryRow(ctx, `
+			INSERT INTO dataset_documents (id, dataset_id, name, media_type, size)
+			VALUES ($1, $2, $3, $4, $5) RETURNING uploaded_at`,
+			doc.ID, datasetID, doc.Name, doc.MediaType, doc.Size).Scan(&doc.UploadedAt)
+	})
 }

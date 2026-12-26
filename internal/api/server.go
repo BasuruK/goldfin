@@ -35,7 +35,8 @@ type server struct {
 	store blobstore.Store
 }
 
-// NewHandler borrows the caller-owned pool and store, and bounds a request to five seconds.
+// NewHandler borrows the caller-owned pool and store. It bounds a request to five seconds, and a Document
+// upload to uploadBudget.
 func NewHandler(pool *pgxpool.Pool, box *secretbox.Box, store blobstore.Store) http.Handler {
 	s := server{pool: pool, box: box, store: store}
 	mux := http.NewServeMux()
@@ -46,12 +47,19 @@ func NewHandler(pool *pgxpool.Pool, box *secretbox.Box, store blobstore.Store) h
 	s.registerWorkflowRoutes(mux)
 	s.registerSavedWorkflowRoutes(mux)
 	s.registerDatasetRoutes(mux)
-	mux.HandleFunc("POST "+DatasetsPath+"/{id}/documents", s.uploadDocument)
+	root := http.NewServeMux()
+	root.Handle("/", within(5*time.Second, mux))
+	root.Handle("POST "+DatasetsPath+"/{id}/documents", within(uploadBudget, http.HandlerFunc(s.uploadDocument)))
+	return root
+}
+
+// within keeps a response out of caches and bounds the request's context.
+func within(budget time.Duration, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
-		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+		ctx, cancel := context.WithTimeout(r.Context(), budget)
 		defer cancel()
-		mux.ServeHTTP(w, r.WithContext(ctx))
+		next.ServeHTTP(w, r.WithContext(ctx))
 	})
 }
 
