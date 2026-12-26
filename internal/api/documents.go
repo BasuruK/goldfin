@@ -166,3 +166,36 @@ func (s *server) insertDocument(ctx context.Context, datasetID string, doc *data
 			doc.ID, datasetID, doc.Name, doc.MediaType, doc.Size).Scan(&doc.UploadedAt)
 	})
 }
+
+func (s *server) deleteDocument(w http.ResponseWriter, r *http.Request) {
+	datasetID, documentID := r.PathValue("id"), r.PathValue("documentID")
+	err := pgx.ErrNoRows
+	if postgresText(datasetID) && postgresText(documentID) {
+		err = s.removeDocument(r.Context(), datasetID, documentID)
+	}
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		writeJSON(w, http.StatusNotFound, map[string]string{"message": "Document not found."})
+	case err != nil:
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"message": "Could not delete the Document."})
+	default:
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
+// removeDocument deletes the bytes, then the row, so a failure leaves the Document listed, and a repeat
+// finishes the job because deleting a missing key succeeds. A Document the Dataset does not hold is pgx.ErrNoRows.
+func (s *server) removeDocument(ctx context.Context, datasetID, documentID string) error {
+	var id string
+	if err := s.pool.QueryRow(ctx, `SELECT id FROM dataset_documents WHERE id = $1 AND dataset_id = $2`,
+		documentID, datasetID).Scan(&id); err != nil {
+		return err
+	}
+	if err := s.store.Delete(ctx, id); err != nil {
+		return err
+	}
+	// ponytail: no lock, and nothing sweeps a row whose delete failed here; it stays listed until the delete is
+	// repeated. Refuse a Document an active Run uses once Runs exist (ADR 0017).
+	_, err := s.pool.Exec(ctx, `DELETE FROM dataset_documents WHERE id = $1`, id)
+	return err
+}

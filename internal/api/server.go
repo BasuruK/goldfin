@@ -47,6 +47,7 @@ func NewHandler(pool *pgxpool.Pool, box *secretbox.Box, store blobstore.Store) h
 	s.registerWorkflowRoutes(mux)
 	s.registerSavedWorkflowRoutes(mux)
 	s.registerDatasetRoutes(mux)
+	mux.HandleFunc("DELETE "+DatasetsPath+"/{id}/documents/{documentID}", s.deleteDocument)
 	root := http.NewServeMux()
 	root.Handle("/", within(5*time.Second, mux))
 	root.Handle("POST "+DatasetsPath+"/{id}/documents", within(uploadBudget, http.HandlerFunc(s.uploadDocument)))
