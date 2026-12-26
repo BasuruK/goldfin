@@ -12,14 +12,13 @@ import (
 )
 
 // New wires Connector create/list and Probe routes. Probe routes use the executor budget; Connector routes keep the short database guard.
-// No route uses the blob store yet; Dataset uploads are its first user.
-func New(pool *pgxpool.Pool, box *secretbox.Box, _ blobstore.Store, transport http.RoundTripper) http.Handler {
+func New(pool *pgxpool.Pool, box *secretbox.Box, store blobstore.Store, transport http.RoundTripper) http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle(probe.OCRPattern, probe.NewOCRHandler(pool, box, transport))
 	mux.Handle(probe.LLMPattern, probe.NewLLMHandler(pool, box, transport))
 	workflowProbe := probe.NewWorkflowHandler(pool, box, transport)
 	mux.Handle(probe.WorkflowProbePattern, workflowProbe)
 	mux.Handle("POST "+api.SavedWorkflowsPath+"/{savedID}/probe", workflowProbe)
-	mux.Handle("/", api.NewHandler(pool, box))
+	mux.Handle("/", api.NewHandler(pool, box, store))
 	return mux
 }

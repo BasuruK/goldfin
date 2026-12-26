@@ -14,6 +14,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/BasuruK/goldfin/internal/blobstore"
 	"github.com/BasuruK/goldfin/internal/secretbox"
 	"github.com/BasuruK/goldfin/internal/workflow"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -29,13 +30,14 @@ const (
 )
 
 type server struct {
-	pool *pgxpool.Pool
-	box  *secretbox.Box
+	pool  *pgxpool.Pool
+	box   *secretbox.Box
+	store blobstore.Store
 }
 
-// NewHandler borrows the caller-owned pool and bounds database work to five seconds.
-func NewHandler(pool *pgxpool.Pool, box *secretbox.Box) http.Handler {
-	s := server{pool: pool, box: box}
+// NewHandler borrows the caller-owned pool and store, and bounds a request to five seconds.
+func NewHandler(pool *pgxpool.Pool, box *secretbox.Box, store blobstore.Store) http.Handler {
+	s := server{pool: pool, box: box, store: store}
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST "+ConnectorsPath, s.createConnector)
 	mux.HandleFunc("GET "+ConnectorsPath, s.listConnectors)
@@ -44,6 +46,7 @@ func NewHandler(pool *pgxpool.Pool, box *secretbox.Box) http.Handler {
 	s.registerWorkflowRoutes(mux)
 	s.registerSavedWorkflowRoutes(mux)
 	s.registerDatasetRoutes(mux)
+	mux.HandleFunc("POST "+DatasetsPath+"/{id}/documents", s.uploadDocument)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
