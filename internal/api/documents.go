@@ -96,11 +96,7 @@ func postgresText(s string) bool {
 }
 
 func (s *server) uploadDocument(w http.ResponseWriter, r *http.Request) {
-	// The upload outlasts the server's read and write timeouts; the margin leaves time to answer.
-	deadline := time.Now().Add(uploadBudget + 30*time.Second)
-	rc := http.NewResponseController(w)
-	_ = rc.SetReadDeadline(deadline)
-	_ = rc.SetWriteDeadline(deadline)
+	outlastServerTimeouts(w, uploadBudget)
 	out, data, refused := readDocument(w, r)
 	if refused != nil {
 		writeJSON(w, refused.status, map[string]string{"message": refused.message})

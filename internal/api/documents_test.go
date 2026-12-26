@@ -32,13 +32,15 @@ type spyStore struct {
 	keys     []string
 	budget   time.Duration // what was left of the context at the last write
 	afterPut func() error
-	// deleteErr, when set, is what Delete answers, and the bytes stay.
-	deleteErr error
+	// beforeDelete, when set, runs first; its error is what Delete answers, and the bytes stay.
+	beforeDelete func(ctx context.Context, key string) error
 }
 
 func (s *spyStore) Delete(ctx context.Context, key string) error {
-	if s.deleteErr != nil {
-		return s.deleteErr
+	if s.beforeDelete != nil {
+		if err := s.beforeDelete(ctx, key); err != nil {
+			return err
+		}
 	}
 	return s.Fake.Delete(ctx, key)
 }
@@ -470,7 +472,7 @@ func TestAPIKeepsADocumentListedAndReportsAnErrorWhenTheStoreIsUnreachable(t *te
 	handler, _, store := newUploadAPI(t)
 	id := createDataset(t, handler, "Invoices").ID
 	doc := uploadDocument(t, handler, id, "a.txt", []byte("total 10"))
-	store.deleteErr = blobstore.ErrUnavailable
+	store.beforeDelete = func(context.Context, string) error { return blobstore.ErrUnavailable }
 	wantMessage(t, deleteDocument(t, handler, id, doc.ID), http.StatusServiceUnavailable, "Could not delete the Document.")
 	if n := listedDocuments(t, handler, id); n != 1 {
 		t.Fatalf("%d Documents listed", n)

@@ -1,13 +1,19 @@
 package api_test
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/BasuruK/goldfin/internal/blobstore"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -70,7 +76,7 @@ func TestAPIRefusesABlankOrOverLongDatasetName(t *testing.T) {
 	createDataset(t, handler, strings.Repeat("é", 80))
 }
 
-// insertDocument writes the row an upload would; there is no upload route yet.
+// insertDocument writes an upload's row without its bytes, so a test can choose uploadedAt.
 func insertDocument(t *testing.T, pool *pgxpool.Pool, datasetID, name, mediaType string, size int, uploadedAt string) string {
 	t.Helper()
 	var id string
@@ -156,7 +162,9 @@ func TestAPIReportsAnUnknownDataset(t *testing.T) {
 	handler, _, _ := newAPI(t)
 	// The last two decode to bytes Postgres text cannot hold.
 	for _, id := range []string{"missing", "%00", "%FF"} {
-		for method, body := range map[string]string{http.MethodGet: "", http.MethodPatch: `{"name":"Bills"}`} {
+		for method, body := range map[string]string{
+			http.MethodGet: "", http.MethodPatch: `{"name":"Bills"}`, http.MethodDelete: "",
+		} {
 			res := request(t, handler, method, "/api/v1/datasets/"+id, body)
 			wantMessage(t, res, http.StatusNotFound, "Dataset not found.")
 		}
@@ -189,4 +197,272 @@ func TestAPIRenamesADatasetByTheSameRulesAsCreatingOne(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantMessage(t, request(t, handler, http.MethodPatch, path, `{"name":"Refused"}`), http.StatusServiceUnavailable, "Could not save the Dataset.")
+}
+
+func deleteDataset(t *testing.T, h http.Handler, id string) *httptest.ResponseRecorder {
+	t.Helper()
+	return request(t, h, http.MethodDelete, "/api/v1/datasets/"+id, "")
+}
+
+func TestAPIDeletesADatasetWithItsDocumentsBytesAndKeepsTheOthers(t *testing.T) {
+	handler, pool, store := newUploadAPI(t)
+	invoices := createDataset(t, handler, "Invoices").ID
+	receipts := createDataset(t, handler, "Receipts").ID
+	gone := []uploaded{
+		uploadDocument(t, handler, invoices, "a.txt", []byte("total 10")),
+		uploadDocument(t, handler, invoices, "b.txt", []byte("total 20")),
+	}
+	kept := uploadDocument(t, handler, receipts, "c.txt", []byte("total 30"))
+
+	res := deleteDataset(t, handler, invoices)
+	if res.Code != http.StatusNoContent || res.Body.Len() != 0 {
+		t.Fatalf("got %d %s", res.Code, res.Body)
+	}
+	for _, doc := range gone {
+		if _, err := store.Get(t.Context(), doc.ID); !errors.Is(err, blobstore.ErrNotFound) {
+			t.Fatalf("bytes left behind: %v", err)
+		}
+	}
+	wantMessage(t, request(t, handler, http.MethodGet, "/api/v1/datasets/"+invoices, ""), http.StatusNotFound, "Dataset not found.")
+	if _, err := store.Get(t.Context(), kept.ID); err != nil || countDocuments(t, pool) != 1 || listedDocuments(t, handler, receipts) != 1 {
+		t.Fatalf("another Dataset was touched: %v, %d Documents", err, countDocuments(t, pool))
+	}
+	// An empty Dataset goes too, and a repeat finds nothing.
+	empty := createDataset(t, handler, "Empty").ID
+	if res := deleteDataset(t, handler, empty); res.Code != http.StatusNoContent {
+		t.Fatalf("empty: %d %s", res.Code, res.Body)
+	}
+	wantMessage(t, deleteDataset(t, handler, empty), http.StatusNotFound, "Dataset not found.")
+}
+
+func TestAPIKeepsADatasetWhoseDocumentCannotBeDeletedAndFinishesTheJobWhenRepeated(t *testing.T) {
+	handler, pool, store := newUploadAPI(t)
+	id := createDataset(t, handler, "Invoices").ID
+	var docs []uploaded
+	for _, name := range []string{"a.txt", "b.txt", "c.txt"} {
+		docs = append(docs, uploadDocument(t, handler, id, name, []byte("total 10")))
+	}
+	store.beforeDelete = func(_ context.Context, key string) error {
+		if key == docs[1].ID {
+			return blobstore.ErrUnavailable
+		}
+		return nil
+	}
+	wantMessage(t, deleteDataset(t, handler, id), http.StatusServiceUnavailable, "Could not delete the Dataset.")
+	if _, err := store.Get(t.Context(), docs[1].ID); err != nil || listedDocuments(t, handler, id) != 3 {
+		t.Fatalf("want every Document still listed and the failed one's bytes kept: %v", err)
+	}
+	store.beforeDelete = nil
+	if res := deleteDataset(t, handler, id); res.Code != http.StatusNoContent || countDocuments(t, pool) != 0 {
+		t.Fatalf("repeat: %d %s", res.Code, res.Body)
+	}
+	for _, doc := range docs {
+		if _, err := store.Get(t.Context(), doc.ID); !errors.Is(err, blobstore.ErrNotFound) {
+			t.Fatalf("bytes left behind: %v", err)
+		}
+	}
+}
+
+// pauseFirstDelete holds the first byte delete until release is called; paused is closed once it is held.
+func pauseFirstDelete(t *testing.T, store *spyStore) (paused <-chan struct{}, release func()) {
+	t.Helper()
+	held, resume := make(chan struct{}), make(chan struct{})
+	var first atomic.Bool
+	store.beforeDelete = func(ctx context.Context, _ string) error {
+		if !first.CompareAndSwap(false, true) {
+			return nil
+		}
+		close(held)
+		select {
+		case <-resume:
+			return nil
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	release = sync.OnceFunc(func() { close(resume) })
+	t.Cleanup(release)
+	return held, release
+}
+
+// waitForBlocked returns once n requests wait on a lock behind another transaction on the Datasets table.
+// It fails if a request answers first, because that one did not wait.
+func waitForBlocked(ctx context.Context, t *testing.T, pool *pgxpool.Pool, n int, answered <-chan *httptest.ResponseRecorder) {
+	t.Helper()
+	for blocked := 0; blocked < n; time.Sleep(10 * time.Millisecond) {
+		select {
+		case res := <-answered:
+			t.Fatalf("answered without waiting: %d %s", res.Code, res.Body)
+		default:
+		}
+		// The regclass is this test's own schema, so other tests' locks are not counted.
+		if err := pool.QueryRow(ctx, `
+			SELECT count(DISTINCT pid) FROM pg_locks
+			WHERE relation = 'datasets'::regclass AND cardinality(pg_blocking_pids(pid)) > 0`).Scan(&blocked); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// startDelete deletes under /api/v1/datasets/ without blocking the test; the answer arrives on the channel.
+func startDelete(ctx context.Context, h http.Handler, path string) <-chan *httptest.ResponseRecorder {
+	answer := make(chan *httptest.ResponseRecorder, 1)
+	go func() {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequestWithContext(ctx, http.MethodDelete, "/api/v1/datasets/"+path, nil))
+		answer <- rec
+	}()
+	return answer
+}
+
+func TestAPIAnUploadThatArrivesWhileItsDatasetIsBeingDeletedLeavesNoBytes(t *testing.T) {
+	handler, pool, store := newUploadAPI(t)
+	id := createDataset(t, handler, "Invoices").ID
+	uploadDocument(t, handler, id, "a.txt", []byte("total 10"))
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	paused, release := pauseFirstDelete(t, store)
+	deleted := startDelete(ctx, handler, id)
+	<-paused
+
+	contentType, body := uploadBody(t, []byte("total 20"), named("late.txt"))
+	uploadAnswer := make(chan *httptest.ResponseRecorder, 1)
+	go func() { uploadAnswer <- upload(ctx, handler, id, contentType, body) }()
+	waitForBlocked(ctx, t, pool, 1, uploadAnswer)
+	release()
+
+	if res := <-deleted; res.Code != http.StatusNoContent {
+		t.Fatalf("delete: %d %s", res.Code, res.Body)
+	}
+	wantMessage(t, <-uploadAnswer, http.StatusNotFound, "Dataset not found.")
+	for _, key := range store.keys {
+		if _, err := store.Get(ctx, key); !errors.Is(err, blobstore.ErrNotFound) {
+			t.Fatalf("bytes left behind: %v", err)
+		}
+	}
+	if len(store.keys) != 2 || countDocuments(t, pool) != 0 {
+		t.Fatalf("%d writes, %d Documents", len(store.keys), countDocuments(t, pool))
+	}
+}
+
+func TestAPIADeleteThatArrivesWhileAnUploadIsBeingSavedRemovesThatUploadsBytes(t *testing.T) {
+	handler, pool, store := newUploadAPI(t)
+	id := createDataset(t, handler, "Invoices").ID
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	// Holding back inserts keeps the upload inside its transaction while the delete arrives.
+	hold, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = hold.Rollback(context.WithoutCancel(ctx)) }()
+	if _, err := hold.Exec(ctx, "LOCK TABLE dataset_documents IN EXCLUSIVE MODE"); err != nil {
+		t.Fatal(err)
+	}
+	contentType, body := uploadBody(t, []byte("total 10"), named("a.txt"))
+	uploadAnswer := make(chan *httptest.ResponseRecorder, 1)
+	go func() { uploadAnswer <- upload(ctx, handler, id, contentType, body) }()
+	waitForBlocked(ctx, t, pool, 1, uploadAnswer)
+	deleted := startDelete(ctx, handler, id)
+	waitForBlocked(ctx, t, pool, 2, deleted)
+	if err := hold.Rollback(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	if res := <-uploadAnswer; res.Code != http.StatusCreated {
+		t.Fatalf("upload: %d %s", res.Code, res.Body)
+	}
+	if res := <-deleted; res.Code != http.StatusNoContent {
+		t.Fatalf("delete: %d %s", res.Code, res.Body)
+	}
+	if _, err := store.Get(ctx, store.keys[0]); !errors.Is(err, blobstore.ErrNotFound) || countDocuments(t, pool) != 0 {
+		t.Fatalf("left behind: %v, %d Documents", err, countDocuments(t, pool))
+	}
+}
+
+func TestAPILetsADocumentDeletePassAndMakesASecondDatasetDeleteWaitDuringADatasetDelete(t *testing.T) {
+	handler, pool, store := newUploadAPI(t)
+	id := createDataset(t, handler, "Invoices").ID
+	uploadDocument(t, handler, id, "a.txt", []byte("total 10"))
+	doc := uploadDocument(t, handler, id, "b.txt", []byte("total 20"))
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	paused, release := pauseFirstDelete(t, store)
+	first := startDelete(ctx, handler, id)
+	<-paused
+
+	if res := <-startDelete(ctx, handler, id+"/documents/"+doc.ID); res.Code != http.StatusNoContent {
+		t.Fatalf("Document delete: %d %s", res.Code, res.Body)
+	}
+	second := startDelete(ctx, handler, id)
+	waitForBlocked(ctx, t, pool, 1, second)
+	release()
+
+	if res := <-first; res.Code != http.StatusNoContent {
+		t.Fatalf("first delete: %d %s", res.Code, res.Body)
+	}
+	wantMessage(t, <-second, http.StatusNotFound, "Dataset not found.")
+	if countDocuments(t, pool) != 0 {
+		t.Fatalf("%d Documents", countDocuments(t, pool))
+	}
+}
+
+func TestAPIGivesADatasetDeleteItsOwnDeadline(t *testing.T) {
+	handler, _, store := newUploadAPI(t)
+	id := createDataset(t, handler, "Invoices").ID
+	uploadDocument(t, handler, id, "a.txt", []byte("total 10"))
+	var budget time.Duration
+	// The delete runs for longer than the server's timeouts.
+	store.beforeDelete = func(ctx context.Context, _ string) error {
+		if deadline, ok := ctx.Deadline(); ok {
+			budget = time.Until(deadline)
+		}
+		time.Sleep(time.Second)
+		return ctx.Err()
+	}
+	server := httptest.NewUnstartedServer(handler)
+	server.Config.ReadTimeout, server.Config.WriteTimeout = 500*time.Millisecond, 500*time.Millisecond
+	server.Start()
+	defer server.Close()
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodDelete, server.URL+"/api/v1/datasets/"+id, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := server.Client().Do(req)
+	if err != nil {
+		t.Fatalf("no answer: %v", err)
+	}
+	defer func() { _ = res.Body.Close() }()
+	// 200 Documents need longer than the five seconds other routes get.
+	if res.StatusCode != http.StatusNoContent || budget < time.Minute || budget > 2*time.Minute {
+		t.Fatalf("got %d with %s to delete", res.StatusCode, budget)
+	}
+}
+
+// deadlineRecorder keeps the write deadline a handler sets on its connection.
+type deadlineRecorder struct {
+	*httptest.ResponseRecorder
+	write time.Time
+}
+
+func (r *deadlineRecorder) SetWriteDeadline(deadline time.Time) error {
+	r.write = deadline
+	return nil
+}
+
+func TestAPILeavesADatasetDeleteTimeToAnswerAfterItsBudgetEnds(t *testing.T) {
+	handler, _, store := newUploadAPI(t)
+	id := createDataset(t, handler, "Invoices").ID
+	uploadDocument(t, handler, id, "a.txt", []byte("total 10"))
+	var budgetEnds time.Time
+	store.beforeDelete = func(ctx context.Context, _ string) error {
+		budgetEnds, _ = ctx.Deadline()
+		return nil
+	}
+	rec := &deadlineRecorder{ResponseRecorder: httptest.NewRecorder()}
+	handler.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodDelete, "/api/v1/datasets/"+id, nil))
+	// The connection stays open 30 seconds past the budget.
+	if margin := rec.write.Sub(budgetEnds); rec.Code != http.StatusNoContent || margin < 30*time.Second || margin > 31*time.Second {
+		t.Fatalf("got %d with %s to answer", rec.Code, margin)
+	}
 }
