@@ -40,27 +40,26 @@ func TestAPICreatesADataset(t *testing.T) {
 	}
 }
 
+// badDatasetNames are the bodies that neither create nor rename a Dataset.
+var badDatasetNames = map[string]string{
+	"blank":         `{"name":"  "}`,
+	"over_long":     `{"name":"` + strings.Repeat("é", 81) + `"}`,
+	"missing":       `{}`,
+	"nul":           `{"name":"A\u0000B"}`,
+	"not_a_string":  `{"name":1}`,
+	"unknown_field": `{"name":"A","color":"#111111"}`,
+	"duplicate_key": `{"name":"A","name":"B"}`,
+	"other_case":    `{"Name":"A"}`,
+	"both_cases":    `{"name":"A","Name":"B"}`,
+	"not_an_object": `[]`,
+}
+
 func TestAPIRefusesABlankOrOverLongDatasetName(t *testing.T) {
 	handler, pool, _ := newAPI(t)
-	for name, body := range map[string]string{
-		"blank":         `{"name":"  "}`,
-		"over_long":     `{"name":"` + strings.Repeat("é", 81) + `"}`,
-		"missing":       `{}`,
-		"nul":           `{"name":"A\u0000B"}`,
-		"not_a_string":  `{"name":1}`,
-		"unknown_field": `{"name":"A","color":"#111111"}`,
-		"duplicate_key": `{"name":"A","name":"B"}`,
-		"other_case":    `{"Name":"A"}`,
-		"both_cases":    `{"name":"A","Name":"B"}`,
-		"not_an_object": `[]`,
-	} {
+	for name, body := range badDatasetNames {
 		t.Run(name, func(t *testing.T) {
 			res := request(t, handler, http.MethodPost, "/api/v1/datasets", body)
-			var got map[string]string
-			if err := json.Unmarshal(res.Body.Bytes(), &got); err != nil || res.Code != http.StatusBadRequest ||
-				got["message"] != "Enter a Dataset name of 1 to 80 characters." {
-				t.Fatalf("got %d %s", res.Code, res.Body)
-			}
+			wantMessage(t, res, http.StatusBadRequest, "Enter a Dataset name of 1 to 80 characters.")
 		})
 	}
 	var n int
@@ -157,10 +156,37 @@ func TestAPIReportsAnUnknownDataset(t *testing.T) {
 	handler, _, _ := newAPI(t)
 	// The last two decode to bytes Postgres text cannot hold.
 	for _, id := range []string{"missing", "%00", "%FF"} {
-		res := request(t, handler, http.MethodGet, "/api/v1/datasets/"+id, "")
-		var got map[string]string
-		if err := json.Unmarshal(res.Body.Bytes(), &got); err != nil || res.Code != http.StatusNotFound || got["message"] != "Dataset not found." {
-			t.Fatalf("%s: got %d %s", id, res.Code, res.Body)
+		for method, body := range map[string]string{http.MethodGet: "", http.MethodPatch: `{"name":"Bills"}`} {
+			res := request(t, handler, method, "/api/v1/datasets/"+id, body)
+			wantMessage(t, res, http.StatusNotFound, "Dataset not found.")
 		}
 	}
+}
+
+func TestAPIRenamesADatasetByTheSameRulesAsCreatingOne(t *testing.T) {
+	handler, pool, _ := newAPI(t)
+	invoices := createDataset(t, handler, "Invoices")
+	insertDocument(t, pool, invoices.ID, "a.pdf", "application/pdf", 10, "2026-12-01T00:00:00Z")
+	path := "/api/v1/datasets/" + invoices.ID
+	res := request(t, handler, http.MethodPatch, path, `{"name":" Bills "}`)
+	want := invoices
+	want.Name, want.DocumentCount = "Bills", 1
+	var got dataset
+	if err := json.Unmarshal(res.Body.Bytes(), &got); err != nil || res.Code != http.StatusOK || got != want {
+		t.Fatalf("rename: %d %s, want %+v", res.Code, res.Body, want)
+	}
+	for name, body := range badDatasetNames {
+		t.Run(name, func(t *testing.T) {
+			res := request(t, handler, http.MethodPatch, path, body)
+			wantMessage(t, res, http.StatusBadRequest, "Enter a Dataset name of 1 to 80 characters.")
+		})
+	}
+	var stored string
+	if err := pool.QueryRow(t.Context(), "SELECT name FROM datasets").Scan(&stored); err != nil || stored != "Bills" {
+		t.Fatalf("stored name %q err=%v", stored, err)
+	}
+	if _, err := pool.Exec(t.Context(), "ALTER TABLE datasets ADD CHECK (name = '') NOT VALID"); err != nil {
+		t.Fatal(err)
+	}
+	wantMessage(t, request(t, handler, http.MethodPatch, path, `{"name":"Refused"}`), http.StatusServiceUnavailable, "Could not save the Dataset.")
 }
