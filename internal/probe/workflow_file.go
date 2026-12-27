@@ -17,7 +17,12 @@ type workflowDocument struct {
 }
 
 func prepareDocument(w http.ResponseWriter, nodes []workflow.Node, data []byte, header string) (workflowDocument, bool) {
-	doc := workflowDocument{sourceID: workflow.FileNodeID(nodes), data: data}
+	// ponytail: a Dataset node's graph is refused until a Probe can read a stored Document (#343).
+	if slices.ContainsFunc(nodes, func(n workflow.Node) bool { return n.Operation == workflow.Dataset }) {
+		writeJSON(w, http.StatusConflict, map[string]string{"message": "Probing a Workflow that starts from a Dataset node is not available yet."})
+		return workflowDocument{}, false
+	}
+	doc := workflowDocument{sourceID: workflow.SourceNodeID(nodes), data: data}
 	if doc.sourceID == "" {
 		doc.mimeType = document.DetectOCRType(header, data)
 		if doc.mimeType == "" {
