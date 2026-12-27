@@ -3,12 +3,7 @@
  */
 
 type RequestErrorKind =
-  | 'timeout'
-  | 'unreachable'
-  | 'rejected'
-  | 'unavailable'
-  | 'provider'
-  | 'canceled';
+  'timeout' | 'unreachable' | 'rejected' | 'unavailable' | 'provider' | 'canceled';
 
 function requestSignal(timeoutMs: number, callerSignal: AbortSignal | undefined): AbortSignal {
   const timeoutSignal = AbortSignal.timeout(timeoutMs);
@@ -72,11 +67,17 @@ function statusFallback(
 }
 
 /** An error status. Rejections and probe 502s may carry the server's own message. */
-function statusError(status: number, record: Record<string, unknown> | null, options: FetchApiRequestOptions): Error {
+function statusError(
+  status: number,
+  record: Record<string, unknown> | null,
+  options: FetchApiRequestOptions
+): Error {
   const kind = statusErrorKind(status, options);
   const serverMessage = typeof record?.message === 'string' ? record.message : null;
   const message =
-    (kind === 'rejected' || kind === 'provider') && serverMessage ? serverMessage : statusFallback(kind, status, options);
+    (kind === 'rejected' || kind === 'provider') && serverMessage
+      ? serverMessage
+      : statusFallback(kind, status, options);
   return options.createError(kind, message);
 }
 
@@ -135,29 +136,46 @@ export function isJsonRecord(value: unknown): value is Record<string, unknown> {
 /**
  * One request to a Goldfin JSON route. `rejected` is the caller's message for a 4xx
  * that carries no server message (CODING_STANDARDS Caller-neutral errors).
+ * A route whose server budget is longer than the default passes its own `timeoutMs`.
  */
-export async function requestJson(path: string, rejected: string, init: RequestInit = {}): Promise<Record<string, unknown>> {
+export async function requestJson(
+  path: string,
+  rejected: string,
+  init: RequestInit = {},
+  timeoutMs = API_REQUEST_TIMEOUT_MS
+): Promise<Record<string, unknown>> {
   const { record } = await fetchApiRequest({
     path,
     init,
-    timeoutMs: API_REQUEST_TIMEOUT_MS,
+    timeoutMs,
     messages: { ...API_MESSAGES, rejected },
     // No canceledKind is passed, so fetchApiRequest never reports 'canceled' here.
     createError: (kind, message) =>
-      new ApiError(kind === 'canceled' ? 'malformed' : kind === 'provider' ? 'unavailable' : kind, message)
+      new ApiError(
+        kind === 'canceled' ? 'malformed' : kind === 'provider' ? 'unavailable' : kind,
+        message
+      )
   });
   if (!record) throw malformed();
   return record;
 }
 
 /** DELETE and other routes that succeed with an empty body (for example 204 No Content). */
-export async function requestNoContent(path: string, rejected: string, init: RequestInit = {}): Promise<void> {
+export async function requestNoContent(
+  path: string,
+  rejected: string,
+  init: RequestInit = {},
+  timeoutMs = API_REQUEST_TIMEOUT_MS
+): Promise<void> {
   await fetchApiRequest({
     path,
     init,
-    timeoutMs: API_REQUEST_TIMEOUT_MS,
+    timeoutMs,
     messages: { ...API_MESSAGES, rejected },
     createError: (kind, message) =>
-      new ApiError(kind === 'canceled' ? 'malformed' : kind === 'provider' ? 'unavailable' : kind, message)
+      new ApiError(
+        kind === 'canceled' ? 'malformed' : kind === 'provider' ? 'unavailable' : kind,
+        message
+      )
   });
 }
