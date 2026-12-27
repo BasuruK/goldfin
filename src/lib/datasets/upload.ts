@@ -15,7 +15,7 @@ type UploadStatus =
 export type Upload = { key: number; file: File } & UploadStatus;
 
 /** Only a refusal proves the server holds nothing; any other failure may have come after the save. */
-function mayHaveSaved(error: unknown): boolean {
+export function mayHaveSaved(error: unknown): boolean {
   return !(error instanceof ApiError && error.kind === 'rejected');
 }
 

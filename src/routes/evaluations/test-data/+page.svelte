@@ -6,6 +6,7 @@
   import { Button, Dialog, Input } from '$goldfin/lib/index.js';
   import DatasetList from '#lib/datasets/DatasetList.svelte';
   import DocumentList from '#lib/datasets/DocumentList.svelte';
+  import DocumentUpload from '#lib/datasets/DocumentUpload.svelte';
   import { addDataset, datasetStore, loadDatasetList } from '#lib/datasets/store.svelte.js';
 
   // The page is prerendered, and only the browser has the query string.
@@ -87,6 +88,7 @@
     <a class="all-datasets" href="/evaluations/test-data/">← All Datasets</a>
     <!-- Keyed, so choosing another Dataset loads it. -->
     {#key selectedId}
+      <DocumentUpload datasetId={selectedId} />
       <DocumentList datasetId={selectedId} />
     {/key}
   {:else}
