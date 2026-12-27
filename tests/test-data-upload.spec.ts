@@ -305,6 +305,47 @@ for (const width of [375, 1280]) {
   });
 }
 
+const deleteTrigger = (page: Page) => page.getByRole('button', { name: 'Delete', exact: true });
+
+test('the Dataset cannot be deleted until its uploads finish', async ({ page }) => {
+  const replies = gate();
+  await mockUploadApi(page, replies.hold);
+  await openInvoices(page);
+  const why = page.getByText('Delete is available once the uploads finish.');
+  // The name comes before the upload control, so it is clear what is being uploaded into.
+  const top = async (locator: Locator) => (await locator.boundingBox())?.y ?? 0;
+  const name = page.getByRole('heading', { name: 'Invoices' });
+  expect(await top(name)).toBeLessThan(await top(page.getByText('Choose files or drop them here')));
+
+  await fileInput(page).setInputFiles(files('a'));
+  await expect(deleteTrigger(page)).toBeDisabled();
+  await expect(deleteTrigger(page)).toHaveAccessibleDescription(
+    'Delete is available once the uploads finish.'
+  );
+  await expect(why).toBeVisible();
+  replies.release();
+  await expect(deleteTrigger(page)).toBeEnabled();
+  await expect(why).toBeHidden();
+});
+
+test('leaving an upload behind does not keep the next Dataset from being deleted', async ({
+  page
+}) => {
+  const replies = gate();
+  await mockUploadApi(page, replies.hold);
+  page.on('dialog', (dialog) => void dialog.accept());
+  await page.goto('/evaluations/test-data/');
+  await page.getByRole('link', { name: 'Receipts' }).click();
+  await page.getByRole('link', { name: 'All Datasets' }).click();
+  await page.getByRole('link', { name: 'Invoices' }).click();
+  await fileInput(page).setInputFiles(files('a'));
+  await expect(deleteTrigger(page)).toBeDisabled();
+  // From the history menu, straight from one Dataset to another.
+  await page.evaluate(() => history.go(-2));
+  await expect(page.getByRole('heading', { name: 'Receipts' })).toBeVisible();
+  await expect(deleteTrigger(page)).toBeEnabled();
+});
+
 /** Removes "old.pdf" from d1, answering only after `meanwhile` has run. */
 async function removeOld(page: Page, api: { saved: Record<string, { id: string }[]> }) {
   const reply = Promise.withResolvers<void>();

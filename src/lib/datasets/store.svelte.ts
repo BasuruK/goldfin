@@ -1,9 +1,11 @@
 import { ApiError, messageFor } from '../request-core.ts';
 import {
   createDataset,
+  deleteDataset,
   deleteDocument,
   getDataset,
   listDatasets,
+  renameDataset,
   type DatasetDetail,
   type DatasetDocument,
   type DatasetSummary
@@ -124,6 +126,33 @@ export async function refreshDataset(id: string): Promise<void> {
     // Whatever asked for this already shows why it failed.
     if (refresh === latestOpen && isRefusal(error)) showLoadFailure(id, error);
   }
+}
+
+export async function changeDatasetName(id: string, name: string): Promise<void> {
+  const saved = await renameDataset(id, name);
+  datasetStore.datasets = datasetStore.datasets.map((d) =>
+    d.id === id ? { ...d, name: saved.name } : d
+  );
+  reloadListInFlight();
+  const dataset = openAfterChange(id);
+  if (dataset) dataset.name = saved.name;
+}
+
+export async function removeDataset(id: string): Promise<void> {
+  try {
+    await deleteDataset(id);
+  } catch (error) {
+    if (isRefusal(error)) throw error;
+    void refreshDataset(id);
+    // The server erases bytes before rows, so a delete that stopped partway still lists them all.
+    const cause = messageFor(error, 'Could not delete the Dataset.');
+    throw new Error(
+      `${cause} Some Documents may already be erased, even if still listed. Delete again to finish.`,
+      { cause: error }
+    );
+  }
+  forgetDataset(id);
+  reloadListInFlight();
 }
 
 export async function removeDocument(datasetId: string, documentId: string): Promise<void> {

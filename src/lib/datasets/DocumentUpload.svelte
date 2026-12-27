@@ -17,7 +17,8 @@
     failed: { label: 'Failed', variant: 'missing' }
   };
 
-  let { datasetId }: { datasetId: string } = $props();
+  let { datasetId, uploading = $bindable(false) }: { datasetId: string; uploading?: boolean } =
+    $props();
   // The page keys this component on the id. Held, so a late reply cannot follow the operator elsewhere.
   const target = untrack(() => datasetId);
 
@@ -26,7 +27,12 @@
   // A retried row stays where the operator found it, instead of jumping back down the list.
   const retried = new SvelteSet<number>();
 
-  const queue = createUploadQueue(send, (next) => (uploads = next));
+  const isUnfinished = (upload: Upload) =>
+    upload.state === 'waiting' || upload.state === 'uploading';
+  const queue = createUploadQueue(send, (next) => {
+    uploads = next;
+    uploading = next.some(isUnfinished);
+  });
 
   async function send(file: File): Promise<void> {
     try {
@@ -40,9 +46,7 @@
 
   // Drops wait for the Dataset to load, so none goes to one that is gone.
   const ready = $derived(datasetStore.open?.id === target && datasetStore.open.state === 'loaded');
-  const finished = $derived(
-    uploads.filter((u) => u.state !== 'waiting' && u.state !== 'uploading').length
-  );
+  const finished = $derived(uploads.filter((u) => !isUnfinished(u)).length);
   const unfinished = $derived(finished < uploads.length);
 
   const listedFirst = (upload: Upload) => 'reason' in upload || retried.has(upload.key);
@@ -111,6 +115,8 @@
 
   onDestroy(() => {
     queue.stop();
+    // A stopped queue reports nothing more.
+    uploading = false;
   });
 </script>
 

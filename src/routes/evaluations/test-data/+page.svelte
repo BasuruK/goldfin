@@ -1,9 +1,11 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { browser } from '$app/env';
+  import { goto } from '$app/navigation';
   import { page } from '$app/state';
   import { messageFor } from '#lib/request-core.ts';
   import { Button, Dialog, Input } from '$goldfin/lib/index.js';
+  import DatasetActions from '#lib/datasets/DatasetActions.svelte';
   import DatasetList from '#lib/datasets/DatasetList.svelte';
   import DocumentList from '#lib/datasets/DocumentList.svelte';
   import DocumentUpload from '#lib/datasets/DocumentUpload.svelte';
@@ -34,6 +36,16 @@
     }
   }
 
+  let heading = $state<HTMLHeadingElement | null>(null);
+  let uploading = $state(false);
+
+  async function leaveDeleted(id: string): Promise<void> {
+    // The delete may answer after the operator has moved on.
+    if (page.url.searchParams.get('dataset') !== id) return;
+    await goto('/evaluations/test-data/', { replace: true });
+    heading?.focus();
+  }
+
   onMount(() => {
     void loadDatasetList();
   });
@@ -44,7 +56,7 @@
 <div class="test-data-page">
   <header>
     <div>
-      <h1 class="page-title">Test Data</h1>
+      <h1 class="page-title" tabindex="-1" bind:this={heading}>Test Data</h1>
       <p class="page-lead">Keep the Documents you test with in named Datasets.</p>
     </div>
     <!-- A create while the list loads could be overwritten by the list reply. -->
@@ -88,7 +100,8 @@
     <a class="all-datasets" href="/evaluations/test-data/">← All Datasets</a>
     <!-- Keyed, so choosing another Dataset loads it. -->
     {#key selectedId}
-      <DocumentUpload datasetId={selectedId} />
+      <DatasetActions datasetId={selectedId} {uploading} ondeleted={leaveDeleted} />
+      <DocumentUpload datasetId={selectedId} bind:uploading />
       <DocumentList datasetId={selectedId} />
     {/key}
   {:else}
