@@ -8,6 +8,10 @@ interface Dataset {
 }
 
 const CREATED_AT = '2026-01-01T00:00:00Z';
+const DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+
+// Upload times are shown in local time.
+test.use({ timezoneId: 'UTC' });
 
 const invoices: Dataset = { id: 'd1', name: 'Invoices', createdAt: CREATED_AT, documentCount: 12 };
 const receipts: Dataset = { id: 'd2', name: 'Receipts', createdAt: CREATED_AT, documentCount: 0 };
@@ -199,3 +203,206 @@ test('a Dataset can be created by keyboard alone and focus returns to the trigge
   await expect(trigger).toBeFocused();
   expect(posts).toEqual([{ name: 'Contracts' }]);
 });
+
+function documentNamed(
+  name: string,
+  { id = `id of ${name}`, mediaType = 'application/pdf', size = 2048, at = '05:07' } = {}
+) {
+  return { id, name, mediaType, size, uploadedAt: `2026-01-02T09:${at}.123456Z` };
+}
+
+/** Serves each Dataset with its Documents; returns every request made for one. */
+async function mockDocumentApi(
+  page: Page,
+  documents: Partial<Record<string, ReturnType<typeof documentNamed>[]>>,
+  datasets = [invoices, receipts]
+) {
+  const requests: string[] = [];
+  await page.route('**/api/v1/datasets/*', (route) => {
+    const { pathname } = new URL(route.request().url());
+    requests.push(`${route.request().method()} ${pathname}`);
+    const dataset = datasets.find(({ id }) => pathname.endsWith(`/${id}`));
+    if (!dataset) return route.fulfill({ status: 404, json: { message: 'Dataset not found.' } });
+    return route.fulfill({ json: { ...dataset, documents: documents[dataset.id] ?? [] } });
+  });
+  return requests;
+}
+
+test('selecting a Dataset shows each Document, and tells a repeated name apart', async ({
+  page
+}) => {
+  await mockDatasetApi(page, [invoices, receipts]);
+  const twin = { size: 512, at: '05:07' };
+  const requests = await mockDocumentApi(page, {
+    d1: [
+      documentNamed('invoice.pdf', { ...twin, id: '3f2a9c1e-7b44-4d0a-9a53-0c6f5a1e2b10' }),
+      documentNamed('invoice.pdf', { ...twin, id: 'b81d04f7-12cc-4f3e-8f0e-9d2a7c4b6e91' }),
+      documentNamed('scan.jpg', { mediaType: 'image/jpeg', size: 1500 }),
+      documentNamed('stamp.png', { mediaType: 'image/png', size: 999_999 }),
+      documentNamed('contract.docx', { mediaType: DOCX, size: 30_000_000 }),
+      documentNamed('notes.txt', { mediaType: 'text/plain', size: 1 })
+    ]
+  });
+  await page.goto('/evaluations/test-data/');
+  await page.getByRole('link', { name: 'Invoices' }).click();
+  await expect(page).toHaveURL('/evaluations/test-data/?dataset=d1');
+  await expect(page.getByRole('heading', { name: 'Invoices' })).toBeVisible();
+  const rows = page.getByRole('table', { name: 'Documents in Invoices' }).locator('tbody tr');
+  const column = (label: string) => rows.locator(`[data-label="${label}"]`);
+  await expect(column('Name')).toContainText([
+    'invoice.pdf ID 3f2a9c1e',
+    'invoice.pdf ID b81d04f7',
+    'scan.jpg',
+    'stamp.png',
+    'contract.docx',
+    'notes.txt'
+  ]);
+  await expect(column('Type')).toHaveText(['PDF', 'PDF', 'JPEG', 'PNG', 'DOCX', 'Plain text']);
+  const sizes = ['512 B', '512 B', '1.5 KB', '1.0 MB', '30.0 MB', '1 B'];
+  await expect(column('Size')).toHaveText(sizes);
+  await expect(column('Uploaded').first()).toHaveText('Jan 2, 2026, 9:05:07 AM');
+  expect(requests).toEqual(['GET /api/v1/datasets/d1']);
+});
+
+test('a deleted Dataset says so and leaves the list; an empty one says so', async ({ page }) => {
+  // The list is read before the Dataset is deleted.
+  await mockDatasetApi(page, [invoices, { ...receipts, id: 'gone', name: 'Old scans' }]);
+  const requests = await mockDocumentApi(page, {});
+  await page.goto('/evaluations/test-data/');
+  await page.getByRole('link', { name: 'Old scans' }).click();
+  await expect(page.getByRole('heading', { name: 'Dataset unavailable' })).toBeVisible();
+  await expect(page.getByRole('alert')).toHaveText('Dataset not found.');
+  await expect(page.getByRole('button', { name: 'Retry' })).toBeHidden();
+  await page.getByRole('link', { name: 'All Datasets' }).click();
+  await expect(page.getByRole('row', { name: 'Invoices 12' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Old scans' })).toBeHidden();
+
+  await page.getByRole('link', { name: 'Invoices' }).click();
+  await expect(page.getByText('This Dataset has no Documents yet.')).toBeVisible();
+  await expect(page.getByRole('table')).toBeHidden();
+  await page.goto('/evaluations/test-data/?dataset=gone');
+  await expect(page.getByRole('alert')).toHaveText('Dataset not found.');
+  expect(requests).toEqual(['gone', 'd1', 'gone'].map((id) => `GET /api/v1/datasets/${id}`));
+});
+
+test('Documents load, then a failure shows the error and Retry loads them', async ({ page }) => {
+  await mockDatasetApi(page, [invoices]);
+  await mockDocumentApi(page, { d1: [documentNamed('March invoice.pdf')] });
+  const reply = Promise.withResolvers<void>();
+  let calls = 0;
+  await page.route('**/api/v1/datasets/d1', async (route) => {
+    calls += 1;
+    if (calls > 1) return route.fallback();
+    await reply.promise;
+    return route.fulfill({ status: 503, json: { message: 'Could not load the Dataset.' } });
+  });
+  await page.goto('/evaluations/test-data/?dataset=d1');
+  await expect(page.getByRole('status').filter({ hasText: 'Loading Documents…' })).toBeVisible();
+  reply.resolve();
+  await expect(page.getByRole('alert')).toHaveText('Goldfin is unavailable right now. Try again.');
+  await page.getByRole('button', { name: 'Retry' }).click();
+  await expect(page.getByRole('rowheader')).toContainText(['March invoice.pdf']);
+  await expect(page.getByRole('alert')).toBeHidden();
+});
+
+for (const outcome of ['reply', 'failure']) {
+  test(`a slow ${outcome} for a previous Dataset does not replace the current one`, async ({
+    page
+  }) => {
+    await mockDatasetApi(page, [invoices, receipts]);
+    await mockDocumentApi(page, {
+      d1: [documentNamed('March invoice.pdf')],
+      d2: [documentNamed('taxi receipt.pdf')]
+    });
+    const reply = Promise.withResolvers<void>();
+    await page.route('**/api/v1/datasets/d1', async (route) => {
+      await reply.promise;
+      if (outcome === 'failure') return route.fulfill({ status: 503, json: {} });
+      return route.fallback();
+    });
+    await page.goto('/evaluations/test-data/');
+    await page.getByRole('link', { name: 'Invoices' }).click();
+    await page.getByRole('link', { name: 'All Datasets' }).click();
+    await page.getByRole('link', { name: 'Receipts' }).click();
+    await expect(page.getByRole('rowheader')).toContainText(['taxi receipt.pdf']);
+    const late = page.waitForEvent('requestfinished');
+    reply.resolve();
+    await late;
+    await expect(page.getByRole('heading', { name: 'Receipts' })).toBeVisible();
+    await expect(page.getByRole('rowheader')).toContainText(['taxi receipt.pdf']);
+  });
+}
+
+test('the chosen Dataset survives reload, Back and Forward, by keyboard alone', async ({
+  page
+}) => {
+  await mockDatasetApi(page, [invoices, receipts]);
+  await mockDocumentApi(page, {
+    d1: [documentNamed('March invoice.pdf')],
+    d2: [documentNamed('taxi receipt.pdf')]
+  });
+  const documentNames = page.getByRole('rowheader');
+  await page.goto('/evaluations/test-data/');
+  await page.getByRole('link', { name: 'Receipts' }).focus();
+  await page.keyboard.press('Enter');
+  await expect(documentNames).toContainText(['taxi receipt.pdf']);
+  // A create here would add to a list that is not on screen.
+  await expect(page.getByRole('button', { name: 'New Dataset' })).toBeHidden();
+
+  await page.reload();
+  await expect(documentNames).toContainText(['taxi receipt.pdf']);
+  await page.goBack();
+  await expect(page.getByRole('row', { name: 'Invoices 12' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'New Dataset' })).toBeVisible();
+  await page.goForward();
+  await expect(documentNames).toContainText(['taxi receipt.pdf']);
+
+  // The history menu can jump from one Dataset straight to another, past the list between.
+  await page.getByRole('link', { name: 'All Datasets' }).click();
+  await page.getByRole('link', { name: 'Invoices' }).click();
+  await expect(documentNames).toContainText(['March invoice.pdf']);
+  await page.evaluate(() => history.go(-2));
+  await expect(documentNames).toContainText(['taxi receipt.pdf']);
+});
+
+test('sizes and upload times sort by value, not by their labels', async ({ page }) => {
+  await mockDatasetApi(page, [invoices]);
+  await mockDocumentApi(page, {
+    d1: [
+      // As labels, "1.0 MB" would sort before "2.0 KB", and "Feb" before "Jan".
+      documentNamed('large', { size: 1_000_000, at: '05:09' }),
+      documentNamed('small', { size: 2000, at: '05:07' }),
+      { ...documentNamed('february', { size: 3000 }), uploadedAt: '2026-02-01T00:00:00Z' }
+    ]
+  });
+  await page.goto('/evaluations/test-data/?dataset=d1');
+  const names = page.getByRole('rowheader');
+  await page.getByRole('button', { name: 'Sort by Size, ascending order' }).click();
+  await expect(names).toContainText(['small', 'february', 'large']);
+  await page.getByRole('button', { name: 'Sort by Uploaded, ascending order' }).click();
+  await expect(names).toContainText(['small', 'large', 'february']);
+});
+
+for (const width of [375, 1280]) {
+  test(`at ${width}px, 200 Documents with long unbroken names stay inside the page`, async ({
+    page
+  }) => {
+    await page.setViewportSize({ width, height: 800 });
+    const title = 'W'.repeat(80);
+    const documents = Array.from({ length: 200 }, (_, index) =>
+      documentNamed('W'.repeat(200), { id: `${index}` })
+    );
+    await mockDocumentApi(page, { d1: documents }, [{ ...invoices, name: title }]);
+    await page.goto('/evaluations/test-data/?dataset=d1');
+    await expect(page.getByRole('rowheader')).toHaveCount(200);
+    // The content column scrolls and the table clips, so each is measured for itself.
+    for (const box of [
+      page.locator('.content'),
+      page.getByRole('heading', { name: title }),
+      page.getByRole('table'),
+      page.getByRole('rowheader').last()
+    ]) {
+      expect(await box.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
+    }
+  });
+}
