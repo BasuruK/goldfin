@@ -918,7 +918,7 @@
 
 /* ── Collection pages ─────────────────────────────────────────────────────── */
 
-.view:has(.connectors-page, .graphs-page, .prompt-library) {
+.view:has(.connectors-page, .graphs-page, .prompt-library, .test-data-page) {
   max-inline-size: 900px;
   margin-inline: auto;
 }

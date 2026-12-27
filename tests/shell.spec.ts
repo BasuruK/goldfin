@@ -312,6 +312,7 @@ test('work links follow Home and are available while Integrations is closed', as
 });
 
 test('Evaluations links open their own pages and mark the current link', async ({ page }) => {
+  await page.route('**/api/v1/datasets', (route) => route.fulfill({ json: { datasets: [] } }));
   await page.goto('/');
   const links = page.locator('#evaluations-links');
   for (const name of ['Test Data', 'Tests & Evals']) {
