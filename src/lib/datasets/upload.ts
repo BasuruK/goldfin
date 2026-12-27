@@ -5,6 +5,8 @@
 import { ApiError, messageFor } from '../request-core.ts';
 
 const MAX_UPLOADS_IN_FLIGHT = 3;
+// Mirrors the server's MaxDocumentBytes. It can close the connection before its refusal arrives.
+const MAX_DOCUMENT_BYTES = 30_000_000;
 
 const MAY_BE_SAVED =
   'It may still have been saved: check the Documents list before retrying, as a retry can add a second copy.';
@@ -51,9 +53,17 @@ export function createUploadQueue(
     onChange(uploads);
   }
 
+  // Async, so a refusal here settles after pump has finished starting files, as a server's does.
+  async function upload(file: File): Promise<void> {
+    if (file.size > MAX_DOCUMENT_BYTES) {
+      throw new ApiError('rejected', 'The Document is over 30 MB.');
+    }
+    await send(file);
+  }
+
   async function run({ key, file }: Upload): Promise<void> {
     try {
-      await send(file);
+      await upload(file);
       set(key, { state: 'saved' });
     } catch (error) {
       set(key, failureStatus(error));

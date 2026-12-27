@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Button, ConfirmDialog, Dialog, Input } from '$goldfin/lib/index.js';
+  import { Button, ConfirmDialog, Dialog, Input, LoadingButton } from '$goldfin/lib/index.js';
   import { messageFor } from '../request-core.ts';
   import { changeDatasetName, datasetStore, removeDataset } from './store.svelte.js';
 
@@ -83,9 +83,13 @@
         </form>
         {#if draft.error}<p class="note error" role="alert">{draft.error}</p>{/if}
         {#snippet actions()}
-          <Button class="primary" disabled={draft.saving} onclick={() => void rename()}>
-            {draft.saving ? 'Saving…' : 'Save'}
-          </Button>
+          <LoadingButton
+            variant="primary"
+            busy={draft.saving}
+            idle="Save"
+            working="Saving…"
+            onclick={() => void rename()}
+          />
         {/snippet}
       </Dialog>
       {#if uploading}

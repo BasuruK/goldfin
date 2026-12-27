@@ -1,6 +1,6 @@
 <script lang="ts">
   import { Button, Section, Table } from '$goldfin/lib/index.js';
-  import { datasetStore, loadDatasetList } from './store.svelte.js';
+  import { datasetHref, datasetStore, loadDatasetList } from './store.svelte.js';
 
   const columns = [
     { key: 'name', label: 'Name' },
@@ -30,7 +30,7 @@
   <Table {columns} {rows} label="" caption="Datasets" variant="contained">
     {#snippet cell(row: Record<string, unknown>, column: { key: string })}
       {#if column.key === 'name'}
-        <a href={`/evaluations/test-data/?dataset=${encodeURIComponent(String(row.id))}`}>
+        <a href={datasetHref(String(row.id))}>
           {row.name}
         </a>
       {:else}
@@ -44,5 +44,9 @@
   /* Underlined, so it reads as a link without relying on colour. */
   a {
     color: inherit;
+  }
+
+  a:active {
+    color: var(--ufg2);
   }
 </style>

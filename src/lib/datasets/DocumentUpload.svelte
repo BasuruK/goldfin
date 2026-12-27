@@ -8,7 +8,7 @@
   import { createUploadQueue, mayHaveSaved, type Upload } from './upload.ts';
 
   const LEAVE =
-    'Documents are still uploading. If you leave, files still waiting will not be uploaded, and those already uploading may still be saved. Leave anyway?';
+    'Documents are still uploading. If you leave, those still waiting will not be uploaded, and those already uploading may still be saved. Leave anyway?';
   const STATES: Record<Upload['state'], { label: string; variant: string }> = {
     waiting: { label: 'Waiting', variant: '' },
     uploading: { label: 'Uploading', variant: 'running-pill' },
@@ -135,7 +135,7 @@
         <Icon name="file" size={20} />
         <span class="doc">
           <span class="name">Upload Documents</span>
-          <span class="sub">Choose files or drop them here</span>
+          <span class="sub">Choose Documents or drop them here</span>
         </span>
         <input type="file" multiple onchange={choose} />
       </label>

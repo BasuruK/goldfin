@@ -158,7 +158,7 @@ test('dropped files upload, more join while they do, and a drop beside the zone 
   const replies = gate();
   const api = await mockUploadApi(page, replies.hold);
   await openInvoices(page);
-  const zone = page.getByText('Choose files or drop them here');
+  const zone = page.getByText('Choose Documents or drop them here');
   expect(await dragFiles(zone, 'dragover', 'a')).toBe(true);
   await dragFiles(zone, 'drop', 'a', 'b', 'c', 'd');
   await dragFiles(zone, 'drop', 'e');
@@ -315,7 +315,9 @@ test('the Dataset cannot be deleted until its uploads finish', async ({ page }) 
   // The name comes before the upload control, so it is clear what is being uploaded into.
   const top = async (locator: Locator) => (await locator.boundingBox())?.y ?? 0;
   const name = page.getByRole('heading', { name: 'Invoices' });
-  expect(await top(name)).toBeLessThan(await top(page.getByText('Choose files or drop them here')));
+  expect(await top(name)).toBeLessThan(
+    await top(page.getByText('Choose Documents or drop them here'))
+  );
 
   await fileInput(page).setInputFiles(files('a'));
   await expect(deleteTrigger(page)).toBeDisabled();
@@ -397,4 +399,63 @@ test('a refresh read before a removal cannot bring the Document back', async ({ 
   await late;
   await expect(page.getByText('This Dataset has no Documents yet.')).toBeVisible();
   await expect(page.getByRole('rowheader')).toHaveCount(0);
+});
+
+/**
+ * d1 where the reply to "lost.pdf" never arrives though it is saved, the reply to "slow.pdf" waits
+ * for `release`, and the read that follows the lost reply is taken then and answered on `reread`.
+ */
+async function mockLostReply(page: Page) {
+  const api = await mockUploadApi(page);
+  const slow = Promise.withResolvers<void>();
+  const reread = Promise.withResolvers<void>();
+  await page.route('**/api/v1/datasets/d1/documents', async (route) => {
+    const name = uploadedName(route);
+    const document = documentNamed(name, `id-${name}`);
+    if (name === 'lost.pdf') {
+      api.saved.d1?.push(document);
+      return route.abort();
+    }
+    await slow.promise;
+    return route.fulfill({ status: 201, json: document });
+  });
+  let reads = 0;
+  await page.route('**/api/v1/datasets/d1', async (route) => {
+    if (++reads !== 2) return route.fallback();
+    const taken = { ...DATASETS[0], documents: [...(api.saved.d1 ?? [])] };
+    await reread.promise;
+    return route.fulfill({ json: taken });
+  });
+  return { api, release: () => slow.resolve(), reread: () => reread.resolve() };
+}
+
+test('an upload that finishes first does not discard the read after a lost reply', async ({
+  page
+}) => {
+  const mock = await mockLostReply(page);
+  await openInvoices(page);
+  await fileInput(page).setInputFiles(files('slow.pdf', 'lost.pdf'));
+  await expect(uploadRows(page)).toContainText([/lost\.pdf.*Failed/, /slow\.pdf.*Uploading/]);
+  mock.api.saved.d1?.push(documentNamed('slow.pdf', 'id-slow.pdf'));
+  mock.release();
+  await expect(page.getByRole('rowheader')).toContainText(['slow.pdf']);
+  mock.reread();
+  await expect(page.getByRole('rowheader')).toContainText(['lost.pdf', 'slow.pdf']);
+  await page.getByRole('link', { name: 'All Datasets' }).click();
+  await expect(page.getByRole('row', { name: 'Invoices 2' })).toBeVisible();
+});
+
+test('a Document already counted by a read is not counted again', async ({ page }) => {
+  const mock = await mockLostReply(page);
+  // Saved before the read, though its reply comes after it.
+  mock.api.saved.d1?.push(documentNamed('slow.pdf', 'id-slow.pdf'));
+  mock.reread();
+  await page.goto('/evaluations/test-data/?dataset=d1');
+  await expect(page.getByRole('rowheader')).toContainText(['slow.pdf']);
+  await fileInput(page).setInputFiles(files('slow.pdf', 'lost.pdf'));
+  await expect(page.getByRole('rowheader')).toContainText(['slow.pdf', 'lost.pdf']);
+  mock.release();
+  await expect(summary(page)).toHaveText('1 saved, 1 failed.');
+  await page.getByRole('link', { name: 'All Datasets' }).click();
+  await expect(page.getByRole('row', { name: 'Invoices 2' })).toBeVisible();
 });

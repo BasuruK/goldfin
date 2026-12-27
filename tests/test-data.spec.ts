@@ -512,8 +512,8 @@ test('a refused delete shows the server reason, and can be tried again', async (
   const dialog = await openDelete(page);
   await dialog.getByRole('button', { name: 'Delete' }).click();
   await expect(dialog.getByRole('alert')).toHaveText(reason);
-  // A refusal erased nothing, so there is nothing to read again.
-  expect(api.requests).toEqual(['GET /api/v1/datasets/d1', 'DELETE /api/v1/datasets/d1']);
+  // A refusal may mean it is already gone, so the Dataset is read to tell.
+  expect(api.requests.at(-1)).toBe('GET /api/v1/datasets/d1');
   await dialog.getByRole('button', { name: 'Delete' }).click();
   await expect(page.getByRole('heading', { name: 'No Datasets yet' })).toBeVisible();
 });
@@ -531,21 +531,53 @@ test('a failed delete says Documents may be gone, and reads the Dataset again', 
   await expect(dialog.getByRole('alert')).toHaveText(
     'Goldfin is unavailable right now. Try again. Some Documents may already be erased, even if still listed. Delete again to finish.'
   );
-  await expect
-    .poll(() => api.requests)
-    .toEqual(['GET /api/v1/datasets/d1', 'DELETE /api/v1/datasets/d1', 'GET /api/v1/datasets/d1']);
+  // One read finds the Dataset is still there, and one brings the page up to date.
+  const read = 'GET /api/v1/datasets/d1';
+  await expect.poll(() => api.requests).toEqual([read, 'DELETE /api/v1/datasets/d1', read, read]);
 });
 
-test('a failed delete that did erase the Dataset shows that it is gone', async ({ page }) => {
-  const api = await mockChangeApi(page, [], async () => {
-    api.datasets = [];
-    return { status: 503, message: 'Could not delete the Dataset.' };
+for (const [reply, status, message] of [
+  ['lost', 503, 'Could not delete the Dataset.'],
+  ['404', 404, 'Dataset not found.']
+] as const) {
+  test(`a ${reply} reply for a Dataset that is gone returns to the list`, async ({ page }) => {
+    const api = await mockChangeApi(page, [], async () => {
+      api.datasets = [];
+      return { status, message };
+    });
+    await page.goto('/evaluations/test-data/?dataset=d1');
+    await (await openDelete(page)).getByRole('button', { name: 'Delete' }).click();
+    await expect(page).toHaveURL('/evaluations/test-data/');
+    await expect(page.getByRole('heading', { name: 'No Datasets yet' })).toBeVisible();
   });
-  await page.goto('/evaluations/test-data/?dataset=d1');
-  await (await openDelete(page)).getByRole('button', { name: 'Delete' }).click();
-  await expect(page.getByRole('alert')).toHaveText('Dataset not found.');
-  await page.getByRole('link', { name: 'All Datasets' }).click();
-  await expect(page.getByRole('heading', { name: 'No Datasets yet' })).toBeVisible();
+}
+
+test('a Dataset that a newer list already holds is listed once', async ({ page }) => {
+  await mockDatasetApi(page, [invoices]);
+  const reply = Promise.withResolvers<void>();
+  const saved: Dataset[] = [];
+  await page.route('**/api/v1/datasets', async (route) => {
+    if (route.request().method() === 'GET') {
+      return route.fulfill({ json: { datasets: [invoices, ...saved] } });
+    }
+    saved.push({ id: 'd3', name: 'Contracts', createdAt: CREATED_AT, documentCount: 0 });
+    await reply.promise;
+    return route.fulfill({ status: 201, json: saved[0] });
+  });
+  await page.goto('/evaluations/test-data/');
+  const dialog = await openNewDataset(page);
+  await dialog.getByLabel('Dataset name').fill('Contracts');
+  await dialog.getByRole('button', { name: 'Create' }).click();
+  await page.keyboard.press('Escape');
+  const nav = page.getByRole('navigation', { name: 'Primary' });
+  await nav.getByRole('link', { name: 'Home' }).click();
+  await nav.getByRole('link', { name: 'Test Data' }).click();
+  await expect(page.getByRole('row', { name: 'Contracts 0' })).toBeVisible();
+  const late = page.waitForEvent('requestfinished');
+  reply.resolve();
+  await late;
+  await expect(page.getByRole('row', { name: 'Contracts 0' })).toHaveCount(1);
+  await expect(page.getByRole('row', { name: 'Invoices 12' })).toBeVisible();
 });
 
 const removeButton = (page: Page, name: string) =>
@@ -627,6 +659,16 @@ test('a lost reply to a removal that happened drops the Document', async ({ page
   await confirmRemoval(page, 'a.pdf');
   await expect(page.getByRole('rowheader')).toHaveCount(1);
   await expect(removeButton(page, 'b.pdf')).toBeFocused();
+});
+
+test('removing a Document that is already gone takes it off the list', async ({ page }) => {
+  const api = await mockChangeApi(page, [documentNamed('a.pdf')], async () => {
+    api.documents = [];
+    return { status: 404, message: 'Document not found.' };
+  });
+  await page.goto('/evaluations/test-data/?dataset=d1');
+  await confirmRemoval(page, 'a.pdf');
+  await expect(page.getByText('This Dataset has no Documents yet.')).toBeVisible();
 });
 
 async function openRename(page: Page) {

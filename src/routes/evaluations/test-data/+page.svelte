@@ -4,12 +4,17 @@
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
   import { messageFor } from '#lib/request-core.ts';
-  import { Button, Dialog, Input } from '$goldfin/lib/index.js';
+  import { Dialog, Input, LoadingButton } from '$goldfin/lib/index.js';
   import DatasetActions from '#lib/datasets/DatasetActions.svelte';
   import DatasetList from '#lib/datasets/DatasetList.svelte';
   import DocumentList from '#lib/datasets/DocumentList.svelte';
   import DocumentUpload from '#lib/datasets/DocumentUpload.svelte';
-  import { addDataset, datasetStore, loadDatasetList } from '#lib/datasets/store.svelte.js';
+  import {
+    addDataset,
+    datasetStore,
+    loadDatasetList,
+    TEST_DATA_PATH
+  } from '#lib/datasets/store.svelte.js';
 
   // The page is prerendered, and only the browser has the query string.
   const selectedId = $derived(browser ? page.url.searchParams.get('dataset') : null);
@@ -42,7 +47,7 @@
   async function leaveDeleted(id: string): Promise<void> {
     // The delete may answer after the operator has moved on.
     if (page.url.searchParams.get('dataset') !== id) return;
-    await goto('/evaluations/test-data/', { replace: true });
+    await goto(TEST_DATA_PATH, { replace: true });
     heading?.focus();
   }
 
@@ -88,16 +93,20 @@
         </form>
         {#if draft.error}<p class="note error" role="alert">{draft.error}</p>{/if}
         {#snippet actions()}
-          <Button class="primary" disabled={draft.saving} onclick={() => void create()}>
-            {draft.saving ? 'Creating…' : 'Create'}
-          </Button>
+          <LoadingButton
+            variant="primary"
+            busy={draft.saving}
+            idle="Create"
+            working="Creating…"
+            onclick={() => void create()}
+          />
         {/snippet}
       </Dialog>
     {/if}
   </header>
 
   {#if selectedId}
-    <a class="all-datasets" href="/evaluations/test-data/">← All Datasets</a>
+    <a class="all-datasets" href={TEST_DATA_PATH}>← All Datasets</a>
     <!-- Keyed, so choosing another Dataset loads it. -->
     {#key selectedId}
       <DatasetActions datasetId={selectedId} {uploading} ondeleted={leaveDeleted} />
@@ -129,6 +138,10 @@
     justify-self: start;
     color: var(--ufg2);
     text-decoration: none;
+  }
+
+  .all-datasets:active {
+    color: var(--ufg);
   }
 
   @media (hover: hover) and (pointer: fine) {

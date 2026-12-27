@@ -146,3 +146,19 @@ test('a stopped queue sends nothing still waiting and reports no more changes', 
   assert.deepEqual(sent, ['a', 'b', 'c']);
   assert.equal(changes(), reported);
 });
+
+test('a file over 30 MB is refused without being sent, and one of exactly 30 MB is sent', async () => {
+  const { queue, sent, states, uploads } = setup();
+  queue.add([
+    new File([new Uint8Array(30_000_001)], 'over'),
+    new File([new Uint8Array(30_000_000)], 'at'),
+    ...files('b', 'c', 'd')
+  ]);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(sent, ['at', 'b', 'c']);
+  assert.deepEqual(states().slice(0, 2), ['over refused', 'at uploading']);
+  assert.equal(reasonOf(uploads(), 'over'), 'The Document is over 30 MB.');
+  queue.retry(0);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(sent.includes('over'), false);
+});
