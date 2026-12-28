@@ -27,5 +27,22 @@
     </p>
   </Section>
 {:else}
-  <Table {columns} {rows} label="" caption="Datasets" variant="contained" />
+  <Table {columns} {rows} label="" caption="Datasets" variant="contained">
+    {#snippet cell(row: Record<string, unknown>, column: { key: string })}
+      {#if column.key === 'name'}
+        <a href={`/evaluations/test-data/?dataset=${encodeURIComponent(String(row.id))}`}>
+          {row.name}
+        </a>
+      {:else}
+        {row[column.key]}
+      {/if}
+    {/snippet}
+  </Table>
 {/if}
+
+<style>
+  /* Underlined, so it reads as a link without relying on colour. */
+  a {
+    color: inherit;
+  }
+</style>

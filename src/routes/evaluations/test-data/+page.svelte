@@ -1,9 +1,15 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import { browser } from '$app/env';
+  import { page } from '$app/state';
   import { messageFor } from '#lib/request-core.ts';
   import { Button, Dialog, Input } from '$goldfin/lib/index.js';
   import DatasetList from '#lib/datasets/DatasetList.svelte';
+  import DocumentList from '#lib/datasets/DocumentList.svelte';
   import { addDataset, datasetStore, loadDatasetList } from '#lib/datasets/store.svelte.js';
+
+  // The page is prerendered, and only the browser has the query string.
+  const selectedId = $derived(browser ? page.url.searchParams.get('dataset') : null);
 
   let createOpen = $state(false);
   let draft = $state({ name: '', saving: false, error: '' });
@@ -41,7 +47,7 @@
       <p class="page-lead">Keep the Documents you test with in named Datasets.</p>
     </div>
     <!-- A create while the list loads could be overwritten by the list reply. -->
-    {#if datasetStore.listState === 'loaded'}
+    {#if !selectedId && datasetStore.listState === 'loaded'}
       <Dialog
         bind:open={createOpen}
         onOpenChange={resetDraft}
@@ -77,7 +83,15 @@
     {/if}
   </header>
 
-  <DatasetList />
+  {#if selectedId}
+    <a class="all-datasets" href="/evaluations/test-data/">← All Datasets</a>
+    <!-- Keyed, so choosing another Dataset loads it. -->
+    {#key selectedId}
+      <DocumentList datasetId={selectedId} />
+    {/key}
+  {:else}
+    <DatasetList />
+  {/if}
 </div>
 
 <style>
@@ -94,5 +108,18 @@
     justify-content: space-between;
     gap: 12px;
     margin-block-end: 4px;
+  }
+
+  .all-datasets {
+    justify-self: start;
+    color: var(--ufg2);
+    text-decoration: none;
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .all-datasets:hover {
+      color: var(--ufg);
+      text-decoration: underline;
+    }
   }
 </style>
