@@ -208,7 +208,7 @@ describe('createConnector', () => {
   });
 
   it('maps malformed or mis-shaped success bodies to malformed', async () => {
-    mockFetch(async () => jsonResponse(201, new Error('not json')));
+    mockFetch(async () => jsonResponse(201, new SyntaxError('not json')));
     await rejectsWith(createConnector(draft), 'malformed');
     mockFetch(async () => jsonResponse(201, { id: 7 }));
     await rejectsWith(createConnector(draft), 'malformed');

@@ -11,12 +11,14 @@ function requestSignal(timeoutMs: number, callerSignal: AbortSignal | undefined)
   return AbortSignal.any([callerSignal, timeoutSignal]);
 }
 
+/** The body as a JSON object, or null when it is not one. A body that does not arrive throws. */
 async function readJsonRecord(response: Response): Promise<Record<string, unknown> | null> {
   let body: unknown = null;
   try {
     body = await response.json();
-  } catch {
-    body = null;
+  } catch (error) {
+    // Only bad JSON is the server's answer; a timeout or a dropped connection is not.
+    if (!(error instanceof SyntaxError)) throw error;
   }
   return isJsonRecord(body) ? body : null;
 }
@@ -85,15 +87,20 @@ export async function fetchApiRequest(
   options: FetchApiRequestOptions
 ): Promise<{ response: Response; record: Record<string, unknown> | null }> {
   let response: Response;
+  let record: Record<string, unknown> | null;
   try {
     response = await fetch(options.path, {
       ...options.init,
       signal: requestSignal(options.timeoutMs, options.callerSignal)
     });
+    record = await readJsonRecord(response).catch((error: unknown) => {
+      // An error status already says what happened, with or without its body.
+      if (response.ok) throw error;
+      return null;
+    });
   } catch (error) {
     throw transportError(error, options);
   }
-  const record = await readJsonRecord(response);
   if (!response.ok) throw statusError(response.status, record, options);
   return { response, record };
 }
@@ -160,14 +167,14 @@ export async function requestJson(
   return record;
 }
 
-/** DELETE and other routes that succeed with an empty body (for example 204 No Content). */
+/** DELETE and other routes that succeed with 204 No Content; any other success is malformed. */
 export async function requestNoContent(
   path: string,
   rejected: string,
   init: RequestInit = {},
   timeoutMs = API_REQUEST_TIMEOUT_MS
 ): Promise<void> {
-  await fetchApiRequest({
+  const { response } = await fetchApiRequest({
     path,
     init,
     timeoutMs,
@@ -178,4 +185,6 @@ export async function requestNoContent(
         message
       )
   });
+  // A 200 here could be a proxy or a fallback page, which confirms nothing.
+  if (response.status !== 204) throw malformed();
 }

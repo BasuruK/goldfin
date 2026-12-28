@@ -113,7 +113,9 @@ const BAD_SUMMARIES = [
   { ...SUMMARY, id: 1 },
   { ...SUMMARY, name: 2 },
   { ...SUMMARY, createdAt: 3 },
-  { ...SUMMARY, documentCount: '2' }
+  { ...SUMMARY, documentCount: '2' },
+  { ...SUMMARY, documentCount: -1 },
+  { ...SUMMARY, documentCount: 1.5 }
 ];
 const BAD_DOCUMENTS = [
   null,
@@ -121,6 +123,9 @@ const BAD_DOCUMENTS = [
   { ...DOCUMENT, name: 2 },
   { ...DOCUMENT, mediaType: 3 },
   { ...DOCUMENT, size: '5' },
+  { ...DOCUMENT, size: 0 },
+  { ...DOCUMENT, size: -5 },
+  { ...DOCUMENT, size: 1.5 },
   { ...DOCUMENT, uploadedAt: 4 }
 ];
 const BAD_LISTS = [
@@ -151,6 +156,21 @@ describe('malformed replies', () => {
       }
     });
   }
+});
+
+it('accepts a new Dataset, which holds no Documents', async () => {
+  replyWith(201, { ...SUMMARY, documentCount: 0 });
+  assert.equal((await api.createDataset('Invoices')).documentCount, 0);
+});
+
+describe('delete replies', () => {
+  it('counts a Dataset or Document as deleted only on 204', async () => {
+    for (const run of [() => api.deleteDataset('d1'), () => api.deleteDocument('d1', 'f1')]) {
+      replyWith(200, '<!doctype html>');
+      await assertApiError(run(), 'malformed', 'Goldfin returned an unexpected response.');
+      mock.restoreAll();
+    }
+  });
 });
 
 const CALLS = [

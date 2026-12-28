@@ -33,6 +33,11 @@ export interface DatasetDetail extends Dataset {
   documents: DatasetDocument[];
 }
 
+// The server stores sizes and counts as whole numbers, and no Document is empty.
+function isWholeFrom(min: number, value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= min;
+}
+
 function parseDataset(record: Record<string, unknown>): Dataset {
   const { id, name, createdAt } = record;
   if (typeof id !== 'string' || typeof name !== 'string' || typeof createdAt !== 'string') {
@@ -42,7 +47,7 @@ function parseDataset(record: Record<string, unknown>): Dataset {
 }
 
 function parseSummary(value: unknown): DatasetSummary {
-  if (!isJsonRecord(value) || typeof value.documentCount !== 'number') throw malformed();
+  if (!isJsonRecord(value) || !isWholeFrom(0, value.documentCount)) throw malformed();
   return { ...parseDataset(value), documentCount: value.documentCount };
 }
 
@@ -53,7 +58,7 @@ function parseDocument(value: unknown): DatasetDocument {
     typeof id !== 'string' ||
     typeof name !== 'string' ||
     typeof mediaType !== 'string' ||
-    typeof size !== 'number' ||
+    !isWholeFrom(1, size) ||
     typeof uploadedAt !== 'string'
   ) {
     throw malformed();
