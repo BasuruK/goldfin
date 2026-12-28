@@ -304,3 +304,56 @@ for (const width of [375, 1280]) {
     expect((await list.boundingBox())?.height).toBeLessThan(400);
   });
 }
+
+/** Removes "old.pdf" from d1, answering only after `meanwhile` has run. */
+async function removeOld(page: Page, api: { saved: Record<string, { id: string }[]> }) {
+  const reply = Promise.withResolvers<void>();
+  await page.route('**/api/v1/datasets/d1/documents/old', async (route) => {
+    api.saved.d1 = api.saved.d1?.filter(({ id }) => id !== 'old') ?? [];
+    await reply.promise;
+    return route.fulfill({ status: 204 });
+  });
+  await page.getByRole('button', { name: 'Remove old.pdf' }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Remove' }).click();
+  return () => reply.resolve();
+}
+
+test('a removal keeps the Documents uploaded while it was waiting', async ({ page }) => {
+  const replies = gate();
+  const api = await mockUploadApi(page, replies.hold);
+  api.saved.d1 = [documentNamed('old.pdf', 'old')];
+  await page.goto('/evaluations/test-data/?dataset=d1');
+  await fileInput(page).setInputFiles(files('new.pdf'));
+  const answer = await removeOld(page, api);
+  replies.release();
+  await expect(page.getByRole('rowheader', { includeHidden: true })).toHaveCount(2);
+  answer();
+  await expect(page.getByRole('rowheader')).toContainText(['new.pdf']);
+  await expect(page.getByRole('rowheader')).toHaveCount(1);
+});
+
+test('a refresh read before a removal cannot bring the Document back', async ({ page }) => {
+  const api = await mockUploadApi(page);
+  api.saved.d1 = [documentNamed('old.pdf', 'old')];
+  await page.route('**/api/v1/datasets/d1/documents', (route) => route.abort());
+  const refresh = Promise.withResolvers<void>();
+  let reads = 0;
+  await page.route('**/api/v1/datasets/d1', async (route) => {
+    if (++reads === 1) return route.fallback();
+    const stale = { ...DATASETS[0], documents: api.saved.d1 };
+    await refresh.promise;
+    return route.fulfill({ json: stale });
+  });
+  await page.goto('/evaluations/test-data/?dataset=d1');
+  // The lost upload reply starts a read of the Dataset.
+  await fileInput(page).setInputFiles(files('new.pdf'));
+  await expect(uploadRows(page)).toContainText([/Failed/]);
+  const answer = await removeOld(page, api);
+  answer();
+  await expect(page.getByText('This Dataset has no Documents yet.')).toBeVisible();
+  const late = page.waitForEvent('requestfinished');
+  refresh.resolve();
+  await late;
+  await expect(page.getByText('This Dataset has no Documents yet.')).toBeVisible();
+  await expect(page.getByRole('rowheader')).toHaveCount(0);
+});

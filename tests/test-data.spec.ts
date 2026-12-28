@@ -406,3 +406,148 @@ for (const width of [375, 1280]) {
     }
   });
 }
+
+/**
+ * Serves d1 with `documents`, applying removals. `answer` runs before each change is
+ * answered: it may hold it, and a returned refusal answers it instead.
+ */
+async function mockChangeApi(
+  page: Page,
+  documents: ReturnType<typeof documentNamed>[] = [],
+  answer: () => Promise<{ status: number; message: string } | undefined> = async () => undefined
+) {
+  const api = {
+    datasets: [{ ...invoices, documentCount: documents.length }],
+    documents: [...documents],
+    /** `<method> <path> <body>` of every request for one Dataset or Document. */
+    requests: [] as string[]
+  };
+  await page.route('**/api/v1/datasets', (route) =>
+    route.fulfill({ json: { datasets: api.datasets } })
+  );
+  await page.route('**/api/v1/datasets/**', async (route) => {
+    const method = route.request().method();
+    const { pathname } = new URL(route.request().url());
+    const body = route.request().postData();
+    api.requests.push([method, pathname, body].filter(Boolean).join(' '));
+    const [dataset] = api.datasets;
+    if (method === 'GET') {
+      if (dataset) return route.fulfill({ json: { ...dataset, documents: api.documents } });
+      return route.fulfill({ status: 404, json: { message: 'Dataset not found.' } });
+    }
+    const refusal = await answer();
+    if (refusal) {
+      return route.fulfill({ status: refusal.status, json: { message: refusal.message } });
+    }
+    const documentId = decodeURIComponent(pathname.split('/documents/')[1] ?? '');
+    api.documents = api.documents.filter(({ id }) => id !== documentId);
+    api.datasets = api.datasets.map((held) => ({ ...held, documentCount: api.documents.length }));
+    return route.fulfill({ status: 204 });
+  });
+  return api;
+}
+
+const dialogNamed = (page: Page, name: string) =>
+  page.getByRole('alertdialog', { name }).or(page.getByRole('dialog', { name }));
+
+const KEPT = 'Past Runs and saved Probes keep';
+
+const removeButton = (page: Page, name: string) =>
+  page.getByRole('button', { name: `Remove ${name}, ID` });
+
+async function confirmRemoval(page: Page, name: string) {
+  await removeButton(page, name).click();
+  const dialog = dialogNamed(page, 'Remove this Document?');
+  await dialog.getByRole('button', { name: 'Remove' }).click();
+  return dialog;
+}
+
+test('removing a Document asks first, then drops it and keeps focus in the list', async ({
+  page
+}) => {
+  const api = await mockChangeApi(page, [documentNamed('a.pdf'), documentNamed('b.pdf')]);
+  await page.goto('/evaluations/test-data/?dataset=d1');
+  await removeButton(page, 'a.pdf').click();
+  const dialog = dialogNamed(page, 'Remove this Document?');
+  await expect(dialog).toContainText(
+    `This erases “a.pdf” (ID id of a.) from “Invoices”. ${KEPT} its name and extracted text until they are deleted or replaced.`
+  );
+  expect(api.requests).toEqual(['GET /api/v1/datasets/d1']);
+
+  await dialog.getByRole('button', { name: 'Remove' }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByRole('rowheader')).toContainText(['b.pdf']);
+  await expect(page.getByRole('rowheader')).toHaveCount(1);
+  await expect(removeButton(page, 'b.pdf')).toBeFocused();
+  expect(api.requests).toEqual([
+    'GET /api/v1/datasets/d1',
+    'DELETE /api/v1/datasets/d1/documents/id%20of%20a.pdf'
+  ]);
+
+  await confirmRemoval(page, 'b.pdf');
+  await expect(page.getByText('This Dataset has no Documents yet.')).toBeFocused();
+  await page.getByRole('link', { name: 'All Datasets' }).click();
+  await expect(page.getByRole('row', { name: 'Invoices 0' })).toBeVisible();
+});
+
+test('a refused removal shows the server reason and keeps the Document', async ({ page }) => {
+  await mockChangeApi(page, [documentNamed('a.pdf')], async () => ({
+    status: 409,
+    message: 'A Run is using this Document.'
+  }));
+  await page.goto('/evaluations/test-data/?dataset=d1');
+  const dialog = await confirmRemoval(page, 'a.pdf');
+  await expect(dialog.getByRole('alert')).toHaveText('A Run is using this Document.');
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(removeButton(page, 'a.pdf')).toBeFocused();
+});
+
+test('a failed removal says the Document may be gone', async ({ page }) => {
+  const api = await mockChangeApi(page, [documentNamed('a.pdf')], async () => ({
+    status: 503,
+    message: 'Could not delete the Document.'
+  }));
+  await page.goto('/evaluations/test-data/?dataset=d1');
+  const dialog = await confirmRemoval(page, 'a.pdf');
+  await expect(dialog.getByRole('alert')).toHaveText(
+    'Goldfin is unavailable right now. Try again. It may already be erased, even if still listed. Remove it again to finish.'
+  );
+  expect(api.requests.slice(1)).toEqual([
+    'DELETE /api/v1/datasets/d1/documents/id%20of%20a.pdf',
+    'GET /api/v1/datasets/d1'
+  ]);
+});
+
+test('a lost reply to a removal that happened drops the Document', async ({ page }) => {
+  const api = await mockChangeApi(
+    page,
+    [documentNamed('a.pdf'), documentNamed('b.pdf')],
+    async () => {
+      api.documents = api.documents.slice(1);
+      return { status: 503, message: 'Could not delete the Document.' };
+    }
+  );
+  await page.goto('/evaluations/test-data/?dataset=d1');
+  await confirmRemoval(page, 'a.pdf');
+  await expect(page.getByRole('rowheader')).toHaveCount(1);
+  await expect(removeButton(page, 'b.pdf')).toBeFocused();
+});
+
+test('a list read before a removal cannot undo it', async ({ page }) => {
+  const api = await mockChangeApi(page, [documentNamed('a.pdf')]);
+  const reply = Promise.withResolvers<void>();
+  let reads = 0;
+  await page.route('**/api/v1/datasets', async (route) => {
+    if (++reads > 1) return route.fallback();
+    const stale = { datasets: api.datasets };
+    await reply.promise;
+    return route.fulfill({ json: stale });
+  });
+  await page.goto('/evaluations/test-data/?dataset=d1');
+  await confirmRemoval(page, 'a.pdf');
+  await page.getByRole('link', { name: 'All Datasets' }).click();
+  const late = page.waitForEvent('requestfinished');
+  reply.resolve();
+  await late;
+  await expect(page.getByRole('row', { name: 'Invoices 0' })).toBeVisible();
+});
