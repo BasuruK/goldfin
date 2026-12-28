@@ -120,7 +120,8 @@ test('of 50 chosen files 47 are saved and the 3 refused are listed first, with w
   );
   await expect(uploadRows(page).nth(3)).toContainText(/file-01\.pdf.*Saved/);
   await expect(page.getByRole('rowheader')).toHaveCount(47);
-  expect(api.uploads).toEqual(names.map((name) => `d1 ${name}`));
+  // Uploads in flight together can arrive in any order.
+  expect(api.uploads.toSorted()).toEqual(names.map((name) => `d1 ${name}`));
   expect(api.maxInFlight).toBe(3);
 });
 
@@ -179,7 +180,7 @@ test('dropped files upload, more join while they do, and a drop beside the zone 
   replies.release();
   await expect(summary(page)).toHaveText('5 saved.');
   await expect(page.getByText('finished.')).toBeHidden();
-  expect(api.uploads).toEqual(['a', 'b', 'c', 'd', 'e'].map((name) => `d1 ${name}`));
+  expect(api.uploads.toSorted()).toEqual(['a', 'b', 'c', 'd', 'e'].map((name) => `d1 ${name}`));
 });
 
 test('Retry sends only the refused file again, by keyboard, and keeps focus on its row', async ({
@@ -189,9 +190,10 @@ test('Retry sends only the refused file again, by keyboard, and keeps focus on i
   const api = await mockUploadApi(page, async (name) =>
     name === 'b' && refuse ? { status: 400, message: 'The Document is empty.' } : undefined
   );
+  // Asked before the page loads: on a busy machine a key press can overtake a late request.
+  const chooser = page.waitForEvent('filechooser');
   await openInvoices(page);
   await fileInput(page).focus();
-  const chooser = page.waitForEvent('filechooser');
   await page.keyboard.press('Enter');
   await (await chooser).setFiles(files('a', 'b', 'c'));
   await expect(summary(page)).toHaveText('2 saved, 1 refused.');
@@ -202,7 +204,7 @@ test('Retry sends only the refused file again, by keyboard, and keeps focus on i
   await expect(summary(page)).toHaveText('3 saved.');
   await expect(uploadRows(page).first()).toContainText(/b.*Saved/);
   await expect(uploadRows(page).first()).toBeFocused();
-  expect(api.uploads).toEqual(['d1 a', 'd1 b', 'd1 c', 'd1 b']);
+  expect(api.uploads.toSorted()).toEqual(['d1 a', 'd1 b', 'd1 b', 'd1 c']);
 });
 
 test('a double click on Retry uploads once, even if the refusal returns between the clicks', async ({
@@ -279,7 +281,7 @@ test('leaving during an upload asks first, and leaving anyway sends nothing stil
   await allDatasets.click();
   await expect(page.getByRole('row', { name: 'Invoices 3' })).toBeVisible();
   await expect(page.getByRole('row', { name: 'Receipts 0' })).toBeVisible();
-  expect(api.uploads).toEqual(['d1 a', 'd1 b', 'd1 c']);
+  expect(api.uploads.toSorted()).toEqual(['d1 a', 'd1 b', 'd1 c']);
   // With nothing uploading, leaving asks nothing.
   expect(asked).toEqual(['confirm', 'confirm', 'beforeunload', 'confirm']);
 });
