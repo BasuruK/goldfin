@@ -72,7 +72,7 @@
     <p class="note" role="status">Loading Documents…</p>
   </Section>
 {:else if open.state === 'loaded'}
-  <Section title={datasetName} id="documents" class="documents">
+  <Section title="Documents" id="documents">
     {#if !rows.length}
       <p class="note" tabindex="-1" bind:this={emptyNote}>This Dataset has no Documents yet.</p>
     {:else}
@@ -123,10 +123,6 @@
 {/if}
 
 <style>
-  :global(.documents .section-title) {
-    overflow-wrap: anywhere;
-  }
-
   .document-cell {
     display: flex;
     align-items: center;

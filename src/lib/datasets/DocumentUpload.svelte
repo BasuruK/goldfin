@@ -4,11 +4,11 @@
   import { beforeNavigate } from '$app/navigation';
   import { Button, Icon, Pill } from '$goldfin/lib/index.js';
   import { uploadDocument } from './api.ts';
-  import { addDocument, datasetStore, refreshDataset } from './store.svelte.js';
+  import { addDocument, datasetStore, refreshDataset, trackUpload } from './store.svelte.js';
   import { createUploadQueue, mayHaveSaved, type Upload } from './upload.ts';
 
   const LEAVE =
-    'Documents are still uploading. If you leave, files still waiting will not be uploaded, and those already uploading may still be saved. Leave anyway?';
+    'Documents are still uploading. If you leave, those still waiting will not be uploaded, and those already uploading may still be saved. Leave anyway?';
   const STATES: Record<Upload['state'], { label: string; variant: string }> = {
     waiting: { label: 'Waiting', variant: '' },
     uploading: { label: 'Uploading', variant: 'running-pill' },
@@ -17,7 +17,8 @@
     failed: { label: 'Failed', variant: 'missing' }
   };
 
-  let { datasetId }: { datasetId: string } = $props();
+  let { datasetId, uploading = $bindable(false) }: { datasetId: string; uploading?: boolean } =
+    $props();
   // The page keys this component on the id. Held, so a late reply cannot follow the operator elsewhere.
   const target = untrack(() => datasetId);
 
@@ -26,7 +27,15 @@
   // A retried row stays where the operator found it, instead of jumping back down the list.
   const retried = new SvelteSet<number>();
 
-  const queue = createUploadQueue(send, (next) => (uploads = next));
+  const isUnfinished = (upload: Upload) =>
+    upload.state === 'waiting' || upload.state === 'uploading';
+  const queue = createUploadQueue(
+    (file) => trackUpload(target, send(file)),
+    (next) => {
+      uploads = next;
+      uploading = next.some(isUnfinished);
+    }
+  );
 
   async function send(file: File): Promise<void> {
     try {
@@ -40,9 +49,7 @@
 
   // Drops wait for the Dataset to load, so none goes to one that is gone.
   const ready = $derived(datasetStore.open?.id === target && datasetStore.open.state === 'loaded');
-  const finished = $derived(
-    uploads.filter((u) => u.state !== 'waiting' && u.state !== 'uploading').length
-  );
+  const finished = $derived(uploads.filter((u) => !isUnfinished(u)).length);
   const unfinished = $derived(finished < uploads.length);
 
   const listedFirst = (upload: Upload) => 'reason' in upload || retried.has(upload.key);
@@ -111,6 +118,8 @@
 
   onDestroy(() => {
     queue.stop();
+    // A stopped queue reports nothing more.
+    uploading = false;
   });
 </script>
 
@@ -129,7 +138,7 @@
         <Icon name="file" size={20} />
         <span class="doc">
           <span class="name">Upload Documents</span>
-          <span class="sub">Choose files or drop them here</span>
+          <span class="sub">Choose Documents or drop them here</span>
         </span>
         <input type="file" multiple onchange={choose} />
       </label>
