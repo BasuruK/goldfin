@@ -3,12 +3,7 @@
  */
 
 type RequestErrorKind =
-  | 'timeout'
-  | 'unreachable'
-  | 'rejected'
-  | 'unavailable'
-  | 'provider'
-  | 'canceled';
+  'timeout' | 'unreachable' | 'rejected' | 'unavailable' | 'provider' | 'canceled';
 
 function requestSignal(timeoutMs: number, callerSignal: AbortSignal | undefined): AbortSignal {
   const timeoutSignal = AbortSignal.timeout(timeoutMs);
@@ -16,12 +11,14 @@ function requestSignal(timeoutMs: number, callerSignal: AbortSignal | undefined)
   return AbortSignal.any([callerSignal, timeoutSignal]);
 }
 
+/** The body as a JSON object, or null when it is not one. A body that does not arrive throws. */
 async function readJsonRecord(response: Response): Promise<Record<string, unknown> | null> {
   let body: unknown = null;
   try {
     body = await response.json();
-  } catch {
-    body = null;
+  } catch (error) {
+    // Only bad JSON is the server's answer; a timeout or a dropped connection is not.
+    if (!(error instanceof SyntaxError)) throw error;
   }
   return isJsonRecord(body) ? body : null;
 }
@@ -72,11 +69,17 @@ function statusFallback(
 }
 
 /** An error status. Rejections and probe 502s may carry the server's own message. */
-function statusError(status: number, record: Record<string, unknown> | null, options: FetchApiRequestOptions): Error {
+function statusError(
+  status: number,
+  record: Record<string, unknown> | null,
+  options: FetchApiRequestOptions
+): Error {
   const kind = statusErrorKind(status, options);
   const serverMessage = typeof record?.message === 'string' ? record.message : null;
   const message =
-    (kind === 'rejected' || kind === 'provider') && serverMessage ? serverMessage : statusFallback(kind, status, options);
+    (kind === 'rejected' || kind === 'provider') && serverMessage
+      ? serverMessage
+      : statusFallback(kind, status, options);
   return options.createError(kind, message);
 }
 
@@ -84,15 +87,20 @@ export async function fetchApiRequest(
   options: FetchApiRequestOptions
 ): Promise<{ response: Response; record: Record<string, unknown> | null }> {
   let response: Response;
+  let record: Record<string, unknown> | null;
   try {
     response = await fetch(options.path, {
       ...options.init,
       signal: requestSignal(options.timeoutMs, options.callerSignal)
     });
+    record = await readJsonRecord(response).catch((error: unknown) => {
+      // An error status already says what happened, with or without its body.
+      if (response.ok) throw error;
+      return null;
+    });
   } catch (error) {
     throw transportError(error, options);
   }
-  const record = await readJsonRecord(response);
   if (!response.ok) throw statusError(response.status, record, options);
   return { response, record };
 }
@@ -135,29 +143,48 @@ export function isJsonRecord(value: unknown): value is Record<string, unknown> {
 /**
  * One request to a Goldfin JSON route. `rejected` is the caller's message for a 4xx
  * that carries no server message (CODING_STANDARDS Caller-neutral errors).
+ * A route whose server budget is longer than the default passes its own `timeoutMs`.
  */
-export async function requestJson(path: string, rejected: string, init: RequestInit = {}): Promise<Record<string, unknown>> {
+export async function requestJson(
+  path: string,
+  rejected: string,
+  init: RequestInit = {},
+  timeoutMs = API_REQUEST_TIMEOUT_MS
+): Promise<Record<string, unknown>> {
   const { record } = await fetchApiRequest({
     path,
     init,
-    timeoutMs: API_REQUEST_TIMEOUT_MS,
+    timeoutMs,
     messages: { ...API_MESSAGES, rejected },
     // No canceledKind is passed, so fetchApiRequest never reports 'canceled' here.
     createError: (kind, message) =>
-      new ApiError(kind === 'canceled' ? 'malformed' : kind === 'provider' ? 'unavailable' : kind, message)
+      new ApiError(
+        kind === 'canceled' ? 'malformed' : kind === 'provider' ? 'unavailable' : kind,
+        message
+      )
   });
   if (!record) throw malformed();
   return record;
 }
 
-/** DELETE and other routes that succeed with an empty body (for example 204 No Content). */
-export async function requestNoContent(path: string, rejected: string, init: RequestInit = {}): Promise<void> {
-  await fetchApiRequest({
+/** DELETE and other routes that succeed with 204 No Content; any other success is malformed. */
+export async function requestNoContent(
+  path: string,
+  rejected: string,
+  init: RequestInit = {},
+  timeoutMs = API_REQUEST_TIMEOUT_MS
+): Promise<void> {
+  const { response } = await fetchApiRequest({
     path,
     init,
-    timeoutMs: API_REQUEST_TIMEOUT_MS,
+    timeoutMs,
     messages: { ...API_MESSAGES, rejected },
     createError: (kind, message) =>
-      new ApiError(kind === 'canceled' ? 'malformed' : kind === 'provider' ? 'unavailable' : kind, message)
+      new ApiError(
+        kind === 'canceled' ? 'malformed' : kind === 'provider' ? 'unavailable' : kind,
+        message
+      )
   });
+  // A 200 here could be a proxy or a fallback page, which confirms nothing.
+  if (response.status !== 204) throw malformed();
 }
