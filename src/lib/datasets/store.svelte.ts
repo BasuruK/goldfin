@@ -4,6 +4,7 @@ import {
   getDataset,
   listDatasets,
   type DatasetDetail,
+  type DatasetDocument,
   type DatasetSummary
 } from './api.ts';
 
@@ -61,5 +62,38 @@ export async function openDataset(id: string): Promise<void> {
     if (refused) datasetStore.datasets = datasetStore.datasets.filter((other) => other.id !== id);
     const message = messageFor(error, 'Could not load the Dataset. Try again.');
     datasetStore.open = { id, state: 'failed', message, retryable: !refused };
+  }
+}
+
+/** Puts an uploaded Document in its Dataset without reloading either view. */
+export function addDocument(datasetId: string, document: DatasetDocument): void {
+  // Not a list reload, which would swap the table for "Loading Datasets…".
+  datasetStore.datasets = datasetStore.datasets.map((d) =>
+    d.id === datasetId ? { ...d, documentCount: d.documentCount + 1 } : d
+  );
+  const open = datasetStore.open;
+  if (open?.id !== datasetId) return;
+  // A load or refresh still in flight may have been read before this save.
+  if (open.state !== 'loaded') return void openDataset(datasetId);
+  latestOpen++;
+  // A refresh may already hold it, and the table needs unique ids.
+  if (open.dataset.documents.every((held) => held.id !== document.id)) {
+    open.dataset.documents.push(document);
+  }
+}
+
+/** Reads the open Dataset again without showing it as loading; on failure the list stays. */
+export async function refreshDataset(id: string): Promise<void> {
+  if (datasetStore.open?.id !== id || datasetStore.open.state !== 'loaded') return;
+  const refresh = ++latestOpen;
+  try {
+    const dataset = await getDataset(id);
+    if (refresh !== latestOpen) return;
+    datasetStore.open = { id, state: 'loaded', dataset };
+    datasetStore.datasets = datasetStore.datasets.map((d) =>
+      d.id === id ? { ...d, documentCount: dataset.documents.length } : d
+    );
+  } catch {
+    // The upload that asked for this already shows why it failed.
   }
 }
