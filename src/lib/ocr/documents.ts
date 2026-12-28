@@ -1,8 +1,10 @@
+import { MAX_DOCUMENT_BYTES } from '../document-limit.ts';
+
+export { MAX_DOCUMENT_BYTES };
+
 /** Accepted Document types for the OCR Playground. */
 export const DOCUMENT_ACCEPT =
   '.pdf,.jpg,.jpeg,.png,.docx,application/pdf,image/jpeg,image/png,application/vnd.openxmlformats-officedocument.wordprocessingml.document';
-
-export const MAX_DOCUMENT_BYTES = 30_000_000;
 
 export const CHOOSE_DOCUMENT = 'Choose a PDF, JPEG, PNG, or DOCX file.';
 

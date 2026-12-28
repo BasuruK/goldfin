@@ -4,7 +4,7 @@
   import { beforeNavigate } from '$app/navigation';
   import { Button, Icon, Pill } from '$goldfin/lib/index.js';
   import { uploadDocument } from './api.ts';
-  import { addDocument, datasetStore, refreshDataset } from './store.svelte.js';
+  import { addDocument, datasetStore, refreshDataset, trackUpload } from './store.svelte.js';
   import { createUploadQueue, mayHaveSaved, type Upload } from './upload.ts';
 
   const LEAVE =
@@ -29,10 +29,13 @@
 
   const isUnfinished = (upload: Upload) =>
     upload.state === 'waiting' || upload.state === 'uploading';
-  const queue = createUploadQueue(send, (next) => {
-    uploads = next;
-    uploading = next.some(isUnfinished);
-  });
+  const queue = createUploadQueue(
+    (file) => trackUpload(target, send(file)),
+    (next) => {
+      uploads = next;
+      uploading = next.some(isUnfinished);
+    }
+  );
 
   async function send(file: File): Promise<void> {
     try {

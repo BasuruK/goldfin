@@ -26,7 +26,9 @@ export const datasetStore = $state<{
   listError: string;
   /** The last Dataset asked for, or null before the first. */
   open: OpenDataset | null;
-}>({ datasets: [], listState: 'loading', listError: '', open: null });
+  /** Uploads not yet settled, by Dataset id. */
+  sending: Record<string, number>;
+}>({ datasets: [], listState: 'loading', listError: '', open: null, sending: {} });
 
 // The store outlives the page, so a load from an earlier visit can answer after a newer one.
 let latestLoad = 0;
@@ -131,6 +133,20 @@ export function addDocument(datasetId: string, document: DatasetDocument): void 
   recount(datasetId, dataset, 1);
 }
 
+function countSending(id: string, change: 1 | -1): void {
+  datasetStore.sending[id] = (datasetStore.sending[id] ?? 0) + change;
+}
+
+/** Counts an upload until it settles, which can be after the page that sent it is gone. */
+export async function trackUpload(datasetId: string, upload: Promise<void>): Promise<void> {
+  countSending(datasetId, 1);
+  try {
+    await upload;
+  } finally {
+    countSending(datasetId, -1);
+  }
+}
+
 /** Reads the open Dataset again without showing it as loading. Unless it is gone, a failure keeps it. */
 export async function refreshDataset(id: string): Promise<void> {
   if (datasetStore.open?.id !== id || datasetStore.open.state !== 'loaded') return;
@@ -149,7 +165,16 @@ export async function refreshDataset(id: string): Promise<void> {
   }
 }
 
-export async function changeDatasetName(id: string, name: string): Promise<void> {
+// One rename at a time, so they are saved and answered in the order they were asked.
+let lastRename: Promise<unknown> = Promise.resolve();
+
+export function changeDatasetName(id: string, name: string): Promise<void> {
+  const renamed = lastRename.then(() => saveName(id, name));
+  lastRename = renamed.catch(() => undefined);
+  return renamed;
+}
+
+async function saveName(id: string, name: string): Promise<void> {
   const saved = await renameDataset(id, name);
   updateSummary(id, (d) => ({ ...d, name: saved.name }));
   reloadListInFlight();

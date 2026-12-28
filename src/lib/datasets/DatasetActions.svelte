@@ -22,6 +22,9 @@
     return `This erases ${count} ${count === 1 ? 'Document' : 'Documents'} in “${dataset?.name}”.`;
   });
 
+  // An upload sent before the operator left and came back is not in the page's own queue.
+  const waits = $derived(uploading || !!datasetStore.sending[datasetId]);
+
   let renameOpen = $state(false);
   let draft = $state({ name: '', saving: false, error: '' });
 
@@ -92,7 +95,7 @@
           />
         {/snippet}
       </Dialog>
-      {#if uploading}
+      {#if waits}
         <!-- ConfirmDialog cannot disable its trigger, so a disabled button stands in for it. -->
         <Button class="danger" disabled aria-describedby="delete-waits">Delete</Button>
       {:else}
@@ -107,7 +110,7 @@
         />
       {/if}
     </div>
-    {#if uploading}
+    {#if waits}
       <p class="waits" id="delete-waits">Delete is available once the uploads finish.</p>
     {/if}
   </div>

@@ -715,6 +715,37 @@ function heldChange() {
   };
 }
 
+test('a late reply to an earlier rename does not replace a later name', async ({ page }) => {
+  const api = await mockChangeApi(page);
+  const late = Promise.withResolvers<void>();
+  let renames = 0;
+  await page.route('**/api/v1/datasets/d1', async (route) => {
+    if (route.request().method() !== 'PATCH') return route.fallback();
+    const { name } = route.request().postDataJSON() as { name: string };
+    // Saved on arrival, as the server would; only the first reply is slow to come back.
+    api.datasets = api.datasets.map((held) => ({ ...held, name }));
+    const [saved] = api.datasets;
+    if (++renames === 1) await late.promise;
+    return route.fulfill({ json: saved });
+  });
+  await page.goto('/evaluations/test-data/?dataset=d1');
+  let dialog = await openRename(page);
+  await dialog.getByLabel('Dataset name').fill('Bills');
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  dialog = await openRename(page);
+  await dialog.getByLabel('Dataset name').fill('Receipts');
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  // A later round trip, so a second rename sent at once has been answered by now.
+  await page.evaluate(() => fetch('/api/v1/datasets'));
+  late.resolve();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByRole('heading', { name: 'Receipts' })).toBeVisible();
+  await page.getByRole('link', { name: 'All Datasets' }).click();
+  await expect(page.getByRole('row', { name: 'Receipts' })).toBeVisible();
+});
+
 test('a delete that answers after the operator left does not move them', async ({ page }) => {
   const held = heldChange();
   await mockChangeApi(page, [], held.answer);

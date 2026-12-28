@@ -348,6 +348,21 @@ test('leaving an upload behind does not keep the next Dataset from being deleted
   await expect(deleteTrigger(page)).toBeEnabled();
 });
 
+test('coming back to a Dataset still being uploaded to keeps Delete waiting', async ({ page }) => {
+  const replies = gate();
+  await mockUploadApi(page, replies.hold);
+  page.on('dialog', (dialog) => void dialog.accept());
+  await openInvoices(page);
+  await fileInput(page).setInputFiles(files('a'));
+  await page.getByRole('link', { name: 'All Datasets' }).click();
+  await page.getByRole('link', { name: 'Invoices' }).click();
+  await expect(page.getByText('This Dataset has no Documents yet.')).toBeVisible();
+  await expect(deleteTrigger(page)).toBeDisabled();
+  replies.release();
+  await deleteTrigger(page).click();
+  await expect(page.getByRole('alertdialog')).toContainText('This erases 1 Document in');
+});
+
 /** Removes "old.pdf" from d1, answering only after `meanwhile` has run. */
 async function removeOld(page: Page, api: { saved: Record<string, { id: string }[]> }) {
   const reply = Promise.withResolvers<void>();
