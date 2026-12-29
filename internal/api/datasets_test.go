@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/BasuruK/goldfin/internal/blobstore"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -242,15 +243,32 @@ func TestAPIKeepsADatasetWhoseDocumentCannotBeDeletedAndFinishesTheJobWhenRepeat
 	for _, name := range []string{"a.txt", "b.txt", "c.txt"} {
 		docs = append(docs, uploadDocument(t, handler, id, name, []byte("total 10")))
 	}
-	store.beforeDelete = func(_ context.Context, key string) error {
-		if key == docs[1].ID {
+	// The second erase fails with the caller already gone: the first Document must still be unlisted.
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	erases := 0
+	store.beforeDelete = func(context.Context, string) error {
+		if erases++; erases == 2 {
+			cancel()
 			return blobstore.ErrUnavailable
 		}
 		return nil
 	}
-	wantMessage(t, deleteDataset(t, handler, id), http.StatusServiceUnavailable, "Could not delete the Dataset.")
-	if _, err := store.Get(t.Context(), docs[1].ID); err != nil || listedDocuments(t, handler, id) != 3 {
-		t.Fatalf("want every Document still listed and the failed one's bytes kept: %v", err)
+	res := httptest.NewRecorder()
+	handler.ServeHTTP(res, httptest.NewRequestWithContext(ctx, http.MethodDelete, "/api/v1/datasets/"+id, nil))
+	wantMessage(t, res, http.StatusServiceUnavailable, "Could not delete the Dataset.")
+	rows, err := pool.Query(t.Context(), `SELECT id FROM dataset_documents`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	listed, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil || len(listed) != 2 {
+		t.Fatalf("want the erased Document unlisted and the other two kept: %d %v", len(listed), err)
+	}
+	for _, doc := range docs {
+		if _, err := store.Get(t.Context(), doc.ID); (err == nil) != slices.Contains(listed, doc.ID) {
+			t.Fatalf("Document %s is listed without bytes, or has bytes and is not listed: %v", doc.Name, err)
+		}
 	}
 	store.beforeDelete = nil
 	if res := deleteDataset(t, handler, id); res.Code != http.StatusNoContent || countDocuments(t, pool) != 0 {
