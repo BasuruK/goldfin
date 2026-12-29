@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
+import { missingDatasetError } from '../../src/lib/graph-connection.ts';
 import { sinkNodeIds, validateWorkflowGraph } from '../../src/lib/workflows/graph.ts';
 import type { WorkflowNodeDraft } from '../../src/lib/workflows/api.ts';
 
@@ -172,6 +173,93 @@ describe('Workflow validation messages', () => {
         message: 'File cannot take an input.'
       }
     );
+  });
+
+  const source = (operation: 'file' | 'dataset', id: string, name: string): WorkflowNodeDraft => ({
+    ...ocr,
+    id,
+    name,
+    connectorId: '',
+    operation
+  });
+  const dataset = source('dataset', 'ds', 'Invoices');
+
+  it('wires a Dataset to OCR and LLM nodes exactly as it wires a File', () => {
+    const wired = { ...ocr, inputNodeIds: ['ds'] };
+    const validate = (...nodes: WorkflowNodeDraft[]) =>
+      validateWorkflowGraph('W', [dataset, ...nodes], byConnector);
+    assert.deepEqual(validate(wired, { ...llm, inputNodeIds: ['ds', 'ocr'] }), { kind: 'valid' });
+    const invalid: [WorkflowNodeDraft, string][] = [
+      [ocr, 'Connect Dataset to OCR.'],
+      [{ ...wired, connectorId: 'c-rest' }, 'Dataset connects only to OCR or LLM nodes.'],
+      [{ ...display, inputNodeIds: ['ds'] }, 'Dataset connects only to OCR or LLM nodes.']
+    ];
+    for (const [node, message] of invalid) {
+      assert.deepEqual(validate(node), { kind: 'invalid', message });
+    }
+  });
+
+  it('refuses a Dataset with an input, Connector, model, Prompt or format', () => {
+    for (const [field, message] of [
+      [{ inputNodeIds: ['ocr'] }, 'Dataset cannot take an input.'],
+      [{ connectorId: 'c-ocr' }, 'Invalid Workflow.'],
+      [{ modelId: 'model' }, 'Invalid Workflow.'],
+      [{ promptId: 'prompt' }, 'Invalid Workflow.'],
+      [{ format: 'text' } as const, 'Invalid Workflow.']
+    ] as const) {
+      assert.deepEqual(
+        validateWorkflowGraph(
+          'W',
+          [
+            { ...dataset, ...field, inputNodeIds: 'inputNodeIds' in field ? ['ocr'] : [] },
+            { ...ocr, inputNodeIds: ['ds'] }
+          ],
+          byConnector
+        ),
+        { kind: 'invalid', message }
+      );
+    }
+  });
+
+  it('refuses a second Document source', () => {
+    const file = source('file', 'f', 'File');
+    const other = source('dataset', 'ds2', 'Receipts');
+    const cases: [WorkflowNodeDraft[], string][] = [
+      [[file, dataset], 'Use a File node or a Dataset node, not both.'],
+      [[dataset, file], 'Use a File node or a Dataset node, not both.'],
+      [[dataset, other], 'Use only one Dataset node.']
+    ];
+    for (const [nodes, message] of cases) {
+      assert.deepEqual(validateWorkflowGraph('W', nodes, byConnector), {
+        kind: 'invalid',
+        message
+      });
+    }
+  });
+
+  it('refuses Dataset settings on any node but a Dataset', () => {
+    for (const node of [ocr, source('file', 'f', 'File')]) {
+      for (const setting of [{ datasetId: 'ds1' }, { failOnRateLimit: true }]) {
+        assert.deepEqual(validateWorkflowGraph('W', [{ ...node, ...setting }], byConnector), {
+          kind: 'invalid',
+          message: 'Invalid Workflow.'
+        });
+      }
+      const unset = { ...node, datasetId: '  ', failOnRateLimit: false };
+      assert.deepEqual(validateWorkflowGraph('W', [unset], byConnector), { kind: 'valid' });
+    }
+    const picked = { ...dataset, datasetId: 'ds1', failOnRateLimit: true };
+    assert.deepEqual(validateWorkflowGraph('W', [picked], byConnector), { kind: 'valid' });
+  });
+
+  it('asks for a Dataset without stopping the save, because the server accepts none', () => {
+    for (const datasetId of [undefined, '', '  ']) {
+      const unpicked = { ...dataset, datasetId };
+      assert.equal(missingDatasetError(unpicked), 'Choose a Dataset');
+      assert.deepEqual(validateWorkflowGraph('W', [unpicked], byConnector), { kind: 'valid' });
+    }
+    assert.equal(missingDatasetError({ ...dataset, datasetId: 'ds1' }), null);
+    assert.equal(missingDatasetError(source('file', 'f', 'File')), null);
   });
 
   it('identifies the concrete reason a node cannot run', () => {

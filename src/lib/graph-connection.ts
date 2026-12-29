@@ -1,31 +1,52 @@
 import { connectorKind, type ConnectorWithKind } from './connector-kind.ts';
 import type { GraphNode, Ports } from './graph-model.ts';
-import { detectCycle, nodeKindForConnector } from './graph-model.ts';
+import { detectCycle, nodeKindForConnector, operationLabel } from './graph-model.ts';
 
-const FILE_SOURCE = 'File cannot take an input.';
-const FILE_DESTINATION = 'File connects only to OCR or LLM nodes.';
+/** A File or Dataset node, the explicit Document source of a Workflow. */
+export function isDocumentSource(node: GraphNode): boolean {
+  return node.operation === 'file' || node.operation === 'dataset';
+}
 
-/** With an explicit File source, every OCR must read that File directly. */
-export function fileInputError(
-  file: GraphNode | undefined,
+function takesNoInput(source: GraphNode): string {
+  return `${operationLabel(source)} cannot take an input.`;
+}
+
+function feedsOnlyOcrOrLlm(source: GraphNode): string {
+  return `${operationLabel(source)} connects only to OCR or LLM nodes.`;
+}
+
+/** A Check paths message only: the server saves a Dataset node with no Dataset chosen. */
+export function missingDatasetError(node: GraphNode): string | null {
+  return node.operation === 'dataset' && !node.datasetId?.trim() ? 'Choose a Dataset' : null;
+}
+
+/** With an explicit Document source, every OCR must read it directly. */
+export function sourceInputError(
+  source: GraphNode | undefined,
   node: GraphNode,
   connector: ConnectorWithKind | undefined
 ): string | null {
-  if (!file) return null;
-  if (node.operation === 'file') return fileSourceError(file, node);
+  if (!source) return null;
+  if (isDocumentSource(node)) return sourceNodeError(source, node);
   const kind = connectorKind(connector);
   if (kind === 'llm') return null;
   const inputs = node.inputNodeIds.map((id) => id.trim()).filter(Boolean);
   if (kind === 'ocr') {
-    return inputs.length === 1 && inputs[0] === file.id ? null : `Connect File to ${node.name}.`;
+    return inputs.length === 1 && inputs[0] === source.id
+      ? null
+      : `Connect ${operationLabel(source)} to ${node.name}.`;
   }
-  return kind === 'fused' || inputs.includes(file.id) ? FILE_DESTINATION : null;
+  return kind === 'fused' || inputs.includes(source.id) ? feedsOnlyOcrOrLlm(source) : null;
 }
 
-function fileSourceError(file: GraphNode, node: GraphNode): string | null {
-  if (node.id !== file.id) return 'Use only one File node.';
+function sourceNodeError(source: GraphNode, node: GraphNode): string | null {
+  if (node.id !== source.id) {
+    return node.operation === source.operation
+      ? `Use only one ${operationLabel(source)} node.`
+      : 'Use a File node or a Dataset node, not both.';
+  }
   if (node.connectorId || node.modelId || node.promptId || node.format) return 'Invalid Workflow.';
-  return node.inputNodeIds.length ? FILE_SOURCE : null;
+  return node.inputNodeIds.length ? takesNoInput(node) : null;
 }
 
 function targetRefusal(
@@ -34,10 +55,10 @@ function targetRefusal(
   connector: ConnectorWithKind | undefined
 ): string | null {
   if (source.operation === 'display') return 'Display has no output.';
-  if (target.operation === 'file') return FILE_SOURCE;
-  if (source.operation === 'file') {
+  if (isDocumentSource(target)) return takesNoInput(target);
+  if (isDocumentSource(source)) {
     const kind = connectorKind(connector);
-    return kind === 'ocr' || kind === 'llm' ? null : FILE_DESTINATION;
+    return kind === 'ocr' || kind === 'llm' ? null : feedsOnlyOcrOrLlm(source);
   }
   const targetRole = nodeKindForConnector(connector);
   if (targetRole === 'document') return 'OCR nodes cannot take upstream inputs.';
@@ -96,6 +117,12 @@ function withoutInput(node: GraphNode, id: string): GraphNode {
     if (!Object.keys(next.ports).length) delete next.ports;
   }
   return next;
+}
+
+/** What a node keeps when it becomes OCR: its Document source wire and that wire's ports. */
+export function keepSourceInput(nodes: readonly GraphNode[], node: GraphNode): GraphNode {
+  const sourceId = nodes.find(isDocumentSource)?.id;
+  return node.inputNodeIds.filter((id) => id !== sourceId).reduce(withoutInput, node);
 }
 
 /** Removes one edge from the target's input list. */
