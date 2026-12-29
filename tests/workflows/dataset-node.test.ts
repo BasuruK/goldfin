@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { afterEach, describe, it, mock } from 'node:test';
 
 import { ApiError } from '../../src/lib/request-core.ts';
-import { operationLabel } from '../../src/lib/graph-model.ts';
+import { operationLabel, type GraphNode } from '../../src/lib/graph-model.ts';
 import {
   draftFingerprint,
   draftFromSaved,
@@ -96,7 +96,7 @@ describe('Dataset node', () => {
   });
 
   it('marks the draft as changed when either setting changes, and not once it is set back', () => {
-    const fingerprint = (settings: { datasetId?: string; failOnRateLimit?: boolean }) =>
+    const fingerprint = (settings: Partial<GraphNode>) =>
       draftFingerprint({
         workflowId: 'g1',
         name: 'Invoices',
@@ -116,6 +116,10 @@ describe('Dataset node', () => {
     assert.notEqual(fingerprint({ datasetId: 'ds1' }), fingerprint({ datasetId: 'ds2' }));
     assert.equal(fingerprint({ datasetId: '  ', failOnRateLimit: false }), untouched);
     assert.equal(fingerprint({ datasetId: ' ds1 ' }), fingerprint({ datasetId: 'ds1' }));
+    assert.notEqual(
+      fingerprint({ position: { x: 1, y: 2 } }),
+      fingerprint({ position: { x: 3, y: 2 } })
+    );
   });
 
   it('labels a Dataset node on the canvas', () => {
