@@ -18,6 +18,7 @@ import {
   requestJson,
   requestNoContent
 } from '../request-core.ts';
+import { datasetSettings } from './draft.ts';
 
 const WORKFLOWS_PATH = '/api/v1/workflows';
 const SAVED_WORKFLOWS_PATH = '/api/v1/saved-workflows';
@@ -262,9 +263,7 @@ function workflowBody(name: string, nodes: readonly WorkflowNodeDraft[]): string
       displayId: node.displayId,
       inactive: node.inactive,
       ports: node.ports,
-      // The server omits both when empty; JSON.stringify drops undefined.
-      datasetId: node.datasetId?.trim() || undefined,
-      failOnRateLimit: node.failOnRateLimit || undefined,
+      ...datasetSettings(node),
       id: node.id,
       name: node.name.trim(),
       connectorId: node.connectorId,

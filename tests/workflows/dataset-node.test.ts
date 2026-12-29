@@ -24,18 +24,22 @@ function graph(nodes: unknown[]) {
   return { id: 'g1', name: 'Invoices', nodes, createdAt: 'x', updatedAt: 'y' };
 }
 
-/** Lists the given graph, saves what was loaded, and returns both the draft and the request body. */
+/** Lists the given graph, saves what was loaded, expecting it unchanged, and returns the draft. */
 async function loadAndSave(nodes: unknown[]) {
-  let sent = '';
+  let saves = 0;
   mock.method(globalThis, 'fetch', async (_url: string, init?: RequestInit) => {
-    if (typeof init?.body === 'string') sent = init.body;
-    return new Response(JSON.stringify(sent ? graph(nodes) : { workflows: [graph(nodes)] }));
+    if (typeof init?.body !== 'string')
+      return new Response(JSON.stringify({ workflows: [graph(nodes)] }));
+    saves += 1;
+    assert.deepEqual(JSON.parse(init.body), { name: 'Invoices', nodes });
+    return new Response(JSON.stringify(graph(nodes)));
   });
   const [loaded] = await listWorkflows();
   assert.ok(loaded);
   const draft = draftFromSaved(loaded);
   await updateWorkflow(loaded.id, loaded.name, draft);
-  return { draft, body: JSON.parse(sent) as unknown };
+  assert.equal(saves, 1);
+  return draft;
 }
 
 afterEach(() => {
@@ -45,21 +49,18 @@ afterEach(() => {
 describe('Dataset node', () => {
   it('sends the same request as before for a graph without a Dataset node', async () => {
     const file = { ...dataset, operation: 'file', name: 'File' };
-    const { body } = await loadAndSave([file, ocr]);
-    assert.deepEqual(body, { name: 'Invoices', nodes: [file, ocr] });
+    await loadAndSave([file, ocr]);
   });
 
   it('loads and saves a graph that starts from a Dataset node with no settings', async () => {
-    const { body } = await loadAndSave([dataset, ocr]);
-    assert.deepEqual(body, { name: 'Invoices', nodes: [dataset, ocr] });
+    await loadAndSave([dataset, ocr]);
   });
 
   it('saves a picked Dataset ID and a switched-off rate limit retry unchanged', async () => {
     const picked = { ...dataset, datasetId: 'ds1', failOnRateLimit: true };
-    const { draft, body } = await loadAndSave([picked, ocr]);
+    const draft = await loadAndSave([picked, ocr]);
     assert.equal(draft[0]?.datasetId, 'ds1');
     assert.equal(draft[0].failOnRateLimit, true);
-    assert.deepEqual(body, { name: 'Invoices', nodes: [picked, ocr] });
   });
 
   it('omits an empty Dataset ID and a switched-on rate limit retry, as the server does', async () => {
@@ -95,27 +96,23 @@ describe('Dataset node', () => {
     }
   });
 
+  const fingerprint = (settings: Partial<GraphNode>) =>
+    draftFingerprint({
+      workflowId: 'g1',
+      name: 'Invoices',
+      nodes: [{ ...dataset, operation: 'dataset', modelId: '', promptId: '', ...settings }]
+    });
+
   it('marks the draft as changed when either setting changes, and not once it is set back', () => {
-    const fingerprint = (settings: Partial<GraphNode>) =>
-      draftFingerprint({
-        workflowId: 'g1',
-        name: 'Invoices',
-        nodes: [
-          {
-            ...dataset,
-            operation: 'dataset',
-            modelId: '',
-            promptId: '',
-            ...settings
-          }
-        ]
-      });
     const untouched = fingerprint({});
     assert.notEqual(fingerprint({ datasetId: 'ds1' }), untouched);
     assert.notEqual(fingerprint({ failOnRateLimit: true }), untouched);
     assert.notEqual(fingerprint({ datasetId: 'ds1' }), fingerprint({ datasetId: 'ds2' }));
     assert.equal(fingerprint({ datasetId: '  ', failOnRateLimit: false }), untouched);
     assert.equal(fingerprint({ datasetId: ' ds1 ' }), fingerprint({ datasetId: 'ds1' }));
+  });
+
+  it('marks the draft as changed when a Dataset node moves', () => {
     assert.notEqual(
       fingerprint({ position: { x: 1, y: 2 } }),
       fingerprint({ position: { x: 3, y: 2 } })
