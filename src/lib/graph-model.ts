@@ -13,15 +13,20 @@ export interface GraphPosition {
 export type PortSide = 'top' | 'right' | 'bottom' | 'left';
 export type Ports = { source: PortSide; target: PortSide };
 export interface NodeSettings {
-  operation?: 'toon-json' | 'display' | 'file';
+  operation?: 'toon-json' | 'display' | 'file' | 'dataset';
   format?: 'text' | 'toon' | 'json';
   displayId?: number;
   inactive?: boolean;
   ports?: Record<string, Ports>;
+  /** Dataset node only; absent or empty while no Dataset is picked. */
+  datasetId?: string;
+  /** Dataset node only; absent means retry on rate limits. */
+  failOnRateLimit?: boolean;
 }
 
 export function operationLabel(node: NodeSettings): string | undefined {
   if (node.operation === 'file') return 'File';
+  if (node.operation === 'dataset') return 'Dataset';
   if (node.operation === 'display') return 'Display #' + node.displayId;
   if (node.operation === 'toon-json') return 'TOON → JSON';
   return undefined;
