@@ -1,9 +1,17 @@
-import type { GraphNode } from '../graph-model.ts';
+import type { GraphNode, NodeSettings } from '../graph-model.ts';
 
 export interface WorkflowDraft {
   workflowId: string | null;
   name: string;
   nodes: GraphNode[];
+}
+
+/** The Dataset node settings as the server stores them: an empty value is left out. */
+export function datasetSettings({ datasetId, failOnRateLimit }: NodeSettings) {
+  return {
+    datasetId: datasetId?.trim() || undefined,
+    failOnRateLimit: failOnRateLimit || undefined
+  };
 }
 
 export function draftFingerprint(draft: WorkflowDraft): string {
@@ -18,8 +26,7 @@ export function draftFingerprint(draft: WorkflowDraft): string {
       promptId: node.promptId.trim(),
       inputNodeIds: [...node.inputNodeIds],
       ...(node.position ? { position: { x: node.position.x, y: node.position.y } } : {}),
-      datasetId: datasetId?.trim() || undefined,
-      failOnRateLimit: failOnRateLimit || undefined
+      ...datasetSettings({ datasetId, failOnRateLimit })
     }))
   });
 }
