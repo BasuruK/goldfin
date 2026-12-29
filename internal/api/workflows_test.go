@@ -437,6 +437,36 @@ func TestAPIRejectsNULInWorkflowName(t *testing.T) {
 	}
 }
 
+// datasetGraph is a Node Graph body whose only node is a Dataset node.
+func datasetGraph(name, datasetID string) string {
+	return `{"name":"` + name + `","nodes":[{"id":"s","name":"Source","operation":"dataset","datasetId":"` + datasetID + `"}]}`
+}
+
+func saveGraph(t *testing.T, handler http.Handler, body string) workflowItem {
+	t.Helper()
+	res := request(t, handler, http.MethodPost, "/api/v1/workflows", body)
+	var out workflowItem
+	if res.Code != http.StatusCreated || json.Unmarshal(res.Body.Bytes(), &out) != nil {
+		t.Fatalf("save Node Graph: %d %s", res.Code, res.Body)
+	}
+	return out
+}
+
+func TestAPIRefusesANodeGraphThatNamesAMissingDataset(t *testing.T) {
+	handler, _, _ := newAPI(t)
+	// A new Dataset node has no Dataset chosen yet.
+	graph := saveGraph(t, handler, datasetGraph("New", ""))
+	path := "/api/v1/workflows/" + graph.ID
+	wantMessage(t, request(t, handler, http.MethodPost, "/api/v1/workflows", datasetGraph("Broken", "missing")), http.StatusBadRequest, "Invalid Workflow.")
+	wantMessage(t, request(t, handler, http.MethodPut, path, datasetGraph("New", "missing")), http.StatusBadRequest, "Invalid Workflow.")
+	saveGraph(t, handler, datasetGraph("Daily", createDataset(t, handler, "Invoices").ID))
+
+	res := request(t, handler, http.MethodGet, "/api/v1/workflows", "")
+	if res.Code != http.StatusOK || strings.Contains(res.Body.String(), "missing") || strings.Contains(res.Body.String(), "Broken") {
+		t.Fatalf("a refused save was kept: %d %s", res.Code, res.Body)
+	}
+}
+
 func TestCheckTOONReturnsOnlyInvalidSampleIDs(t *testing.T) {
 	handler, _, _ := newAPI(t)
 	const path = "/api/v1/workflows/check-toon"

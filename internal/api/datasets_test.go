@@ -263,6 +263,87 @@ func TestAPIKeepsADatasetWhoseDocumentCannotBeDeletedAndFinishesTheJobWhenRepeat
 	}
 }
 
+func TestAPIRefusesToDeleteADatasetThatNodeGraphsUseAndNamesThem(t *testing.T) {
+	handler, pool, store := newUploadAPI(t)
+	id := createDataset(t, handler, "Invoices").ID
+	doc := uploadDocument(t, handler, id, "a.txt", []byte("total 10"))
+	weekly := saveGraph(t, handler, datasetGraph("Weekly", id))
+	daily := saveGraph(t, handler, datasetGraph("Daily", id))
+	saveGraph(t, handler, datasetGraph("Other", createDataset(t, handler, "Receipts").ID))
+
+	const inUse = "Remove this Dataset from these Node Graphs before deleting it: "
+	wantMessage(t, deleteDataset(t, handler, id), http.StatusConflict, inUse+"Daily, Weekly")
+	if _, err := store.Get(t.Context(), doc.ID); err != nil || countDocuments(t, pool) != 1 {
+		t.Fatalf("a refused delete erased something: %v, %d Documents", err, countDocuments(t, pool))
+	}
+
+	// Once no Node Graph names it, the Dataset goes.
+	if res := request(t, handler, http.MethodPut, "/api/v1/workflows/"+daily.ID, datasetGraph("Daily", "")); res.Code != http.StatusOK {
+		t.Fatalf("update: %d %s", res.Code, res.Body)
+	}
+	wantMessage(t, deleteDataset(t, handler, id), http.StatusConflict, inUse+"Weekly")
+	if res := request(t, handler, http.MethodDelete, "/api/v1/workflows/"+weekly.ID, ""); res.Code != http.StatusNoContent {
+		t.Fatalf("delete Node Graph: %d %s", res.Code, res.Body)
+	}
+	if res := deleteDataset(t, handler, id); res.Code != http.StatusNoContent {
+		t.Fatalf("delete: %d %s", res.Code, res.Body)
+	}
+}
+
+func TestAPIADeleteThatArrivesWhileANodeGraphIsBeingSavedIsRefused(t *testing.T) {
+	handler, pool, _ := newUploadAPI(t)
+	id := createDataset(t, handler, "Invoices").ID
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	// Holding back inserts keeps the save between its Dataset check and its write while the delete arrives.
+	hold, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = hold.Rollback(context.WithoutCancel(ctx)) }()
+	if _, err := hold.Exec(ctx, "LOCK TABLE workflows IN EXCLUSIVE MODE"); err != nil {
+		t.Fatal(err)
+	}
+	saved := make(chan *httptest.ResponseRecorder, 1)
+	go func() {
+		saved <- request(t, handler, http.MethodPost, "/api/v1/workflows", datasetGraph("Daily", id))
+	}()
+	waitForBlocked(ctx, t, pool, 1, saved)
+	deleted := startDelete(ctx, handler, id)
+	waitForBlocked(ctx, t, pool, 2, deleted)
+	if err := hold.Rollback(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	if res := <-saved; res.Code != http.StatusCreated {
+		t.Fatalf("save: %d %s", res.Code, res.Body)
+	}
+	wantMessage(t, <-deleted, http.StatusConflict, "Remove this Dataset from these Node Graphs before deleting it: Daily")
+}
+
+func TestAPIANodeGraphSaveThatArrivesWhileItsDatasetIsBeingDeletedIsRefused(t *testing.T) {
+	handler, pool, store := newUploadAPI(t)
+	id := createDataset(t, handler, "Invoices").ID
+	uploadDocument(t, handler, id, "a.txt", []byte("total 10"))
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	paused, release := pauseFirstDelete(t, store)
+	deleted := startDelete(ctx, handler, id)
+	<-paused
+
+	saved := make(chan *httptest.ResponseRecorder, 1)
+	go func() {
+		saved <- request(t, handler, http.MethodPost, "/api/v1/workflows", datasetGraph("Daily", id))
+	}()
+	waitForBlocked(ctx, t, pool, 1, saved)
+	release()
+
+	if res := <-deleted; res.Code != http.StatusNoContent {
+		t.Fatalf("delete: %d %s", res.Code, res.Body)
+	}
+	wantMessage(t, <-saved, http.StatusBadRequest, "Invalid Workflow.")
+}
+
 // pauseFirstDelete holds the first byte delete until release is called; paused is closed once it is held.
 func pauseFirstDelete(t *testing.T, store *spyStore) (paused <-chan struct{}, release func()) {
 	t.Helper()

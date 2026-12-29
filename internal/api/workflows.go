@@ -163,7 +163,11 @@ func (s *server) saveWorkflow(w http.ResponseWriter, r *http.Request, id string)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
-	graph, _, err = workflow.Validate(graph, workflowCatalog{ctx: ctx, tx: tx})
+	catalog := workflowCatalog{ctx: ctx, tx: tx}
+	graph, _, err = workflow.Validate(graph, catalog)
+	if err == nil {
+		err = catalog.checkDatasets(graph.Nodes)
+	}
 	if status, message := workflowValidationStatus(err); status != 0 {
 		writeJSON(w, status, map[string]string{"message": message})
 		return
@@ -256,6 +260,26 @@ func (c workflowCatalog) PromptExists(id string) (bool, error) {
 		return false, err
 	}
 	return true, nil
+}
+
+// checkDatasets refuses a Dataset node that names a Dataset which does not exist.
+func (c workflowCatalog) checkDatasets(nodes []workflow.Node) error {
+	for _, node := range nodes {
+		// A new Dataset node has no Dataset chosen yet.
+		if node.DatasetID == "" {
+			continue
+		}
+		var one int
+		// Keeps the Dataset until the Workflow write commits; a Dataset delete takes FOR UPDATE.
+		err := c.tx.QueryRow(c.ctx, `SELECT 1 FROM datasets WHERE id = $1 FOR KEY SHARE`, node.DatasetID).Scan(&one)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return workflow.ErrInvalid
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func workflowValidationStatus(err error) (int, string) {
