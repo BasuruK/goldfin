@@ -192,6 +192,8 @@ describe('Workflow validation messages', () => {
     const invalid: [WorkflowNodeDraft, string][] = [
       [ocr, 'Connect Dataset to OCR.'],
       [{ ...wired, connectorId: 'c-rest' }, 'Dataset connects only to OCR or LLM nodes.'],
+      // The API refuses a REST node beside a Document source even when nothing feeds it.
+      [{ ...ocr, connectorId: 'c-rest' }, 'Dataset connects only to OCR or LLM nodes.'],
       [{ ...display, inputNodeIds: ['ds'] }, 'Dataset connects only to OCR or LLM nodes.']
     ];
     for (const [node, message] of invalid) {
