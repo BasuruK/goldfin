@@ -1,4 +1,5 @@
 import { listConnectors, type SavedConnector } from '../connectors/api.ts';
+import { listDatasets, type DatasetSummary } from '../datasets/api.ts';
 import { enabledModelIds, pickModelId } from '../llm/api.ts';
 import { listPrompts, type SavedPrompt } from '../prompts/api.ts';
 import {
@@ -50,6 +51,9 @@ export interface GraphEditorState {
   connectorsState: 'idle' | 'loading' | 'loaded' | 'failed';
   prompts: SavedPrompt[];
   promptsState: 'idle' | 'loading' | 'loaded' | 'failed';
+  datasets: DatasetSummary[];
+  datasetsState: 'idle' | 'loading' | 'loaded' | 'failed';
+  datasetsError: string;
   selectedNodeId: string | null;
   saving: boolean;
   saveError: string;
@@ -71,6 +75,9 @@ export const graphEditorStore = $state<GraphEditorState>({
   connectorsState: 'idle',
   prompts: [],
   promptsState: 'idle',
+  datasets: [],
+  datasetsState: 'idle',
+  datasetsError: '',
   selectedNodeId: null,
   saving: false,
   saveError: '',
@@ -85,6 +92,7 @@ export const graphEditorStore = $state<GraphEditorState>({
 let checkOperation = 0;
 let undo: WorkflowDraft[] = [];
 let loadOperation = 0;
+let datasetsOperation = 0;
 let saveOperation = 0;
 let saveTimer: ReturnType<typeof setTimeout> | undefined;
 let saveQueued = false;
@@ -215,6 +223,29 @@ export function disposeGraphEditor(): void {
   });
 }
 
+/** Loads apart from the Node Graph, so a failure here leaves the graph and its saved choice open. */
+export async function loadGraphDatasets(): Promise<void> {
+  const operation = ++datasetsOperation;
+  graphEditorStore.datasets = [];
+  graphEditorStore.datasetsState = 'loading';
+  try {
+    const datasets = await listDatasets();
+    if (operation !== datasetsOperation) return;
+    graphEditorStore.datasets = datasets;
+    graphEditorStore.datasetsState = 'loaded';
+  } catch (error) {
+    if (operation !== datasetsOperation) return;
+    graphEditorStore.datasetsState = 'failed';
+    graphEditorStore.datasetsError = messageFor(error, 'Could not load Datasets. Try again.');
+  }
+}
+
+/** A chosen Dataset that the loaded list does not hold. The server refuses to save such a node. */
+export function isDatasetUnlisted({ datasetId }: WorkflowNodeDraft): boolean {
+  if (!datasetId || graphEditorStore.datasetsState !== 'loaded') return false;
+  return !graphEditorStore.datasets.some((dataset) => dataset.id === datasetId);
+}
+
 export async function loadGraphEditor(workflowId: string): Promise<void> {
   invalidateChecks();
   graphEditorStore.samples = {};
@@ -229,6 +260,7 @@ export async function loadGraphEditor(workflowId: string): Promise<void> {
     graphEditorStore.workflowId = workflowId;
   });
   if (operation !== loadOperation) return;
+  void loadGraphDatasets();
   try {
     const [graph, connectors, prompts, graphs] = await Promise.all([
       getWorkflow(workflowId),
@@ -540,7 +572,8 @@ function configurationError(
   const connector = connectorById(node.connectorId);
   const problem = sourceInputError(source, node, connector);
   if (problem) return problem;
-  if (isDocumentSource(node)) return missingDatasetError(node);
+  if (isDocumentSource(node))
+    return isDatasetUnlisted(node) ? 'Choose a Dataset' : missingDatasetError(node);
   if (node.operation) return node.inputNodeIds.length === 1 ? null : 'Connect one input';
   return connectorError(node, connector);
 }
