@@ -179,23 +179,13 @@ func (s *server) removeDataset(ctx context.Context, id string) (graphs []string,
 		if err := tx.QueryRow(ctx, `SELECT id FROM datasets WHERE id = $1 FOR UPDATE`, id).Scan(&found); err != nil {
 			return err
 		}
+		// ponytail: a Dataset an active Run uses is not refused; Runs do not exist yet (ADR 0017).
 		graphs, err = referencingWorkflows(ctx, tx, "datasetId", id)
 		if err != nil || len(graphs) > 0 {
 			return err
 		}
-		rows, err := tx.Query(ctx, `SELECT id FROM dataset_documents WHERE dataset_id = $1`, id)
-		if err != nil {
+		if err := s.eraseDocuments(ctx, tx, id); err != nil {
 			return err
-		}
-		documentIDs, err := pgx.CollectRows(rows, pgx.RowTo[string])
-		if err != nil {
-			return err
-		}
-		// ponytail: a Dataset an active Run uses is not refused; Runs do not exist yet (ADR 0017).
-		for _, documentID := range documentIDs {
-			if err := s.store.Delete(ctx, documentID); err != nil {
-				return err
-			}
 		}
 		if _, err := tx.Exec(ctx, `DELETE FROM dataset_documents WHERE dataset_id = $1`, id); err != nil {
 			return err
@@ -204,6 +194,24 @@ func (s *server) removeDataset(ctx context.Context, id string) (graphs []string,
 		return err
 	})
 	return graphs, err
+}
+
+// eraseDocuments deletes the bytes of every Document the Dataset holds; the rows stay.
+func (s *server) eraseDocuments(ctx context.Context, tx pgx.Tx, datasetID string) error {
+	rows, err := tx.Query(ctx, `SELECT id FROM dataset_documents WHERE dataset_id = $1`, datasetID)
+	if err != nil {
+		return err
+	}
+	documentIDs, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return err
+	}
+	for _, documentID := range documentIDs {
+		if err := s.store.Delete(ctx, documentID); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func decodeDatasetName(w http.ResponseWriter, r *http.Request) (string, bool) {
