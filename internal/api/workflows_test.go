@@ -459,12 +459,26 @@ func TestAPIRefusesANodeGraphThatNamesAMissingDataset(t *testing.T) {
 	path := "/api/v1/workflows/" + graph.ID
 	wantMessage(t, request(t, handler, http.MethodPost, "/api/v1/workflows", datasetGraph("Broken", "missing")), http.StatusBadRequest, "Invalid Workflow.")
 	wantMessage(t, request(t, handler, http.MethodPut, path, datasetGraph("New", "missing")), http.StatusBadRequest, "Invalid Workflow.")
+	// The Dataset node is checked wherever it sits in the saved list.
+	ocrID, _, _ := seedOCRAndLLM(t, handler)
+	last := `{"name":"Broken","nodes":[{"id":"o","name":"OCR","connectorId":"` + ocrID + `","inputNodeIds":["s"]},
+		{"id":"s","name":"Source","operation":"dataset","datasetId":"missing"}]}`
+	wantMessage(t, request(t, handler, http.MethodPost, "/api/v1/workflows", last), http.StatusBadRequest, "Invalid Workflow.")
 	saveGraph(t, handler, datasetGraph("Daily", createDataset(t, handler, "Invoices").ID))
 
 	res := request(t, handler, http.MethodGet, "/api/v1/workflows", "")
 	if res.Code != http.StatusOK || strings.Contains(res.Body.String(), "missing") || strings.Contains(res.Body.String(), "Broken") {
 		t.Fatalf("a refused save was kept: %d %s", res.Code, res.Body)
 	}
+}
+
+func TestAPIReportsADatasetItCannotLookUpAsAnOutageNotAnInvalidNodeGraph(t *testing.T) {
+	handler, pool, _ := newAPI(t)
+	if _, err := pool.Exec(t.Context(), "ALTER TABLE datasets RENAME TO unreachable"); err != nil {
+		t.Fatal(err)
+	}
+	res := request(t, handler, http.MethodPost, "/api/v1/workflows", datasetGraph("Daily", "d1"))
+	wantMessage(t, res, http.StatusServiceUnavailable, "Could not validate the Workflow.")
 }
 
 func TestCheckTOONReturnsOnlyInvalidSampleIDs(t *testing.T) {
