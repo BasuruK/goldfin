@@ -55,6 +55,7 @@ type Ports struct {
 
 const (
 	File    = "file"
+	Dataset = "dataset"
 	Convert = "toon-json"
 	Display = "display"
 )
@@ -73,6 +74,10 @@ type Node struct {
 	PromptID     string           `json:"promptId,omitempty"`
 	InputNodeIDs []string         `json:"inputNodeIds"`
 	Position     *Position        `json:"position,omitempty"`
+
+	// DatasetID and FailOnRateLimit belong to a Dataset node. A missing FailOnRateLimit means retry on rate limits.
+	DatasetID       string `json:"datasetId,omitempty"`
+	FailOnRateLimit bool   `json:"failOnRateLimit,omitempty"`
 }
 
 // MarshalJSON always emits inputNodeIds as a JSON array, never null.
@@ -242,9 +247,9 @@ func validate(g Graph, catalog Catalog) (Graph, []string, error) {
 	if err := validateSettings(normalized, byID); err != nil {
 		return Graph{}, nil, err
 	}
-	fileID := FileNodeID(normalized)
+	sourceID := SourceNodeID(normalized)
 	for _, node := range normalized {
-		if err := validateNode(node, catalog, fileID); err != nil {
+		if err := validateNode(node, catalog, sourceID); err != nil {
 			return Graph{}, nil, err
 		}
 	}
@@ -255,7 +260,7 @@ func validate(g Graph, catalog Catalog) (Graph, []string, error) {
 	return Graph{Name: name, Nodes: normalized}, out, nil
 }
 
-func validateNode(node Node, catalog Catalog, fileID string) error {
+func validateNode(node Node, catalog Catalog, sourceID string) error {
 	if node.Operation != "" {
 		return nil
 	}
@@ -273,11 +278,11 @@ func validateNode(node Node, catalog Catalog, fileID string) error {
 	if err := validateConnectorFields(role, info.ProviderType, node.ModelID, node.PromptID, node.ConnectorID, catalog); err != nil {
 		return err
 	}
-	return validateInputs(info, node.InputNodeIDs, fileID)
+	return validateInputs(info, node.InputNodeIDs, sourceID)
 }
 
 func normalizeNode(node Node) (Node, error) {
-	for _, raw := range []string{node.ID, node.Name, node.ConnectorID, node.ModelID, node.PromptID} {
+	for _, raw := range []string{node.ID, node.Name, node.ConnectorID, node.ModelID, node.PromptID, node.DatasetID} {
 		if strings.ContainsRune(raw, 0) {
 			return Node{}, ErrInvalid
 		}
@@ -295,6 +300,7 @@ func normalizeNode(node Node) (Node, error) {
 	}
 	return Node{
 		Operation: node.Operation, Format: node.Format, DisplayID: node.DisplayID, Inactive: node.Inactive, Ports: node.Ports,
+		DatasetID: strings.TrimSpace(node.DatasetID), FailOnRateLimit: node.FailOnRateLimit,
 		ID:           strings.TrimSpace(node.ID),
 		Name:         strings.TrimSpace(node.Name),
 		ConnectorID:  strings.TrimSpace(node.ConnectorID),
@@ -391,15 +397,15 @@ func validateConnectorFields(role nodeRole, providerType, modelID, promptID, con
 	return nil
 }
 
-func validateInputs(info ConnectorInfo, inputs []string, fileID string) error {
+func validateInputs(info ConnectorInfo, inputs []string, sourceID string) error {
 	if info.Kind() == KindLLM {
 		if len(inputs) == 0 {
 			return ErrInvalid
 		}
 		return nil
 	}
-	if info.Kind() == KindOCR && fileID != "" {
-		if len(inputs) != 1 || inputs[0] != fileID {
+	if info.Kind() == KindOCR && sourceID != "" {
+		if len(inputs) != 1 || inputs[0] != sourceID {
 			return ErrInvalid
 		}
 	} else if len(inputs) != 0 {

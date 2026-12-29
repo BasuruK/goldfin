@@ -6,24 +6,29 @@ func validSide(s string) bool {
 	return s == "left" || s == "right" || s == "top" || s == "bottom"
 }
 
-// FileNodeID returns the explicit Document source, or "" for legacy Workflows.
-func FileNodeID(nodes []Node) string {
+// SourceNodeID returns the explicit Document source, a File or Dataset node, or "" for legacy Workflows.
+func SourceNodeID(nodes []Node) string {
 	for _, n := range nodes {
-		if n.Operation == File {
+		if isSource(n.Operation) {
 			return n.ID
 		}
 	}
 	return ""
 }
 
+func isSource(operation string) bool {
+	return operation == File || operation == Dataset
+}
+
 func validateSettings(nodes []Node, byID map[string]int) error {
 	displays := make(map[int]bool)
-	fileID := FileNodeID(nodes)
+	sourceID := SourceNodeID(nodes)
 	for _, n := range nodes {
 		if err := validateNodeSettings(n, displays); err != nil {
 			return err
 		}
-		if fileID != "" && n.ID != fileID && len(n.InputNodeIDs) == 0 {
+		// Only the source starts a graph, so a second File or Dataset node is refused here.
+		if sourceID != "" && n.ID != sourceID && len(n.InputNodeIDs) == 0 {
 			return ErrInvalid
 		}
 		if err := validateNodeReferences(n, nodes, byID); err != nil {
@@ -40,8 +45,11 @@ func validateNodeSettings(n Node, displays map[int]bool) error {
 	if err := validateOperationFields(n); err != nil {
 		return err
 	}
+	if n.Operation != Dataset && (n.DatasetID != "" || n.FailOnRateLimit) {
+		return ErrInvalid
+	}
 	switch n.Operation {
-	case File, Display, Convert:
+	case File, Dataset, Display, Convert:
 	case "":
 		if err := validateFormat(n.Format); err != nil {
 			return err
@@ -71,7 +79,7 @@ func validateOperationFields(n Node) error {
 		return nil
 	}
 	inputs := 1
-	if n.Operation == File {
+	if isSource(n.Operation) {
 		inputs = 0
 	}
 	if n.ConnectorID != "" || n.ModelID != "" || n.PromptID != "" || n.Format != "" || len(n.InputNodeIDs) != inputs {
@@ -102,7 +110,7 @@ func validateNodeReferences(n Node, nodes []Node, byID map[string]int) error {
 		if !ok || nodes[i].Operation == Display {
 			return ErrInvalid
 		}
-		if n.Operation != "" && nodes[i].Operation == File {
+		if n.Operation != "" && isSource(nodes[i].Operation) {
 			return ErrInvalid
 		}
 		if n.Operation == Convert && nodes[i].Format != "toon" {

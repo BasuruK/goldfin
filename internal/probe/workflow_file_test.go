@@ -175,3 +175,34 @@ func TestWorkflowFileDOCXReachesOnlyOCR(t *testing.T) {
 		t.Fatalf("probe: %d %s", rec.Code, rec.Body.String())
 	}
 }
+
+func TestWorkflowDatasetNodeSavesButIsNotProbedYet(t *testing.T) {
+	h, pool := newHandlerWithPool(t, roundTripFunc(func(*http.Request) (*http.Response, error) {
+		t.Error("provider called for a graph that starts from a Dataset node")
+		return response(http.StatusBadRequest, nil), nil
+	}))
+	ocr := strings.Replace(fileOCR(t, h), `["f"]`, `["s"]`, 1)
+	// A new Dataset node has no Dataset chosen yet.
+	for name, setting := range map[string]string{"daily": `"datasetId":"d1",`, "new": ""} {
+		graphID := createWorkflow(t, h, `{"name":"`+name+`","nodes":[{"id":"s","name":"Invoices","operation":"dataset",`+setting+`"inputNodeIds":[]},`+ocr+`]}`)
+		if _, err := pool.Exec(t.Context(), `INSERT INTO saved_workflows(id,name,graph_id) VALUES ($1,$1,$2)`, name, graphID); err != nil {
+			t.Fatal(err)
+		}
+		// Both the Node Graph route and the saved Workflow route run a Probe.
+		for _, path := range []string{"/api/v1/workflows/" + graphID + "/probe", "/api/v1/saved-workflows/" + name + "/probe"} {
+			req := workflowProbeRequest(t, graphID, syntheticPDFDocument(), "application/pdf")
+			req.URL.Path = path
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, req)
+			const want = `{"message":"Probing a Workflow that starts from a Dataset node is not available yet."}`
+			if rec.Code != http.StatusConflict || strings.TrimSpace(rec.Body.String()) != want {
+				t.Fatalf("%s: %d %s", path, rec.Code, rec.Body.String())
+			}
+		}
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/v1/saved-workflows/"+name+"/probe", nil))
+		if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != `{"probe":null}` {
+			t.Fatalf("a refused Probe was kept: %d %s", rec.Code, rec.Body.String())
+		}
+	}
+}
