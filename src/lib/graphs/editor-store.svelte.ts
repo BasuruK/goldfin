@@ -458,7 +458,13 @@ function addOperation(
   operation: NonNullable<WorkflowNodeDraft['operation']>
 ): void {
   const id = Math.max(0, ...draft.nodes.map((node) => node.displayId ?? 0)) + 1;
-  const name = { display: 'Display', 'toon-json': 'TOON → JSON', file: 'File' }[operation];
+  const names = {
+    display: 'Display',
+    'toon-json': 'TOON → JSON',
+    file: 'File',
+    dataset: 'Dataset'
+  };
+  const name = names[operation];
   const node: WorkflowNodeDraft = { ...createBlankNode(existingNodeNames(), name), operation };
   if (operation === 'display') node.displayId = id;
   appendNode(draft, node);

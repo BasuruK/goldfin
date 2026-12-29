@@ -9,14 +9,17 @@ export interface WorkflowDraft {
 export function draftFingerprint(draft: WorkflowDraft): string {
   return JSON.stringify({
     name: draft.name.trim(),
-    nodes: draft.nodes.map((node) => ({
+    // Rebuilt at the end so an unset Dataset setting reads the same as one never written.
+    nodes: draft.nodes.map(({ datasetId, failOnRateLimit, ...node }) => ({
       ...node,
       name: node.name.trim(),
       connectorId: node.connectorId,
       modelId: node.modelId.trim(),
       promptId: node.promptId.trim(),
       inputNodeIds: [...node.inputNodeIds],
-      ...(node.position ? { position: { x: node.position.x, y: node.position.y } } : {})
+      ...(node.position ? { position: { x: node.position.x, y: node.position.y } } : {}),
+      datasetId: datasetId?.trim() || undefined,
+      failOnRateLimit: failOnRateLimit || undefined
     }))
   });
 }
