@@ -8,9 +8,11 @@
     SvelteFlow,
     type Connection,
     type Edge,
-    type Node
+    type Node,
+    type NodeChangeset
   } from '@xyflow/svelte';
   import '@xyflow/svelte/dist/base.css';
+  import { untrack } from 'svelte';
   import FitGraph from './FitGraph.svelte';
   import GraphEdgeView from './GraphEdgeView.svelte';
   import { isSide, type Ports } from './graph-model.ts';
@@ -57,7 +59,7 @@
     editable?: boolean;
     label?: string;
     connectRefusal?: (sourceId: string, targetId: string) => string | null;
-    onposition?: (nodeId: string, position: GraphPosition) => void;
+    onposition?: (nodeId: string, position: GraphPosition, byKey: boolean) => void;
     onconnect?: (sourceId: string, targetId: string, ports: Ports) => void;
     ondisconnect?: (sourceId: string, targetId: string) => void;
     onremovenodes?: (nodeIds: string[]) => void;
@@ -69,6 +71,27 @@
   const edgeTypes = { wire: GraphEdgeView };
 
   type CanvasNode = Node<GraphNodeCardData, 'graph'>;
+
+  // The node a clicked or pressed port is on; Svelte Flow waits there for the second port.
+  let pendingFrom = $state<string | null>(null);
+
+  function startClickConnect(_event: unknown, { nodeId }: { nodeId: string | null }): void {
+    connectionHint = '';
+    pendingFrom = nodes.find((node) => node.id === nodeId)?.name.trim() || 'Unnamed';
+  }
+
+  function endClickConnect(): void {
+    pendingFrom = null;
+  }
+
+  // Rebuilt nodes drop Svelte Flow's selection, which the arrow and delete keys act on.
+  let pickedId = $state<string | null>(null);
+
+  // A pick ends when the panel moves on, which Undo, add and remove do without a canvas event.
+  $effect.pre(() => {
+    const shown = selectedId;
+    if (untrack(() => pickedId) !== shown) pickedId = null;
+  });
 
   function badgeFor(node: GraphNode): string {
     const operation = operationLabel(node);
@@ -96,6 +119,7 @@
           id: node.id,
           type: 'graph' as const,
           position,
+          selected: pickedId === node.id && selectedId === node.id,
           width: GRAPH_NODE_WIDTH,
           height: GRAPH_NODE_HEIGHT,
           sourcePosition: Position.Bottom,
@@ -166,6 +190,41 @@
     });
   }
 
+  // The node under the pointer; an arrow key moves a node without ever dragging it.
+  let draggedId: string | null = null;
+
+  /** A finished drag and an arrow key both arrive here; a drag stop alone misses the keys. */
+  function handleMove(id: string, dragging: boolean, position?: GraphPosition): void {
+    if (dragging) {
+      draggedId = id;
+    } else if (position) {
+      // A drag selects a node the panel may not show; that pick ends with the drag.
+      if (pickedId !== selectedId) pickedId = null;
+      onposition?.(id, position, draggedId !== id);
+      draggedId = null;
+    }
+  }
+
+  function handleNodeChanges(changes: NodeChangeset): void {
+    for (const change of changes) {
+      if (change.type === 'select' && change.selected) pickedId = change.id;
+      else if (change.type === 'select' && pickedId === change.id) pickedId = null;
+      else if (change.type === 'position')
+        handleMove(change.id, Boolean(change.dragging), change.position);
+    }
+  }
+
+  // Svelte Flow selects a node frame on Enter or Space; the panel follows, so the pick holds.
+  function showFrameNode({ key, target }: KeyboardEvent): void {
+    if (!editable || (key !== 'Enter' && key !== ' ') || !(target instanceof HTMLElement)) return;
+    if (target.matches('.svelte-flow__node')) onselect?.(target.dataset.id ?? '');
+  }
+
+  // Svelte Flow hears the delete key on window; a press elsewhere on the page deletes nothing.
+  function deleteFromCanvas(): Promise<boolean> {
+    return Promise.resolve(Boolean(document.activeElement?.closest('.graph-canvas')));
+  }
+
   function handleDelete({
     nodes: removedNodes,
     edges: removedEdges
@@ -188,8 +247,13 @@
   </p>
 {:else}
   <div class="graph-canvas" class:editable role="group" aria-label={label}>
-    {#if editable && connectionHint}
-      <p class="graph-connect-hint" role="status">{connectionHint}</p>
+    {#if editable && (connectionHint || pendingFrom !== null)}
+      <div class="graph-connect-hint" role="status">
+        {#if connectionHint}<span>{connectionHint}</span>{/if}
+        {#if pendingFrom !== null}
+          <span class="pending">Connecting from {pendingFrom}. Choose a port on another node.</span>
+        {/if}
+      </div>
     {/if}
     {#key fitViewKey}
       <SvelteFlow
@@ -215,9 +279,12 @@
         preventScrolling
         {isValidConnection}
         onbeforeconnect={handleConnect}
-        onnodedragstop={({ nodes: moved }) => {
-          for (const node of moved) onposition?.(node.id, node.position);
-        }}
+        onclickconnectstart={startClickConnect}
+        onclickconnectend={endClickConnect}
+        oninit={endClickConnect}
+        onnodeschange={handleNodeChanges}
+        onbeforedelete={deleteFromCanvas}
+        onkeydown={showFrameNode}
         ondelete={editable ? handleDelete : undefined}
       >
         <Controls
@@ -272,7 +339,6 @@
     z-index: 2;
     inset-inline: 12px;
     inset-block-start: 8px;
-    margin: 0;
     padding: 6px 10px;
     border-radius: 6px;
     background: var(--uhead);
@@ -280,6 +346,12 @@
     font: 500 12px var(--font-ui);
     color: var(--warn);
     pointer-events: none;
+  }
+  .graph-connect-hint span {
+    display: block;
+  }
+  .graph-connect-hint .pending {
+    color: var(--ufg2);
   }
   /* A read-only canvas keeps its handles measurable for edges but invisible. */
   .graph-canvas:not(.editable) :global(.svelte-flow__handle) {

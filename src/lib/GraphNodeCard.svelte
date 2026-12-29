@@ -14,10 +14,25 @@
           ? 'branch'
           : 'file'
   );
+
+  // Svelte Flow connects two clicked ports but leaves them out of the keyboard.
+  function pressPort(event: KeyboardEvent & { currentTarget: HTMLElement }) {
+    if (event.key !== 'Enter' && event.key !== ' ') return;
+    event.preventDefault();
+    event.stopPropagation();
+    event.currentTarget.click();
+  }
 </script>
 
 {#each Object.values(Position) as position (position)}
-  <Handle id={position} type="source" {position} />
+  <Handle
+    id={position}
+    type="source"
+    {position}
+    {...data.remove
+      ? { tabindex: 0, 'aria-label': `${data.name} ${position} port`, onkeydown: pressPort }
+      : {}}
+  />
 {/each}
 {#if data.onstatus}
   <ContextMenu.Root>
