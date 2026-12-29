@@ -394,6 +394,7 @@ test('a failed Dataset list keeps the saved choice and can be retried', async ({
   await panel(page).getByRole('button', { name: 'Retry', exact: true }).click();
   await expect(datasetSelect(page)).toHaveText('Invoices');
   await expect(panel(page).getByRole('alert')).toHaveCount(0);
+  await expect(card(page, 'Dataset')).toContainText('Invoices · 48 Documents');
 });
 
 test('a chosen Dataset that is not listed is reported and kept', async ({ page }) => {
@@ -436,4 +437,27 @@ test('the Sample tab does not offer a Dataset node an upstream sample', async ({
     panel(page).getByText('Check paths checks wiring without a Document.')
   ).toBeVisible();
   await expect(panel(page).getByText('Uses the upstream sample.')).toHaveCount(0);
+});
+
+test('the Dataset node shows the chosen Dataset and its Document count', async ({ page }) => {
+  await openGraph(page, CHOSEN);
+  const node = card(page, 'Dataset');
+  await expect(node).toContainText('Invoices · 48 Documents');
+  await expect(node).toHaveAccessibleName(/, Invoices · 48 Documents/);
+  await datasetSelect(page).click();
+  await page.getByRole('option', { name: 'Receipts' }).click();
+  await expect(node).toContainText('Receipts · 1 Document');
+  await expect(node).not.toContainText('Documents');
+  await undoButton(page).click();
+  await expect(node).toContainText('Invoices · 48 Documents');
+});
+
+test('a long Dataset name is cut short on the node and its count stays in view', async ({
+  page
+}) => {
+  const name = 'Invoices from northern European suppliers, scanned with handwriting';
+  await openGraph(page, CHOSEN, () => [{ ...INVOICES, name, documentCount: 200 }]);
+  const node = card(page, 'Dataset');
+  await expect(node.getByText('· 200 Documents')).toBeInViewport({ ratio: 1 });
+  await expect(node.getByTitle(`${name} · 200 Documents`)).toBeVisible();
 });

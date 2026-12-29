@@ -76,6 +76,12 @@
     </span>
     <span class="graph-node-kind">{data.badge} {data.detail}</span>
     <span class="graph-node-name">{data.name}</span>
+    {#if data.dataset}
+      <!-- Two parts, so a long name is cut short and the count stays in view. -->
+      <span class="graph-node-dataset" title={data.dataset.name + ' · ' + data.dataset.count}>
+        <span>{data.dataset.name}</span><span>{' · ' + data.dataset.count}</span>
+      </span>
+    {/if}
     {#if data.outcome}
       <span class="graph-node-status" data-tone={data.outcome.tone}>{data.outcome.text}</span>
     {:else if data.onchoosefile}
@@ -153,6 +159,18 @@
   }
   .graph-node-name {
     font: 600 13px/18px var(--font-ui);
+  }
+  .graph-node:has(.graph-node-dataset) .node-icon {
+    grid-row-end: span 4;
+  }
+  .graph-node-dataset {
+    display: flex;
+    font: 500 11px/15px var(--font-ui);
+    color: var(--ufg2);
+  }
+  .graph-node-dataset span + span {
+    flex: none;
+    white-space: pre;
   }
   .graph-node-kind,
   .graph-node-status {
