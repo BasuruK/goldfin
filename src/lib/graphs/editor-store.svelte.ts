@@ -314,7 +314,12 @@ export function setGraphNodePosition(nodeId: string, position: GraphPosition, by
 export function addGraphNodeFromConnector(connectorId: string): void {
   const draft = graphEditorStore.draft;
   if (!draft || !connectorId) return;
-  if (connectorId === 'file' || connectorId === 'display' || connectorId === 'toon-json') {
+  if (
+    connectorId === 'file' ||
+    connectorId === 'dataset' ||
+    connectorId === 'display' ||
+    connectorId === 'toon-json'
+  ) {
     addOperation(draft, connectorId);
     return;
   }
@@ -481,7 +486,7 @@ function appendNode(draft: WorkflowDraft, node: WorkflowNodeDraft): void {
   const anchor = draft.nodes.find(
     (entry) => entry.id === graphEditorStore.selectedNodeId
   )?.position;
-  const offset = node.operation === 'file' ? -1 : 1;
+  const offset = isDocumentSource(node) ? -1 : 1;
   const x = anchor ? anchor.x + offset * (GRAPH_NODE_WIDTH + 84) : 0;
   let y = anchor?.y ?? 0;
   const occupied = draft.nodes.flatMap((entry) => (entry.position ? [entry.position] : []));
