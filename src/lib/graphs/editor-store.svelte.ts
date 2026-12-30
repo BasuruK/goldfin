@@ -5,8 +5,11 @@ import {
   connectNodes,
   connectionRefusal,
   disconnectEdge,
-  fileInputError,
-  removeNodeFromGraph
+  isDocumentSource,
+  keepSourceInput,
+  missingDatasetError,
+  removeNodeFromGraph,
+  sourceInputError
 } from '../graph-connection.ts';
 import {
   badgeForConnector,
@@ -124,14 +127,9 @@ function syncNodeForConnector(node: WorkflowNodeDraft): WorkflowNodeDraft {
   return { ...node, modelId: '', promptId: '', inputNodeIds: [] };
 }
 
-// OCR keeps only a File input, with that wire's ports.
 function documentNode(node: WorkflowNodeDraft, modelId: string): WorkflowNodeDraft {
-  const fileId = graphEditorStore.draft?.nodes.find((entry) => entry.operation === 'file')?.id;
-  const keep = fileId && node.inputNodeIds.includes(fileId) ? fileId : '';
-  const next = { ...node, modelId, promptId: '', inputNodeIds: keep ? [keep] : [] };
-  const port = keep ? node.ports?.[keep] : undefined;
-  if (port) next.ports = { [keep]: port };
-  else delete next.ports;
+  const wired = keepSourceInput(graphEditorStore.draft?.nodes ?? [], node);
+  const next = { ...wired, modelId, promptId: '' };
   delete next.format;
   return next;
 }
@@ -523,12 +521,12 @@ export function setSample(nodeId: string, sample: string): void {
 
 function configurationError(
   node: WorkflowNodeDraft,
-  file: WorkflowNodeDraft | undefined
+  source: WorkflowNodeDraft | undefined
 ): string | null {
   const connector = connectorById(node.connectorId);
-  const problem = fileInputError(file, node, connector);
+  const problem = sourceInputError(source, node, connector);
   if (problem) return problem;
-  if (node.operation === 'file') return null;
+  if (isDocumentSource(node)) return missingDatasetError(node);
   if (node.operation) return node.inputNodeIds.length === 1 ? null : 'Connect one input';
   return connectorError(node, connector);
 }
@@ -578,9 +576,9 @@ function nodeCheck(
   node: WorkflowNodeDraft,
   nodes: Record<string, WorkflowNodeDraft>,
   invalid: Set<string>,
-  file: WorkflowNodeDraft | undefined
+  source: WorkflowNodeDraft | undefined
 ): GraphNodeOutcome {
-  const problem = nameError(node, nodes) ?? configurationError(node, file);
+  const problem = nameError(node, nodes) ?? configurationError(node, source);
   if (problem) return { tone: 'bad', text: problem };
   if (node.inputNodeIds.some((id) => graphEditorStore.checks[id]?.tone !== 'ok')) {
     return { tone: 'warn', text: 'Blocked upstream' };
@@ -599,14 +597,14 @@ export async function checkPaths(): Promise<void> {
   const operation = checkOperation;
   graphEditorStore.checking = true;
   const nodes = Object.fromEntries(draft.nodes.map((node) => [node.id, node]));
-  const file = draft.nodes.find((node) => node.operation === 'file');
+  const source = draft.nodes.find(isDocumentSource);
   const samples = draft.nodes.filter((node) => node.format === 'toon');
   try {
     const invalid = await checkToonSamples(samples.map((node) => [node.id, sampleFor(node)]));
     if (operation !== checkOperation) return;
     for (const id of layeredLayout(draft.nodes).flat()) {
       const node = nodes[id];
-      if (node) graphEditorStore.checks[id] = nodeCheck(node, nodes, invalid, file);
+      if (node) graphEditorStore.checks[id] = nodeCheck(node, nodes, invalid, source);
     }
     const passed = Object.values(graphEditorStore.checks).filter(
       (check) => check.tone === 'ok'

@@ -4,6 +4,7 @@ import {
   connectNodes,
   connectionRefusal,
   disconnectEdge,
+  keepSourceInput,
   removeNodeFromGraph
 } from '../../src/lib/graph-connection.ts';
 import { operationLabel, type GraphNode } from '../../src/lib/graph-model.ts';
@@ -104,6 +105,52 @@ test('File can feed OCR and LLM nodes, accepts no input and cannot feed other op
     connectionRefusal(wired, 'extract', 'ocr', provider),
     'OCR nodes cannot take upstream inputs.'
   );
+});
+
+test('a Dataset node connects wherever a File node does and accepts no input', () => {
+  const dataset: GraphNode = { ...convert, operation: 'dataset', id: 'ds' };
+  const ocr = { ...source, id: 'ocr', connectorId: 'ocr' };
+  const rest = { ...source, id: 'rest', connectorId: 'rest' };
+  const provider = (id: string) => {
+    if (id === 'ocr') return { providerType: 'azure_document_intelligence' };
+    if (id === 'llm') return { providerType: 'openai' };
+    if (id === 'rest') return { providerType: 'web_request' };
+    return undefined;
+  };
+  const nodes = [dataset, source, ocr, rest, display, convert];
+  assert.equal(connectionRefusal(nodes, 'ds', 'ocr', provider), null);
+  assert.equal(connectionRefusal(nodes, 'ds', 'extract', provider), null);
+  assert.equal(
+    connectionRefusal(nodes, 'extract', 'ds', provider),
+    'Dataset cannot take an input.'
+  );
+  for (const target of ['display', 'convert', 'rest']) {
+    assert.equal(
+      connectionRefusal(nodes, 'ds', target, provider),
+      'Dataset connects only to OCR or LLM nodes.'
+    );
+  }
+});
+
+test('a node changing to OCR keeps only its Document source wire and that wire ports', () => {
+  const ports = { source: 'right', target: 'left' } as const;
+  for (const operation of ['file', 'dataset'] as const) {
+    const input: GraphNode = { ...convert, id: 'input', operation };
+    const node = {
+      ...source,
+      inputNodeIds: ['other', 'input'],
+      ports: { other: ports, input: ports }
+    };
+    const kept = keepSourceInput([source, input], node);
+    assert.deepEqual(kept.inputNodeIds, ['input']);
+    assert.deepEqual(kept.ports, { input: ports });
+  }
+  const unsourced = keepSourceInput([source], {
+    ...source,
+    inputNodeIds: ['other'],
+    ports: { other: ports }
+  });
+  assert.deepEqual(unsourced, { ...source, inputNodeIds: [] });
 });
 
 test('File, Display and TOON conversion use the same badge in each editor', () => {
