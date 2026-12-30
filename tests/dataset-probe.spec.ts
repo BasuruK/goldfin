@@ -167,13 +167,13 @@ test('lists the Documents instead of the upload control and Probes the chosen on
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('Enter');
   // The closed control still says which of the two same-named Documents is chosen.
-  await expect(picker(page)).toContainText(/invoice\.pdf · ID (0a1b2c3d|9f8e7d6c)/);
+  await expect(picker(page)).toContainText('invoice.pdf · ID 9f8e7d6c');
   await expect(runButton(page)).toBeEnabled();
   await page.keyboard.press('ControlOrMeta+Enter');
 
   await expect(page.getByRole('region', { name: 'Result column' })).toContainText('Known OCR text');
   assert.equal(bodies.length, 1);
-  assert.match(bodies[0] ?? '', /name="documentId"\r\n\r\n(0a1b2c3d|9f8e7d6c)-/);
+  assert.match(bodies[0] ?? '', /name="documentId"\r\n\r\n9f8e7d6c-/);
   assert.doesNotMatch(bodies[0] ?? '', /name="document"/);
 });
 
@@ -263,6 +263,7 @@ test('shows loading, then a failure that Retry recovers from', async ({ page }) 
   await expect(panel(page).getByRole('alert')).toHaveText('Dataset not found.');
   await panel(page).getByRole('button', { name: 'Retry' }).press('Enter');
   await expect(picker(page)).toContainText('Choose a Document');
+  await expect(picker(page)).toBeFocused();
   await expect(panel(page).getByRole('alert')).toHaveCount(0);
 });
 
