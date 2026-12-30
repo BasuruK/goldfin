@@ -18,6 +18,7 @@ import {
   requestJson,
   requestNoContent
 } from '../request-core.ts';
+import { datasetSettings } from './draft.ts';
 
 const WORKFLOWS_PATH = '/api/v1/workflows';
 const SAVED_WORKFLOWS_PATH = '/api/v1/saved-workflows';
@@ -130,13 +131,30 @@ function parseFormat(value: unknown) {
   return value;
 }
 
+function parseOperation(value: unknown) {
+  if (value !== 'toon-json' && value !== 'display' && value !== 'file' && value !== 'dataset')
+    throw malformed();
+  return value;
+}
+
+function parseDatasetSettings({ datasetId, failOnRateLimit }: Record<string, unknown>) {
+  const settings: Pick<NodeSettings, 'datasetId' | 'failOnRateLimit'> = {};
+  if (datasetId !== undefined) {
+    if (typeof datasetId !== 'string') throw malformed();
+    settings.datasetId = datasetId;
+  }
+  if (failOnRateLimit !== undefined) {
+    if (typeof failOnRateLimit !== 'boolean') throw malformed();
+    settings.failOnRateLimit = failOnRateLimit;
+  }
+  return settings;
+}
+
 function parseSettings(raw: Record<string, unknown>): NodeSettings {
   const { operation, format, displayId, inactive, ports } = raw;
-  const settings: NodeSettings = {};
+  const settings: NodeSettings = parseDatasetSettings(raw);
   if (operation !== undefined) {
-    if (operation !== 'toon-json' && operation !== 'display' && operation !== 'file')
-      throw malformed();
-    settings.operation = operation;
+    settings.operation = parseOperation(operation);
   }
   if (format !== undefined) settings.format = parseFormat(format);
   if (displayId !== undefined) settings.displayId = parseDisplayId(displayId);
@@ -245,6 +263,7 @@ function workflowBody(name: string, nodes: readonly WorkflowNodeDraft[]): string
       displayId: node.displayId,
       inactive: node.inactive,
       ports: node.ports,
+      ...datasetSettings(node),
       id: node.id,
       name: node.name.trim(),
       connectorId: node.connectorId,
