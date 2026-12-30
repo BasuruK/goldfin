@@ -32,6 +32,8 @@ func (h *workflowHandler) chooseDocument(ctx context.Context, nodes []workflow.N
 		return doc, nil
 	case source < 0:
 		return probeDocument{}, refusedStoredDocument
+	case nodes[source].DatasetID == "":
+		return probeDocument{}, refusedNoDataset
 	case doc.storedID == "":
 		return probeDocument{}, refusedUpload
 	}

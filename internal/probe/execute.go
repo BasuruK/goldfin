@@ -18,6 +18,7 @@ func (r refusal) Error() string { return string(r) }
 const (
 	refusedUpload         refusal = "This Workflow starts from a Dataset node. Choose a Document from its Dataset."
 	refusedStoredDocument refusal = "Upload a Document. This Workflow does not start from a Dataset node."
+	refusedNoDataset      refusal = "Choose a Dataset on the Dataset node, then save."
 	refusedMissing        refusal = "This Document is not in the Workflow's Dataset. It may have been deleted."
 	refusedUnknownType    refusal = "Invalid Workflow Probe request."
 	refusedUnsuitedType   refusal = "Choose a PDF, JPEG or PNG. Use DOCX only with OCR, and UTF-8 text only with LLMs."

@@ -341,6 +341,13 @@ func TestWorkflowProbeRefusesTheWrongKindOfDocumentForTheGraphSource(t *testing.
 	fileGraph := createWorkflow(t, h, `{"name":"Uploads","nodes":[`+fileSource+`,`+ocr+`]}`)
 	rec := probeForm(t, h, "/api/v1/workflows/"+fileGraph+"/probe", [2]string{"documentId", id})
 	refusedProbe(t, h, rec, http.StatusConflict, "Upload a Document. This Workflow does not start from a Dataset node.", `{"probe":null}`+"\n")
+
+	unset := createWorkflow(t, h, `{"name":"Unset","nodes":[{"id":"s","name":"Invoices","operation":"dataset","inputNodeIds":[]},`+
+		strings.Replace(ocr, `["f"]`, `["s"]`, 1)+`]}`)
+	for _, part := range [][2]string{{"document", string(syntheticPDFDocument())}, {"documentId", id}} {
+		rec := probeForm(t, h, "/api/v1/workflows/"+unset+"/probe", part)
+		refusedProbe(t, h, rec, http.StatusConflict, "Choose a Dataset on the Dataset node, then save.", `{"probe":null}`+"\n")
+	}
 }
 
 func TestWorkflowProbeRefusesAStoredDocumentItsDatasetDoesNotHoldAndKeepsTheLatestProbe(t *testing.T) {

@@ -437,7 +437,7 @@ func rejectWorkflowExecution(w http.ResponseWriter, err error) {
 	if errors.As(err, &reason) {
 		message = string(reason)
 		switch reason {
-		case refusedUpload, refusedStoredDocument:
+		case refusedUpload, refusedStoredDocument, refusedNoDataset:
 			status = http.StatusConflict
 		case refusedMissing:
 			// Not 404, which on this route means the Workflow is gone.
