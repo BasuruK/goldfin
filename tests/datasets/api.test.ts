@@ -215,3 +215,9 @@ describe('request failures', () => {
     }
   });
 });
+
+describe('Test Data paths', () => {
+  it('links to one Dataset by its encoded id', () => {
+    assert.equal(api.datasetHref('a&b'), '/evaluations/test-data/?dataset=a%26b');
+  });
+});
