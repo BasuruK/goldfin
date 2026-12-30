@@ -59,6 +59,10 @@
     return graphEditorStore.connectors.find((connector) => connector.id === connectorId);
   }
 
+  function datasetById(datasetId: string) {
+    return graphEditorStore.datasets.find((dataset) => dataset.id === datasetId);
+  }
+
   function chooseGraph(workflowId: string): void {
     if (!workflowId || workflowId === graphEditorStore.workflowId) return;
     void goto(`/graphs/editor/?id=${encodeURIComponent(workflowId)}`);
@@ -132,6 +136,7 @@
         <GraphCanvas
           nodes={graphEditorStore.draft.nodes}
           {connectorById}
+          {datasetById}
           selectedId={graphEditorStore.selectedNodeId}
           sinkIds={graphEditorSinkIds()}
           outcomes={graphEditorStore.checks}

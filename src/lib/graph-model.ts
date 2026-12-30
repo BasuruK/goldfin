@@ -61,6 +61,8 @@ export type GraphNodeCardData = {
   onstatus?: (id: string) => void;
   onchoosefile?: () => void;
   detail: string;
+  /** A Dataset node's chosen Dataset, once the Dataset list holds it. */
+  dataset?: { name: string; count: string };
   nodeId: string;
   name: string;
   badge: string;

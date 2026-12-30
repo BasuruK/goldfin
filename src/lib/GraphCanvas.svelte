@@ -33,6 +33,7 @@
   let {
     nodes,
     connectorById,
+    datasetById,
     selectedId = null,
     outcomes = {},
     sinkIds = {},
@@ -50,6 +51,7 @@
   }: {
     nodes: GraphNode[];
     connectorById: (connectorId: string) => ConnectorWithKind | undefined;
+    datasetById?: (datasetId: string) => { name: string; documentCount: number } | undefined;
     selectedId?: string | null;
     outcomes?: Record<string, GraphNodeOutcome>;
     sinkIds?: Record<string, true>;
@@ -102,11 +104,20 @@
     return badgeForConnector(connector);
   }
 
+  function datasetFor(node: GraphNode): GraphNodeCardData['dataset'] {
+    const dataset = node.datasetId ? datasetById?.(node.datasetId) : undefined;
+    if (!dataset) return undefined;
+    const { name, documentCount } = dataset;
+    return { name, count: `${documentCount} ${documentCount === 1 ? 'Document' : 'Documents'}` };
+  }
+
   function nodeLabel(node: GraphNode): string {
     const name = node.name.trim() || 'Unnamed';
     const sink = sinkIds[node.id] ? ', output' : '';
+    const dataset = datasetFor(node);
+    const source = dataset ? `, ${dataset.name} · ${dataset.count}` : '';
     const status = outcomes[node.id]?.text;
-    return `${name}, ${badgeFor(node)} node${sink}${status ? `, ${status}` : ''}`;
+    return `${name}, ${badgeFor(node)} node${sink}${source}${status ? `, ${status}` : ''}`;
   }
 
   const flowNodes = $derived.by<CanvasNode[]>(() => {
@@ -136,6 +147,7 @@
                   ? 'Off'
                   : 'On'
                 : (node.format ?? '').toUpperCase(),
+            dataset: datasetFor(node),
             remove: editable ? () => onremovenodes?.([node.id]) : undefined,
             sink: Boolean(sinkIds[node.id]),
             selected: selectedId === node.id,
