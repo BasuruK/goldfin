@@ -6,13 +6,15 @@ import {
   getDataset,
   listDatasets,
   renameDataset,
+  datasetHref,
+  TEST_DATA_PATH,
   type DatasetDetail,
   type DatasetDocument,
   type DatasetSummary
 } from './api.ts';
 
-export const TEST_DATA_PATH = '/evaluations/test-data/';
-export const datasetHref = (id: string) => `${TEST_DATA_PATH}?dataset=${encodeURIComponent(id)}`;
+// The paths live in api.ts so that another surface can link to a Dataset.
+export { TEST_DATA_PATH, datasetHref };
 
 type OpenDataset = { id: string } & (
   | { state: 'loading' }

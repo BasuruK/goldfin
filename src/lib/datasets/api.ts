@@ -17,6 +17,9 @@ interface Dataset {
   createdAt: string;
 }
 
+export const TEST_DATA_PATH = '/evaluations/test-data/';
+export const datasetHref = (id: string) => `${TEST_DATA_PATH}?dataset=${encodeURIComponent(id)}`;
+
 export interface DatasetSummary extends Dataset {
   documentCount: number;
 }
