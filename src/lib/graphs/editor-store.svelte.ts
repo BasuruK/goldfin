@@ -134,10 +134,19 @@ function documentNode(node: WorkflowNodeDraft, modelId: string): WorkflowNodeDra
   return next;
 }
 
-function replaceDraft(draft: WorkflowDraft): boolean {
-  if (draftMutationsBlocked()) return false;
-  if (graphEditorStore.draft) undo.push(graphEditorStore.draft);
+let keyRun: { nodeId: string; before: WorkflowDraft } | null = null;
+
+/** Arrow presses on one node are one move, so a run of them keeps only its first Undo entry. */
+function remember(draft: WorkflowDraft, keyMoved: string | null): void {
+  if (keyMoved && keyMoved === keyRun?.nodeId && undo.at(-1) === keyRun.before) return;
+  undo.push(draft);
   if (undo.length > 50) undo.shift();
+  keyRun = keyMoved ? { nodeId: keyMoved, before: draft } : null;
+}
+
+function replaceDraft(draft: WorkflowDraft, keyMoved: string | null = null): boolean {
+  if (draftMutationsBlocked()) return false;
+  if (graphEditorStore.draft) remember(graphEditorStore.draft, keyMoved);
   graphEditorStore.canUndo = true;
   invalidateChecks();
   graphEditorStore.draft = draft;
@@ -293,13 +302,13 @@ export function removeGraphNodes(nodeIds: readonly string[]): void {
   graphEditorStore.selectedNodeId = defaultSelectedNode(nodes);
 }
 
-export function setGraphNodePosition(nodeId: string, position: GraphPosition): void {
+export function setGraphNodePosition(nodeId: string, position: GraphPosition, byKey = false): void {
   const draft = graphEditorStore.draft;
   if (!draft) return;
   const nodes = draft.nodes.map((node) =>
     node.id === nodeId ? { ...node, position: { x: position.x, y: position.y } } : node
   );
-  replaceDraft({ ...draft, nodes });
+  replaceDraft({ ...draft, nodes }, byKey ? nodeId : null);
 }
 
 export function addGraphNodeFromConnector(connectorId: string): void {
