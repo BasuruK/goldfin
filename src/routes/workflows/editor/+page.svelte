@@ -29,7 +29,9 @@
   import MarkdownField from '#lib/MarkdownField.svelte';
   import { DOCUMENT_ACCEPT, MAX_DOCUMENT_BYTES, validateDocument } from '#lib/ocr/documents.js';
   import GraphCanvas from '#lib/GraphCanvas.svelte';
-  import { seedMissingPositions, type GraphPosition } from '#lib/graph-model.ts';
+  import { isDocumentSource } from '#lib/graph-connection.ts';
+  import { operationLabel, seedMissingPositions, type GraphPosition } from '#lib/graph-model.ts';
+  import DatasetSource from '#lib/workflows/DatasetSource.svelte';
   import {
     badgeForConnector,
     connectorShowsModels,
@@ -171,6 +173,8 @@
   }
 
   const fileNode = $derived(workflowStore.draft?.nodes.find((node) => node.operation === 'file'));
+  // The node that feeds the Document in: a File node takes an upload, a Dataset node a stored one.
+  const sourceNode = $derived(workflowStore.draft?.nodes.find(isDocumentSource));
   let fileDrop: { browse: () => void };
   // The Document the shown results came from; a restored Probe has its name and size but no file.
   const resultDocument = $derived.by(() => {
@@ -183,7 +187,7 @@
   );
   const documentValidation = $derived.by(() => {
     const file = workflowStore.probeDocument;
-    if (!file) return null;
+    if (!(file instanceof File)) return null;
     if (!fileNode) return validateDocument(file);
     if (!file.size) return 'Choose a file that is not empty.';
     return file.size > MAX_DOCUMENT_BYTES ? 'Choose a file up to 30 MB.' : null;
@@ -273,12 +277,12 @@
       if (item) {
         const base = nodeOutcome(item);
         if (base) outcomes[id] = base;
-      } else if (failedNode && id !== fileNode?.id) {
+      } else if (failedNode && id !== sourceNode?.id) {
         outcomes[id] = { tone: 'muted', text: 'Not reached' };
       }
     }
-    if (fileNode && resultDocument) {
-      outcomes[fileNode.id] = { tone: 'muted', text: resultDocument.name };
+    if (sourceNode && resultDocument) {
+      outcomes[sourceNode.id] = { tone: 'muted', text: resultDocument.name };
     }
     return outcomes;
   });
@@ -401,7 +405,7 @@
       .map((fromId) => {
         const name = nodeLabel(fromId);
         const text =
-          (fromId === fileNode?.id ? resultDocument?.name : probeByNodeId[fromId]?.text) ?? '';
+          (fromId === sourceNode?.id ? resultDocument?.name : probeByNodeId[fromId]?.text) ?? '';
         return `## ${name}\n\n${text}`;
       })
       .join('\n\n');
@@ -507,7 +511,10 @@
 {#snippet documentPicker()}
   <FileDrop
     bind:this={fileDrop}
-    bind:file={() => workflowStore.probeDocument, chooseDocument}
+    bind:file={
+      () => (workflowStore.probeDocument instanceof File ? workflowStore.probeDocument : null),
+      chooseDocument
+    }
     accept={fileNode ? '' : DOCUMENT_ACCEPT}
     label={fileNode?.name ?? 'Document'}
     name={fileNode ? 'Choose a file' : 'Choose a Document'}
@@ -655,7 +662,7 @@
           <h2 class="wf-col-title">Probe</h2>
         </header>
         <div class="wf-probe-body">
-          {#if !fileNode}
+          {#if !sourceNode}
             {@render documentPicker()}
           {/if}
 
@@ -664,6 +671,10 @@
               {@const node = workflowStore.draft?.nodes.find((n) => n.id === nodeId)}
               {#if node?.operation === 'file'}
                 {@render documentPicker()}
+              {:else if node?.operation === 'dataset'}
+                {#key node.datasetId}
+                  <DatasetSource label={node.name.trim() || node.id} datasetId={node.datasetId} />
+                {/key}
               {:else if node}
                 {@const detail = whatRunsValue(node)}
                 <div class="wf-step">
@@ -982,8 +993,8 @@
                       <section class="wf-input-section">
                         <h3 class="wf-input-head">
                           <span class="wf-kind">
-                            {fromId === fileNode?.id
-                              ? 'File'
+                            {sourceNode && fromId === sourceNode.id
+                              ? operationLabel(sourceNode)
                               : badgeForConnector(
                                   connectorById(
                                     workflowStore.draft?.nodes.find((n) => n.id === fromId)
@@ -993,7 +1004,7 @@
                           </span>
                           {nodeLabel(fromId)}
                         </h3>
-                        {#if fromId === fileNode?.id}
+                        {#if fromId === sourceNode?.id}
                           <p class="note wf-document-name">{resultDocument?.name}</p>
                         {:else if upstream?.text}
                           <MarkdownField fill value={upstream.text} class="embedded wf-md" />

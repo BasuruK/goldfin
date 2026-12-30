@@ -134,8 +134,7 @@
           {@const tooltipId = `${timelineId}-node-${index}`}
           {@const range = formatDuration(start) + ' – ' + formatDuration(end)}
           {@const cost = costFor(node)}
-          {@const operation =
-            node.kind === 'toon-json' || node.kind === 'display' || node.kind === 'file'}
+          {@const operation = ['toon-json', 'display', 'file', 'dataset'].includes(node.kind)}
           <div
             class="lane"
             class:operation
