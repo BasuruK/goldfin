@@ -24,13 +24,13 @@ func prepareDocument(nodes []workflow.Node, data []byte, header string) (workflo
 	if doc.sourceID == "" {
 		doc.mimeType = document.DetectOCRType(header, data)
 		if doc.mimeType == "" {
-			return doc, refusedUnknownType
+			return workflowDocument{}, refusedUnknownType
 		}
 		return doc, nil
 	}
 	doc.mimeType = document.DetectType(header, data)
 	if !doc.supportedBy(nodes) {
-		return doc, refusedUnsuitedType
+		return workflowDocument{}, refusedUnsuitedType
 	}
 	return doc, nil
 }

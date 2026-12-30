@@ -139,6 +139,22 @@ func TestWorkflowWithoutAFileNodeRefusesAnUnknownDocumentType(t *testing.T) {
 	}
 }
 
+func TestWorkflowStoredGraphThatCannotBeOrderedIsNotProbed(t *testing.T) {
+	h, pool := newHandlerWithPool(t, roundTripFunc(func(*http.Request) (*http.Response, error) {
+		t.Error("provider called for a graph that cannot be ordered")
+		return response(http.StatusBadRequest, nil), nil
+	}))
+	id := createWorkflow(t, h, `{"name":"Emptied","nodes":[`+fileSource+`,`+fileOCR(t, h)+`]}`)
+	if _, err := pool.Exec(t.Context(), `UPDATE workflows SET nodes_json = '[]' WHERE id = $1`, id); err != nil {
+		t.Fatal(err)
+	}
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, workflowProbeRequest(t, id, syntheticPDFDocument(), "application/pdf"))
+	if rec.Code != http.StatusServiceUnavailable || strings.TrimSpace(rec.Body.String()) != `{"message":"Could not run the Workflow Probe."}` {
+		t.Fatalf("probe: %d %s", rec.Code, rec.Body.String())
+	}
+}
+
 func TestWorkflowFileAttachesAnImageWithoutSendingText(t *testing.T) {
 	h := newHandler(t, roundTripFunc(func(r *http.Request) (*http.Response, error) {
 		var payload struct {
