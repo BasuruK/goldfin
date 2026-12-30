@@ -182,6 +182,9 @@ func TestWorkflowDatasetNodeSavesButIsNotProbedYet(t *testing.T) {
 		return response(http.StatusBadRequest, nil), nil
 	}))
 	ocr := strings.Replace(fileOCR(t, h), `["f"]`, `["s"]`, 1)
+	if _, err := pool.Exec(t.Context(), `INSERT INTO datasets(id,name) VALUES ('d1','Invoices')`); err != nil {
+		t.Fatal(err)
+	}
 	// A new Dataset node has no Dataset chosen yet.
 	for name, setting := range map[string]string{"daily": `"datasetId":"d1",`, "new": ""} {
 		graphID := createWorkflow(t, h, `{"name":"`+name+`","nodes":[{"id":"s","name":"Invoices","operation":"dataset",`+setting+`"inputNodeIds":[]},`+ocr+`]}`)
