@@ -15,20 +15,20 @@ type workflowDocument struct {
 	mimeType string
 }
 
-func prepareDocument(nodes []workflow.Node, data []byte, header string) (workflowDocument, error) {
+func prepareDocument(nodes []workflow.Node, data []byte, declaredMIME string) (workflowDocument, error) {
 	// ponytail: a Dataset node's graph is refused until a Probe can read a stored Document (#343).
 	if slices.ContainsFunc(nodes, func(n workflow.Node) bool { return n.Operation == workflow.Dataset }) {
 		return workflowDocument{}, refusedDatasetSource
 	}
 	doc := workflowDocument{sourceID: workflow.SourceNodeID(nodes), data: data}
 	if doc.sourceID == "" {
-		doc.mimeType = document.DetectOCRType(header, data)
+		doc.mimeType = document.DetectOCRType(declaredMIME, data)
 		if doc.mimeType == "" {
 			return workflowDocument{}, refusedUnknownType
 		}
 		return doc, nil
 	}
-	doc.mimeType = document.DetectType(header, data)
+	doc.mimeType = document.DetectType(declaredMIME, data)
 	if !doc.supportedBy(nodes) {
 		return workflowDocument{}, refusedUnsuitedType
 	}
