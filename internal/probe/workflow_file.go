@@ -1,7 +1,6 @@
 package probe
 
 import (
-	"net/http"
 	"slices"
 
 	"github.com/BasuruK/goldfin/internal/azureocr"
@@ -16,27 +15,24 @@ type workflowDocument struct {
 	mimeType string
 }
 
-func prepareDocument(w http.ResponseWriter, nodes []workflow.Node, data []byte, header string) (workflowDocument, bool) {
+func prepareDocument(nodes []workflow.Node, data []byte, header string) (workflowDocument, error) {
 	// ponytail: a Dataset node's graph is refused until a Probe can read a stored Document (#343).
 	if slices.ContainsFunc(nodes, func(n workflow.Node) bool { return n.Operation == workflow.Dataset }) {
-		writeJSON(w, http.StatusConflict, map[string]string{"message": "Probing a Workflow that starts from a Dataset node is not available yet."})
-		return workflowDocument{}, false
+		return workflowDocument{}, refusedDatasetSource
 	}
 	doc := workflowDocument{sourceID: workflow.SourceNodeID(nodes), data: data}
 	if doc.sourceID == "" {
 		doc.mimeType = document.DetectOCRType(header, data)
 		if doc.mimeType == "" {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"message": "Invalid Workflow Probe request."})
-			return doc, false
+			return doc, refusedUnknownType
 		}
-		return doc, true
+		return doc, nil
 	}
 	doc.mimeType = document.DetectType(header, data)
 	if !doc.supportedBy(nodes) {
-		writeJSON(w, http.StatusUnsupportedMediaType, map[string]string{"message": "Choose a PDF, JPEG or PNG. Use DOCX only with OCR, and UTF-8 text only with LLMs."})
-		return doc, false
+		return doc, refusedUnsuitedType
 	}
-	return doc, true
+	return doc, nil
 }
 
 func (doc workflowDocument) llmInput(node workflow.Node, outputs, names map[string]string) (string, llm.Document) {
