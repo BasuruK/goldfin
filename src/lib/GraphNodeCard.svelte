@@ -12,7 +12,9 @@
         ? 'panel'
         : data.badge === 'TOON → JSON'
           ? 'branch'
-          : 'file'
+          : data.badge === 'Dataset'
+            ? 'table'
+            : 'file'
   );
 
   // Svelte Flow connects two clicked ports but leaves them out of the keyboard.

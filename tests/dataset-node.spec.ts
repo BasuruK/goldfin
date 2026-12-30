@@ -77,10 +77,44 @@ async function addByKeyboard(page: Page, label: string) {
   await option.press('Enter');
 }
 
+test('adds a Dataset node from the picker, left of the selected node', async ({ page }) => {
+  await openGraph(page);
+  await addByKeyboard(page, 'Dataset');
+  await expect(card(page, 'Dataset')).toHaveAccessibleName('Dataset, Dataset node, output');
+  await expect(page.getByText('Not saved: Connect Dataset to OCR.')).toBeVisible();
+  expect((await boxOf(card(page, 'Dataset'))).x).toBeLessThan((await boxOf(card(page, 'OCR'))).x);
+});
+
+for (const [present, other] of [
+  ['Dataset', 'File'],
+  ['File', 'Dataset']
+] as const) {
+  test(`the picker offers no second Document source beside a ${present} node`, async ({ page }) => {
+    const source = {
+      id: 's',
+      name: present,
+      operation: present.toLowerCase(),
+      connectorId: '',
+      inputNodeIds: [],
+      position: { x: 0, y: 0 }
+    };
+    await openGraph(page, [source, OCR]);
+    await addButton(page).click();
+    const picker = page.getByRole('dialog', { name: 'Add node' });
+    const added = picker.getByRole('button', { name: `${present} Built-in · Added`, exact: true });
+    await expect(added).toBeDisabled();
+    await expect(added).toHaveCSS('opacity', '0.45');
+    await expect(
+      picker.getByRole('button', { name: `${other} Built-in · ${present} added`, exact: true })
+    ).toBeDisabled();
+  });
+}
+
 const port = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 
 test('connects a Dataset node to OCR by keyboard and saves both', async ({ page }) => {
-  const saves = await openGraph(page, [OCR, DATASET]);
+  const saves = await openGraph(page);
+  await addByKeyboard(page, 'Dataset');
   await card(page, 'Dataset').focus();
   await page.keyboard.press('Shift+Tab');
   await expect(port(page, 'Dataset bottom port')).toBeFocused();
