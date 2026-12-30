@@ -9,6 +9,8 @@ interface SentNode {
   connectorId: string;
   inputNodeIds: string[];
   position: { x: number; y: number };
+  datasetId?: string;
+  failOnRateLimit?: boolean;
 }
 
 const CREATED = '2026-01-01T00:00:00Z';
@@ -20,8 +22,15 @@ const OCR: SentNode = {
   position: { x: 400, y: 0 }
 };
 
-/** Serves one Node Graph and records the nodes of every save. */
-async function openGraph(page: Page, nodes: SentNode[] = [OCR]) {
+const INVOICES = { id: 'ds1', name: 'Invoices', createdAt: CREATED, documentCount: 48 };
+const RECEIPTS = { id: 'ds2', name: 'Receipts', createdAt: CREATED, documentCount: 1 };
+
+/** Serves one Node Graph and records the nodes of every save. No Dataset list means it fails to load. */
+async function openGraph(
+  page: Page,
+  nodes: SentNode[] = [OCR],
+  datasets: () => (typeof INVOICES)[] | undefined = () => [INVOICES, RECEIPTS]
+) {
   const graph = { id: 'g1', name: 'Invoices', nodes, createdAt: CREATED, updatedAt: CREATED };
   const saves: SentNode[][] = [];
   await mockConnectorApi(page, {
@@ -35,14 +44,23 @@ async function openGraph(page: Page, nodes: SentNode[] = [OCR]) {
     ]
   });
   await mockPromptListApi(page);
+  await page.route('**/api/v1/datasets', async (route) => {
+    const list = datasets();
+    await route.fulfill(list ? { json: { datasets: list } } : { status: 503, json: {} });
+  });
   await page.route('**/api/v1/workflows**', async (route) => {
     const request = route.request();
     if (request.method() === 'PUT') {
       assert.equal(new URL(request.url()).pathname, '/api/v1/workflows/g1');
       const body = request.postDataJSON() as { name: string; nodes: SentNode[] };
       assert.equal(body.name, 'Invoices');
-      graph.nodes = body.nodes;
       saves.push(body.nodes);
+      // The server refuses a node that names a Dataset which does not exist.
+      if (body.nodes.some((node) => node.datasetId === 'gone')) {
+        await route.fulfill({ status: 400, json: { message: 'Invalid Workflow.' } });
+        return;
+      }
+      graph.nodes = body.nodes;
     }
     const listing = new URL(request.url()).pathname === '/api/v1/workflows';
     await route.fulfill({ json: listing ? { workflows: [graph] } : graph });
@@ -60,6 +78,10 @@ const DATASET: SentNode = {
   position: { x: 0, y: 0 }
 };
 const WIRED: SentNode[] = [DATASET, { ...OCR, inputNodeIds: ['d'] }];
+const CHOSEN: SentNode[] = [
+  { ...DATASET, datasetId: 'ds1' },
+  { ...OCR, inputNodeIds: ['d'] }
+];
 
 const addButton = (page: Page) => page.getByRole('button', { name: 'Add node', exact: true });
 const card = (page: Page, name: string) =>
@@ -295,4 +317,123 @@ test('the connecting hint stays while a clicked port is still waiting', async ({
   await expect(pending).toBeVisible();
   await clickPane(page);
   await expect(pending).toHaveCount(0);
+});
+
+const panel = (page: Page) => page.getByRole('complementary', { name: 'Node settings' });
+const datasetSelect = (page: Page) => panel(page).getByLabel('Dataset', { exact: true });
+const retrySwitch = (page: Page) =>
+  panel(page).getByRole('switch', { name: 'Retry on rate limits' });
+
+test('the panel saves the Dataset and the rate limit setting, and both survive a reload', async ({
+  page
+}) => {
+  const saves = await openGraph(page, WIRED);
+  await expect(retrySwitch(page)).toBeChecked();
+  await expect(retrySwitch(page)).toHaveAccessibleDescription(
+    'When off, a rate-limited Document fails and the rest continue.'
+  );
+  await expect(panel(page).getByLabel('Connector')).toHaveCount(0);
+  await expect(panel(page).getByText('This node reads the Document.')).toHaveCount(0);
+  await datasetSelect(page).click();
+  await page.getByRole('option', { name: 'Receipts' }).click();
+  await retrySwitch(page).press('Space');
+  await expect
+    .poll(() => saves.at(-1)?.[0])
+    .toMatchObject({ datasetId: 'ds2', failOnRateLimit: true, connectorId: '' });
+  await page.reload();
+  await expect(datasetSelect(page)).toHaveText('Receipts');
+  await expect(retrySwitch(page)).not.toBeChecked();
+
+  await retrySwitch(page).click();
+  await expect.poll(() => saves.at(-1)?.[0]?.failOnRateLimit).toBeUndefined();
+  // Backspace in the panel is not a pick on the canvas.
+  await retrySwitch(page).press('Backspace');
+  await expect(card(page, 'Dataset')).toBeVisible();
+  await undoButton(page).click();
+  await expect(retrySwitch(page)).not.toBeChecked();
+  await expect.poll(() => saves.at(-1)?.[0]?.failOnRateLimit).toBe(true);
+});
+
+test('with no Datasets the panel links to Test Data', async ({ page }) => {
+  await openGraph(page, WIRED, () => []);
+  await expect(panel(page).getByText('No Datasets yet.')).toBeVisible();
+  await expect(datasetSelect(page)).toHaveCount(0);
+  await expect(retrySwitch(page)).toBeChecked();
+  await panel(page).getByRole('link', { name: 'Test Data' }).click();
+  await expect(page).toHaveURL('/evaluations/test-data/');
+});
+
+test('while the Datasets load the panel says so and keeps the switch', async ({ page }) => {
+  await openGraph(page, CHOSEN);
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route('**/api/v1/datasets', async (route) => {
+    await held;
+    await route.fallback();
+  });
+  await page.reload();
+  await expect(panel(page).getByRole('status')).toHaveText('Loading Datasets…');
+  await expect(retrySwitch(page)).toBeChecked();
+  await expect(datasetSelect(page)).toHaveCount(0);
+  release();
+  await expect(datasetSelect(page)).toHaveText('Invoices');
+});
+
+test('a failed Dataset list keeps the saved choice and can be retried', async ({ page }) => {
+  let down = true;
+  const saves = await openGraph(page, CHOSEN, () => (down ? undefined : [INVOICES, RECEIPTS]));
+  await expect(panel(page).getByRole('alert')).toHaveText(
+    'Goldfin is unavailable right now. Try again.'
+  );
+  await expect(datasetSelect(page)).toHaveCount(0);
+  await retrySwitch(page).click();
+  await expect
+    .poll(() => saves.at(-1)?.[0])
+    .toMatchObject({ datasetId: 'ds1', failOnRateLimit: true });
+  down = false;
+  await panel(page).getByRole('button', { name: 'Retry', exact: true }).click();
+  await expect(datasetSelect(page)).toHaveText('Invoices');
+  await expect(panel(page).getByRole('alert')).toHaveCount(0);
+});
+
+test('a chosen Dataset that is not listed is reported and kept', async ({ page }) => {
+  const gone: SentNode[] = [
+    { ...DATASET, datasetId: 'gone' },
+    { ...OCR, inputNodeIds: ['d'] }
+  ];
+  const saves = await openGraph(page, gone);
+  const missing = panel(page).getByText(
+    'The chosen Dataset was not found. Choose another to save changes.'
+  );
+  await expect(missing).toBeVisible();
+  await expect(datasetSelect(page)).toHaveText('Choose a Dataset');
+  await page.getByRole('button', { name: 'Check paths' }).click();
+  await expect(card(page, 'Dataset')).toContainText('Choose a Dataset');
+  await retrySwitch(page).click();
+  await expect.poll(() => saves.at(-1)?.[0]?.datasetId).toBe('gone');
+  await datasetSelect(page).click();
+  await page.getByRole('option', { name: 'Invoices' }).click();
+  await expect(missing).toHaveCount(0);
+  await expect.poll(() => saves.at(-1)?.[0]?.datasetId).toBe('ds1');
+});
+
+test('Datasets are read again on returning from Test Data', async ({ page }) => {
+  let list = [] as (typeof INVOICES)[];
+  await openGraph(page, WIRED, () => list);
+  await panel(page).getByRole('link', { name: 'Test Data' }).click();
+  // The editor outlives the URL change for a moment, and going back that early never reloads it.
+  await expect(panel(page)).toHaveCount(0);
+  list = [INVOICES];
+  await page.goBack();
+  await datasetSelect(page).click();
+  await expect(page.getByRole('option')).toHaveText(['Invoices']);
+});
+
+test('the Sample tab does not offer a Dataset node an upstream sample', async ({ page }) => {
+  await openGraph(page, WIRED);
+  await panel(page).getByRole('tab', { name: 'Sample' }).click();
+  await expect(
+    panel(page).getByText('Check paths checks wiring without a Document.')
+  ).toBeVisible();
+  await expect(panel(page).getByText('Uses the upstream sample.')).toHaveCount(0);
 });

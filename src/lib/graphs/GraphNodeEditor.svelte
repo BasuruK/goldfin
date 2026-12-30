@@ -18,6 +18,7 @@
     sampleFor,
     setSample
   } from './editor-store.svelte.js';
+  import DatasetNodeSettings from './DatasetNodeSettings.svelte';
 
   let { node }: { node: WorkflowNodeDraft } = $props();
   const connector = $derived(store.connectors.find((entry) => entry.id === node.connectorId));
@@ -79,6 +80,8 @@
         OCR accepts PDF, JPEG, PNG and DOCX. LLMs accept UTF-8 text. PDF and image support varies by
         model.
       </p>
+    {:else if node.operation === 'dataset'}
+      <DatasetNodeSettings {node} />
     {:else if node.operation === 'display'}
       <Switch
         label="Active"
@@ -181,7 +184,7 @@
           value={sampleFor(node)}
           oninput={(event) => setSample(node.id, event.currentTarget.value)}></textarea>
       </label>
-    {:else if node.operation === 'file'}
+    {:else if node.operation === 'file' || node.operation === 'dataset'}
       <p>Check paths checks wiring without a Document.</p>
     {:else}
       <p>Uses the upstream sample.</p>
