@@ -117,6 +117,51 @@ func TestGetRunViewHasCountsForEachState(t *testing.T) {
 	}
 }
 
+func TestGetRunDocument(t *testing.T) {
+	h, pool, savedID := newRunsAPI(t)
+	insertRun(t, pool, "run-a", savedID, "running", 11)
+	insertRun(t, pool, "run-b", savedID, "completed", 10)
+	// Both Runs hold doc-1, so a lookup that ignored the Run would mix them up.
+	execSQL(t, pool, `
+		INSERT INTO run_documents (run_id, position, document_id, document_name, document_size, state, results, duration_ms, finished_at)
+		VALUES ('run-a', 0, 'doc-1', 'invoice.pdf', 500, 'running', '[{"nodeId":"read","text":"text of A"}]', NULL, NULL),
+			('run-a', 1, 'doc-2', 'invoice.pdf', 500, 'pending', '[]', NULL, NULL),
+			('run-b', 0, 'doc-1', 'invoice.pdf', 500, 'completed', '[{"nodeId":"read","text":"text of B"}]', 4200, '2026-12-25T10:30:00Z'),
+			('run-b', 1, 'only-b', 'invoice.pdf', 500, 'completed', '[]', 0, '2026-12-25T10:30:00Z')`)
+	graphNodes := `[{"id":"read","name":"Read","connectorId":"c1","inputNodeIds":[]}]`
+	// The body is bare and exact: no extra field, and no duration or finish time before the Document ends.
+	body := func(nodes, rest string) string {
+		return `{"workflowId":"` + savedID + `","workflowName":"Daily","graphNodes":` + graphNodes +
+			`,"nodes":` + nodes + `,"documentName":"invoice.pdf","documentSize":500` + rest + `}`
+	}
+	ended := body(`[{"text":"text of B","nodeId":"read"}]`, `,"durationMs":4200,"finishedAt":"2026-12-25T10:30:00Z"`)
+	for path, want := range map[string]string{
+		"/run-a/documents/doc-1": body(`[{"text":"text of A","nodeId":"read"}]`, ""),
+		"/run-a/documents/doc-2": body(`[]`, ""),
+		"/run-b/documents/doc-1": ended,
+	} {
+		if got := getBody(t, h, api.RunsPath+path, 200); got != want {
+			t.Errorf("%s: %s", path, got)
+		}
+	}
+	execSQL(t, pool, `INSERT INTO workflow_probes (workflow_id, workflow_name, graph_nodes, results, document_name, document_size, duration_ms, finished_at)
+		SELECT $1, 'Daily', $2::jsonb, results, document_name, document_size, duration_ms, finished_at
+		FROM run_documents WHERE run_id = 'run-b' AND position = 0`, savedID, graphNodes)
+	if got := getBody(t, h, library+"/"+savedID+"/probe", 200); got != `{"probe":`+ended+`}` {
+		t.Error("saved Probe differs:", got)
+	}
+	for _, path := range []string{"/run-a/documents/only-b", "/run-a/documents/missing", "/run-a/documents/%00", "/%00/documents/doc-1"} {
+		if got := getBody(t, h, api.RunsPath+path, 404); got != `{"message":"Document not found."}` {
+			t.Errorf("%s: %s", path, got)
+		}
+	}
+	// A snapshot without graph.nodes shows an empty graph.
+	execSQL(t, pool, `UPDATE runs SET definitions = '{}' WHERE id = 'run-b'`)
+	if got := getBody(t, h, api.RunsPath+"/run-b/documents/doc-1", 200); !strings.Contains(got, `"graphNodes":[],`) {
+		t.Error(got)
+	}
+}
+
 // sentQueries records each query with its arguments, to replay it and read the rows it returns.
 type sentQueries [][]any
 
@@ -172,6 +217,7 @@ func TestRunReadsRefuse(t *testing.T) {
 		failed     = `{"message":"Could not load the Run."}`
 	)
 	list, view := library+"/{saved}/runs", api.RunsPath+"/run-one"
+	document := view + "/documents/doc-1"
 	for name, tc := range map[string]struct {
 		breakSQL, path, want string
 		status               int
@@ -187,6 +233,8 @@ func TestRunReadsRefuse(t *testing.T) {
 		"view without Documents":  {breakSQL: `DROP TABLE run_documents`, path: view, status: 503, want: failed},
 		"view with a broken row":  {breakSQL: `ALTER TABLE run_documents ALTER document_name DROP NOT NULL; UPDATE run_documents SET document_name = NULL`, path: view, status: 503, want: failed},
 		"view failing in a fetch": {breakSQL: `UPDATE run_documents SET results = '1'`, path: view, status: 503, want: failed},
+		"Document without table":  {breakSQL: `DROP TABLE run_documents`, path: document, status: 503, want: failed},
+		"Document with bad graph": {breakSQL: `UPDATE runs SET definitions = '{"graph":{"nodes":1}}'`, path: document, status: 503, want: failed},
 	} {
 		t.Run(name, func(t *testing.T) {
 			h, pool, savedID := newRunsAPI(t)
