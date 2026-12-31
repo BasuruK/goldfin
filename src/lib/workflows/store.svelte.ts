@@ -1,4 +1,6 @@
 import { listConnectors, type SavedConnector } from '../connectors/api.ts';
+import type { DatasetDocument } from '../datasets/api.ts';
+import { isDocumentSource } from '../graph-connection.ts';
 import { listPrompts, type SavedPrompt } from '../prompts/api.ts';
 import { ApiError } from '../request-core.ts';
 import {
@@ -28,7 +30,8 @@ export interface WorkflowStoreState {
   connectors: SavedConnector[];
   prompts: SavedPrompt[];
   draft: (WorkflowDraft & Pick<LinkedWorkflow, 'graphId' | 'graphName'>) | null;
-  probeDocument: File | null;
+  /** An upload, or a Document stored in the Dataset the graph starts from. */
+  probeDocument: File | DatasetDocument | null;
   probeError: string;
   probeBusy: boolean;
   probeResult: WorkflowProbeResult | null;
@@ -95,10 +98,16 @@ function clearProbeState(): void {
   workflowStore.savedProbe = null;
 }
 
-export function chooseDocument(file: File | null) {
+export function chooseDocument(file: File | DatasetDocument | null) {
   restoreOperation += 1;
   clearProbeState();
   workflowStore.probeDocument = file;
+}
+
+/** Where a graph takes its Document from: an upload, or one Dataset. */
+function documentSource(nodes: WorkflowNodeDraft[]): string {
+  const dataset = nodes.find((node) => node.operation === 'dataset');
+  return dataset ? `dataset:${dataset.datasetId ?? ''}` : 'upload';
 }
 
 function defaultSelectedNode(nodes: WorkflowNodeDraft[]): string | null {
@@ -106,7 +115,7 @@ function defaultSelectedNode(nodes: WorkflowNodeDraft[]): string | null {
     const connector = connectorById(node.connectorId);
     return connector && nodeKindForConnector(connector) === 'llm';
   });
-  return llm?.id ?? nodes.find((node) => node.operation !== 'file')?.id ?? nodes[0]?.id ?? null;
+  return llm?.id ?? nodes.find((node) => !isDocumentSource(node))?.id ?? nodes[0]?.id ?? null;
 }
 
 function showWorkflow(saved: LinkedWorkflow) {
@@ -218,6 +227,10 @@ export async function runProbe(): Promise<void> {
     const fingerprint = buildProbeFingerprint(current, promptVersionIdsAtProbe());
     if (fingerprint !== buildProbeFingerprint(draft, promptVersionIdsAtProbe())) {
       clearProbeState();
+      // A chosen Document means nothing once the graph takes its Document from somewhere else.
+      if (documentSource(draft.nodes) !== documentSource(current.nodes)) {
+        workflowStore.probeDocument = null;
+      }
       showWorkflow(saved);
       throw new ApiError(
         'rejected',
