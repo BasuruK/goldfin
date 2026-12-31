@@ -53,9 +53,17 @@ type runDetailResponse struct {
 	Documents           []runDocumentSummary `json:"documents"`
 }
 
+// runDocumentResponse is a saved Probe whose duration and finish time are absent until the Document ends.
+type runDocumentResponse struct {
+	savedProbeResponse
+	DurationMs *int64     `json:"durationMs,omitempty"`
+	FinishedAt *time.Time `json:"finishedAt,omitempty"`
+}
+
 func (s *server) registerRunRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET "+SavedWorkflowsPath+"/{id}/runs", s.listWorkflowRuns)
 	mux.HandleFunc("GET "+RunsPath+"/{runID}", s.getRun)
+	mux.HandleFunc("GET "+RunsPath+"/{runID}/documents/{documentID}", s.getRunDocument)
 }
 
 func (s *server) listWorkflowRuns(w http.ResponseWriter, r *http.Request) {
@@ -172,6 +180,34 @@ func (s *server) runDocumentSummaries(ctx context.Context, runID string) ([]runD
 		docs = append(docs, doc)
 	}
 	return docs, rows.Err()
+}
+
+func (s *server) getRunDocument(w http.ResponseWriter, r *http.Request) {
+	runID, documentID := r.PathValue("runID"), r.PathValue("documentID")
+	if !postgresText(runID) || !postgresText(documentID) {
+		writeJSON(w, http.StatusNotFound, map[string]string{"message": "Document not found."})
+		return
+	}
+	var out runDocumentResponse
+	// A Run's definitions are {"graph":{"nodes":[workflow.Node, …]}}, as starting a Run (#350) must write them.
+	// Only that list is read, so the snapshot's Connector definitions stay in the database.
+	err := s.pool.QueryRow(r.Context(), `
+		SELECT r.workflow_id, r.workflow_name, COALESCE(r.definitions->'graph'->'nodes', '[]'), d.results,
+			d.document_name, d.document_size, d.duration_ms, d.finished_at
+		FROM runs r
+		JOIN run_documents d ON d.run_id = r.id
+		WHERE r.id = $1 AND d.document_id = $2`, runID, documentID).
+		Scan(&out.WorkflowID, &out.WorkflowName, &out.GraphNodes, &out.Nodes,
+			&out.DocumentName, &out.DocumentSize, &out.DurationMs, &out.FinishedAt)
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		writeJSON(w, http.StatusNotFound, map[string]string{"message": "Document not found."})
+	case err != nil:
+		runUnavailable(w)
+	default:
+		inUTC(out.FinishedAt)
+		writeJSON(w, http.StatusOK, out)
+	}
 }
 
 func inUTC(times ...*time.Time) {
