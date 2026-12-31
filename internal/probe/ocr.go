@@ -16,8 +16,6 @@ import (
 	"github.com/BasuruK/goldfin/internal/document"
 	"github.com/BasuruK/goldfin/internal/foundryocr"
 	"github.com/BasuruK/goldfin/internal/secretbox"
-	"github.com/BasuruK/goldfin/internal/workflow"
-	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -137,7 +135,7 @@ func (h *ocrHandler) serveOCR(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), azureocr.ProcessingBudget)
 	defer cancel()
 	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(azureocr.ProcessingBudget))
-	resolved, err := h.resolve(ctx, connectorID, modelID)
+	resolved, err := resolveOCRConnector(ctx, h.pool, h.box, connectorID, modelID)
 	if err != nil {
 		if errors.Is(err, errWrongConnector) || errors.Is(err, errDisabledModel) || isInvalidConnectorID(err) {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"message": "Invalid OCR request."})
@@ -169,62 +167,6 @@ func (h *ocrHandler) serveOCR(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"content": extraction.Content, "pages": extraction.Pages})
-}
-
-func (h *ocrHandler) resolve(ctx context.Context, connectorID, modelID string) (ocrResolved, error) {
-	modelID = strings.TrimSpace(modelID)
-	var connector workflow.ConnectorInfo
-	var baseURL, apiVersion string
-	var ciphertext []byte
-	err := h.pool.QueryRow(ctx, `
-		SELECT provider_type, base_url, COALESCE(api_version, ''), COALESCE(llm_api_mode, ''), credential_ciphertext
-		FROM connectors WHERE id = $1`, connectorID,
-	).Scan(&connector.ProviderType, &baseURL, &apiVersion, &connector.LLMApiMode, &ciphertext)
-	if err != nil {
-		return ocrResolved{}, err
-	}
-	if connector.Kind() != workflow.KindOCR || len(ciphertext) == 0 {
-		return ocrResolved{}, errWrongConnector
-	}
-	switch connector.ProviderType {
-	case "azure_document_intelligence":
-		if modelID != "" || apiVersion == "" {
-			return ocrResolved{}, errWrongConnector
-		}
-	case "azure_foundry":
-		if modelID == "" {
-			return ocrResolved{}, errWrongConnector
-		}
-		var enabled bool
-		err = h.pool.QueryRow(ctx, `
-			SELECT enabled FROM connector_models
-			WHERE connector_id = $1 AND model_id = $2`, connectorID, modelID,
-		).Scan(&enabled)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return ocrResolved{}, errDisabledModel
-		}
-		if err != nil {
-			return ocrResolved{}, err
-		}
-		if !enabled {
-			return ocrResolved{}, errDisabledModel
-		}
-	}
-	plain, err := h.box.Decrypt(ciphertext)
-	if err != nil {
-		return ocrResolved{}, err
-	}
-	credential := string(plain)
-	if connector.ProviderType == "azure_document_intelligence" {
-		return ocrResolved{
-			provider: connector.ProviderType,
-			azure:    azureocr.Config{BaseURL: baseURL, APIVersion: apiVersion, Credential: credential},
-		}, nil
-	}
-	return ocrResolved{
-		provider: connector.ProviderType,
-		foundry:  foundryocr.Config{BaseURL: baseURL, Model: modelID, Credential: credential},
-	}, nil
 }
 
 var errTooLarge = errors.New("field too large")
