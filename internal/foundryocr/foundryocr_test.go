@@ -11,9 +11,12 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"testing/iotest"
+	"time"
 
 	"github.com/BasuruK/goldfin/internal/azureocr"
 	"github.com/BasuruK/goldfin/internal/foundryocr"
+	"github.com/BasuruK/goldfin/internal/ratelimit"
 )
 
 const credential = "synthetic-foundry-Credential" // #nosec G101 -- Public synthetic test Credential, with no provider access.
@@ -163,6 +166,46 @@ func TestExtractRejectsContentContainingCredential(t *testing.T) {
 	got, err := executor.Extract(t.Context(), config(), foundryocr.Document{Bytes: []byte("doc"), MIMEType: azureocr.PDFMIME})
 	if err == nil || got != (foundryocr.Extraction{}) || strings.Contains(err.Error(), credential) {
 		t.Fatalf("credential in content did not fail safely: %v", err)
+	}
+}
+
+func TestExtractRateLimitReturnsTypedErrorWithRequestedWait(t *testing.T) {
+	calls := 0
+	executor := foundryocr.New(roundTripFunc(func(*http.Request) (*http.Response, error) {
+		calls++
+		res := response(http.StatusTooManyRequests, []byte(`{"error":"`+sentinelBody+`"}`))
+		res.Header.Set("retry-after-ms", "1500")
+		res.Header.Set("Retry-After", "2")
+		return res, nil
+	}))
+	got, err := executor.Extract(t.Context(), config(), foundryocr.Document{Bytes: []byte("doc"), MIMEType: azureocr.PDFMIME})
+	var rateErr ratelimit.Error
+	if !errors.As(err, &rateErr) || rateErr != (ratelimit.Error{Call: ratelimit.Submit, Wait: 1500 * time.Millisecond}) {
+		t.Fatalf("429: %v (%#v)", err, rateErr)
+	}
+	if got != (foundryocr.Extraction{}) || calls != 1 || strings.Contains(err.Error(), sentinelBody) {
+		t.Fatalf("429 result %#v, calls %d, error %v", got, calls, err)
+	}
+}
+
+func TestExtractUnreadable429BodyIsStillARateLimit(t *testing.T) {
+	for name, body := range map[string]io.Reader{
+		"truncated": iotest.ErrReader(io.ErrUnexpectedEOF),
+		"oversized": strings.NewReader(strings.Repeat("x", 9<<20)),
+	} {
+		t.Run(name, func(t *testing.T) {
+			executor := foundryocr.New(roundTripFunc(func(*http.Request) (*http.Response, error) {
+				res := response(http.StatusTooManyRequests, nil)
+				res.Body = io.NopCloser(body)
+				res.Header.Set("Retry-After", "9")
+				return res, nil
+			}))
+			_, err := executor.Extract(t.Context(), config(), foundryocr.Document{Bytes: []byte("doc"), MIMEType: azureocr.PDFMIME})
+			var rateErr ratelimit.Error
+			if !errors.As(err, &rateErr) || rateErr.Wait != 9*time.Second {
+				t.Fatalf("429: %v (%#v)", err, rateErr)
+			}
+		})
 	}
 }
 

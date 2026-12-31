@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-// maxRetryAfter is the longest positive wait ParseRetryAfter returns.
+// maxRetryAfter is the longest positive wait a retry header can ask for.
 const maxRetryAfter = time.Duration(math.MaxInt64)
 
 // Call identifies which request in a submit-then-poll flow was rate limited.
@@ -26,7 +26,7 @@ const (
 // Error is returned when a provider responds with HTTP 429 (Too Many Requests).
 type Error struct {
 	Call Call
-	// Wait is the provider's requested delay when Retry-After was understood; otherwise zero.
+	// Wait is the provider's requested delay when a retry header was understood; otherwise zero.
 	Wait time.Duration
 }
 
@@ -41,13 +41,32 @@ func (e Error) Error() string {
 	}
 }
 
-// FromHeaders builds an Error for status 429 using Retry-After when present.
+// FromHeaders builds an Error for status 429. A valid retry-after-ms wins over Retry-After
+// (https://developers.openai.com/api/docs/guides/rate-limits).
 func FromHeaders(call Call, headers http.Header, now time.Time) Error {
-	wait, ok := ParseRetryAfter(headers.Get("Retry-After"), now)
-	if !ok {
-		return Error{Call: call}
+	if wait, ok := parseRetryAfterMS(headers.Get("retry-after-ms")); ok {
+		return Error{Call: call, Wait: wait}
 	}
+	// An unreadable Retry-After yields zero.
+	wait, _ := ParseRetryAfter(headers.Get("Retry-After"), now)
 	return Error{Call: call, Wait: wait}
+}
+
+// parseRetryAfterMS reads decimal milliseconds, rounding a fraction up to a whole one.
+func parseRetryAfterMS(value string) (time.Duration, bool) {
+	whole, fraction, dotted := strings.Cut(strings.TrimSpace(value), ".")
+	if !isDecimal(whole) || (dotted && !isDecimal(fraction)) {
+		return 0, false
+	}
+	millis, err := strconv.ParseInt(whole, 10, 64)
+	// Capping before rounding up keeps the increment from wrapping.
+	if errors.Is(err, strconv.ErrRange) || millis >= int64(maxRetryAfter/time.Millisecond) {
+		return maxRetryAfter, true
+	}
+	if strings.Trim(fraction, "0") != "" {
+		millis++
+	}
+	return time.Duration(millis) * time.Millisecond, true
 }
 
 // ParseRetryAfter interprets a Retry-After field as delay seconds or an HTTP-date (RFC 7231).
@@ -56,7 +75,7 @@ func ParseRetryAfter(value string, now time.Time) (time.Duration, bool) {
 	if value == "" {
 		return 0, false
 	}
-	if isDecimalSeconds(value) {
+	if isDecimal(value) {
 		seconds, err := strconv.ParseInt(value, 10, 64)
 		if err == nil || errors.Is(err, strconv.ErrRange) {
 			return waitFromSeconds(seconds)
@@ -73,7 +92,7 @@ func ParseRetryAfter(value string, now time.Time) (time.Duration, bool) {
 	return wait, true
 }
 
-func isDecimalSeconds(value string) bool {
+func isDecimal(value string) bool {
 	if value == "" {
 		return false
 	}

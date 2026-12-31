@@ -66,38 +66,37 @@ func TestErrorNamesRefusedCall(t *testing.T) {
 }
 
 func TestFromHeaders(t *testing.T) {
+	const longest = time.Duration(math.MaxInt64)
 	for _, tc := range []struct {
-		name   string
-		set    func(http.Header)
-		call   ratelimit.Call
-		wantOK bool
-		wait   time.Duration
+		name, millis, retryAfter string
+		wait                     time.Duration
 	}{
-		{
-			name: "with retry-after",
-			set:  func(h http.Header) { h.Set("Retry-After", "3") },
-			call: ratelimit.Poll, wantOK: true, wait: 3 * time.Second,
-		},
-		{
-			name:   "without header",
-			set:    func(http.Header) {},
-			call:   ratelimit.Submit,
-			wantOK: false,
-		},
+		{name: "no headers"},
+		{name: "seconds", retryAfter: "3", wait: 3 * time.Second},
+		{name: "milliseconds", millis: "2500", wait: 2500 * time.Millisecond},
+		{name: "milliseconds win", millis: "1500", retryAfter: "2", wait: 1500 * time.Millisecond},
+		{name: "zero milliseconds win", millis: "0", retryAfter: "2"},
+		{name: "word falls back", millis: "soon", retryAfter: "2", wait: 2 * time.Second},
+		{name: "negative", millis: "-1"},
+		{name: "signed", millis: "+2500"},
+		{name: "no whole part", millis: ".5"},
+		{name: "no fraction digits", millis: "5."},
+		{name: "bad fraction", millis: "5.x"},
+		{name: "fraction rounds up", millis: "1500.0001", wait: 1501 * time.Millisecond},
+		{name: "zero fraction", millis: "1500.000", wait: 1500 * time.Millisecond},
+		{name: "largest uncapped", millis: "9223372036853", wait: 9223372036853 * time.Millisecond},
+		{name: "cap", millis: "9223372036854", wait: longest},
+		{name: "would turn negative", millis: "9223372036855", wait: longest},
+		{name: "would wrap small", millis: "18446744073710", wait: longest},
+		{name: "beyond int64", millis: "99999999999999999999", wait: longest},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			header := make(http.Header)
-			tc.set(header)
-			got := ratelimit.FromHeaders(tc.call, header, time.Now())
-			if got.Call != tc.call {
-				t.Fatalf("call %+v", got)
-			}
-			if tc.wantOK {
-				if got.Wait != tc.wait {
-					t.Fatalf("wait %v, want %v", got.Wait, tc.wait)
-				}
-			} else if got.Wait != 0 {
-				t.Fatalf("expected no wait, got %v", got.Wait)
+			header.Set("retry-after-ms", tc.millis)
+			header.Set("Retry-After", tc.retryAfter)
+			got := ratelimit.FromHeaders(ratelimit.Poll, header, time.Now())
+			if want := (ratelimit.Error{Call: ratelimit.Poll, Wait: tc.wait}); got != want {
+				t.Fatalf("FromHeaders = %#v, want %#v", got, want)
 			}
 		})
 	}

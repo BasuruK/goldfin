@@ -2,6 +2,7 @@ package llm_test
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -10,8 +11,11 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"testing/iotest"
+	"time"
 
 	"github.com/BasuruK/goldfin/internal/llm"
+	"github.com/BasuruK/goldfin/internal/ratelimit"
 )
 
 const credential = "synthetic-llm-Credential" // #nosec G101 -- Public synthetic test Credential, with no provider access.
@@ -255,6 +259,72 @@ func TestAReplyEchoingTheCredentialIsRefusedInBothProtocols(t *testing.T) {
 	}
 }
 
+func TestComplete429IsARateLimitUnlessTheQuotaIsExhausted(t *testing.T) {
+	for _, tc := range []struct {
+		name, error, code string
+		quota             bool
+	}{
+		{name: "rate limit", error: `{"code":"rate_limit_exceeded"}`, code: "rate_limit_exceeded"},
+		{name: "token limit mentioning quota", error: `{"code":"429","message":"Token rate limit exceeded; request a quota increase."}`, code: "429"},
+		{name: "numeric code", error: `{"code":429}`},
+		{name: "insufficient_quota type", error: `{"type":"insufficient_quota"}`, quota: true},
+		{name: "numeric code keeps the type", error: `{"code":429,"type":"insufficient_quota"}`, quota: true},
+		{error: `{"code":"insufficient_quota"}`, code: "insufficient_quota", quota: true},
+		{error: `{"code":"credit_balance_exhausted"}`, code: "credit_balance_exhausted", quota: true},
+		{error: `{"code":"billing_not_active"}`, code: "billing_not_active", quota: true},
+		{error: `{"code":"organization_spend_limit_exceeded"}`, code: "organization_spend_limit_exceeded", quota: true},
+		{error: `{"code":"project_spend_limit_exceeded"}`, code: "project_spend_limit_exceeded", quota: true},
+		{error: `{"code":"api_key_spend_limit_exceeded"}`, code: "api_key_spend_limit_exceeded", quota: true},
+		{error: `{"code":"organization_usage_limit_exceeded"}`, code: "organization_usage_limit_exceeded", quota: true},
+	} {
+		t.Run(cmp.Or(tc.name, tc.code), func(t *testing.T) {
+			executor := llm.New(roundTripFunc(func(*http.Request) (*http.Response, error) {
+				res := response(http.StatusTooManyRequests, []byte(`{"error":`+tc.error+`}`))
+				res.Header.Set("retry-after-ms", "1500")
+				return res, nil
+			}))
+			got, err := executor.Complete(t.Context(), cfg(llm.APIModeChat), "in")
+			var statusErr llm.HTTPStatusError
+			if !errors.As(err, &statusErr) || statusErr != (llm.HTTPStatusError{Status: http.StatusTooManyRequests, Code: tc.code}) {
+				t.Fatalf("probe status: %v (%#v)", err, statusErr)
+			}
+			if got != (llm.Result{}) || err.Error() != statusErr.Error() {
+				t.Fatalf("result %#v, error %q", got, err)
+			}
+			want := ratelimit.Error{Call: ratelimit.Submit, Wait: 1500 * time.Millisecond}
+			if tc.quota {
+				want = ratelimit.Error{}
+			}
+			var rateErr ratelimit.Error
+			if errors.As(err, &rateErr) == tc.quota || rateErr != want {
+				t.Fatalf("rate limit %#v, want %#v", rateErr, want)
+			}
+		})
+	}
+}
+
+// An unreadable body cannot show a quota refusal, so it keeps the fixed failure.
+func TestCompleteUnreadable429BodyIsNotARateLimit(t *testing.T) {
+	for name, body := range map[string]io.Reader{
+		"truncated": iotest.ErrReader(io.ErrUnexpectedEOF),
+		"oversized": strings.NewReader(strings.Repeat("x", 9<<20)),
+	} {
+		t.Run(name, func(t *testing.T) {
+			executor := llm.New(roundTripFunc(func(*http.Request) (*http.Response, error) {
+				res := response(http.StatusTooManyRequests, nil)
+				res.Body = io.NopCloser(body)
+				return res, nil
+			}))
+			_, err := executor.Complete(t.Context(), cfg(llm.APIModeChat), "in")
+			var rateErr ratelimit.Error
+			var statusErr llm.HTTPStatusError
+			if err == nil || errors.As(err, &rateErr) || errors.As(err, &statusErr) {
+				t.Fatalf("unreadable 429: %v", err)
+			}
+		})
+	}
+}
+
 func TestAProviderErrorBodyNeverAppearsInTheReturnedError(t *testing.T) {
 	executor := llm.New(roundTripFunc(func(*http.Request) (*http.Response, error) {
 		return response(http.StatusBadRequest, []byte(`{"error":{"message":"`+sentinelBody+`"}}`)), nil
@@ -463,5 +533,17 @@ func TestBaseURLTrailingSlash(t *testing.T) {
 	}))
 	if _, err := executor.Complete(t.Context(), settings, "in"); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestCompleteNon429DoesNotReturnRateLimitError(t *testing.T) {
+	executor := llm.New(roundTripFunc(func(*http.Request) (*http.Response, error) {
+		return response(http.StatusBadRequest, []byte(`{"error":{"code":"bad_request"}}`)), nil
+	}))
+	_, err := executor.Complete(t.Context(), cfg(llm.APIModeChat), "in")
+	var rateErr ratelimit.Error
+	var statusErr llm.HTTPStatusError
+	if errors.As(err, &rateErr) || !errors.As(err, &statusErr) || statusErr.Code != "bad_request" {
+		t.Fatalf("400: %v (%#v)", err, rateErr)
 	}
 }
