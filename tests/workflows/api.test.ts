@@ -419,6 +419,15 @@ describe('Workflow Probe protocol', () => {
     });
   });
 
+  it('sends only the id of a stored Document', async () => {
+    mock.method(globalThis, 'fetch', async (_url: string, init?: RequestInit) => {
+      assert.ok(init?.body instanceof FormData);
+      assert.deepEqual([...init.body], [['documentId', 'doc-1']]);
+      return jsonResponse(200, { workflowId: 'w', saved: true, nodes: [] });
+    });
+    await runWorkflowProbe('w', { id: 'doc-1' }, 1);
+  });
+
   it('carries whether the Probe was saved', async () => {
     replyWith(200, { workflowId: 'w', saved: false, nodes: [] });
     assert.equal((await runWorkflowProbe('w', file, 1)).saved, false);

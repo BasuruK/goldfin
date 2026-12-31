@@ -468,14 +468,16 @@ export async function getSavedProbe(workflowId: string): Promise<SavedProbe | nu
   return record.probe === null ? null : parseSavedProbe(record.probe);
 }
 
+/** `document` is an upload, or a Document already stored in the Dataset the graph starts from. */
 export async function runWorkflowProbe(
   workflowId: string,
-  document: File,
+  document: File | { id: string },
   nodeCount: number,
   signal?: AbortSignal
 ): Promise<WorkflowProbeResult> {
   const form = new FormData();
-  form.set('document', document, document.name);
+  if (document instanceof File) form.set('document', document, document.name);
+  else form.set('documentId', document.id);
   const { record } = await fetchApiRequest({
     path: `${SAVED_WORKFLOWS_PATH}/${encodeURIComponent(workflowId)}/probe`,
     init: { method: 'POST', body: form, headers: { 'Goldfin-Node-Outputs': 'true' } },
