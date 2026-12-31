@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/BasuruK/goldfin/internal/azureocr"
+	"github.com/BasuruK/goldfin/internal/ratelimit"
 )
 
 const credential = "synthetic-ocr-Credential" // #nosec G101 -- Public synthetic test Credential, with no provider access.
@@ -72,6 +73,158 @@ func TestExtractProviderFailuresHaveNoExtraction(t *testing.T) {
 			})
 		})
 	}
+}
+
+func TestExtractRateLimitOnSubmitReturnsTypedErrorWithWait(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		value func() (string, time.Duration)
+		ok    bool
+	}{
+		{"seconds", func() (string, time.Duration) { return "9", 9 * time.Second }, true},
+		{"http date", func() (string, time.Duration) {
+			wait := 9 * time.Second
+			return time.Now().Add(wait).UTC().Format(http.TimeFormat), wait
+		}, true},
+		{"missing", func() (string, time.Duration) { return "", 0 }, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				value, wantWait := tc.value()
+				calls := 0
+				executor := azureocr.New(roundTripFunc(func(r *http.Request) (*http.Response, error) {
+					calls++
+					if r.Method != http.MethodPost {
+						t.Fatal("rate limited submit retried or polled")
+					}
+					res := response(http.StatusTooManyRequests, nil)
+					if value != "" {
+						res.Header.Set("Retry-After", value)
+					}
+					return res, nil
+				}))
+				got, err := executor.Extract(t.Context(), config(), azureocr.Document{Bytes: []byte("document"), MIMEType: "application/pdf"})
+				var rateErr ratelimit.Error
+				if !errors.As(err, &rateErr) || rateErr.Call != ratelimit.Submit || got != (azureocr.Extraction{}) || calls != 1 {
+					t.Fatalf("submit 429: %v (%#v), calls %d", err, rateErr, calls)
+				}
+				if tc.ok {
+					if rateErr.Wait != wantWait {
+						t.Fatalf("wait %v, want %v", rateErr.Wait, wantWait)
+					}
+				} else if rateErr.Wait != 0 {
+					t.Fatalf("expected no wait, got %v", rateErr.Wait)
+				}
+			})
+		})
+	}
+}
+
+func TestExtractRateLimitOnPollReturnsTypedErrorWithoutResubmit(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		mode   string
+		wantOK bool
+		wait   time.Duration
+	}{
+		{"seconds", "4", true, 4 * time.Second},
+		{"http date", "date", true, 4 * time.Second},
+		{"missing header", "", false, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				calls := 0
+				executor := azureocr.New(roundTripFunc(func(r *http.Request) (*http.Response, error) {
+					calls++
+					if r.Method == http.MethodPost {
+						res := response(http.StatusAccepted, nil)
+						res.Header.Set("Operation-Location", operationURL)
+						return res, nil
+					}
+					if calls == 2 {
+						res := response(http.StatusTooManyRequests, nil)
+						switch tc.mode {
+						case "date":
+							res.Header.Set("Retry-After", time.Now().Add(tc.wait).UTC().Format(http.TimeFormat))
+						case "":
+						default:
+							res.Header.Set("Retry-After", tc.mode)
+						}
+						return res, nil
+					}
+					t.Fatal("poll rate limit retried or resubmitted the Document")
+					return nil, nil
+				}))
+				ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+				defer cancel()
+				got, err := executor.Extract(ctx, config(), azureocr.Document{Bytes: []byte("document"), MIMEType: "application/pdf"})
+				var rateErr ratelimit.Error
+				if !errors.As(err, &rateErr) || rateErr.Call != ratelimit.Poll || got != (azureocr.Extraction{}) || calls != 2 {
+					t.Fatalf("poll 429: %v (%#v), calls %d", err, rateErr, calls)
+				}
+				if tc.wantOK {
+					if rateErr.Wait != tc.wait {
+						t.Fatalf("wait %v, want %v", rateErr.Wait, tc.wait)
+					}
+				} else if rateErr.Wait != 0 {
+					t.Fatalf("expected no wait, got %v", rateErr.Wait)
+				}
+			})
+		})
+	}
+}
+
+func TestExtractRateLimitOnTruncated429Body(t *testing.T) {
+	for _, phase := range []string{"submit", "poll"} {
+		t.Run(phase, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				wantCall := ratelimit.Submit
+				wantCalls := 1
+				if phase == "poll" {
+					wantCall = ratelimit.Poll
+					wantCalls = 2
+				}
+				calls := 0
+				executor := azureocr.New(roundTripFunc(func(r *http.Request) (*http.Response, error) {
+					calls++
+					if phase == "poll" && r.Method == http.MethodPost {
+						res := response(http.StatusAccepted, nil)
+						res.Header.Set("Operation-Location", operationURL)
+						return res, nil
+					}
+					res := &http.Response{StatusCode: http.StatusTooManyRequests, Header: make(http.Header), Body: io.NopCloser(readerFunc(func([]byte) (int, error) {
+						return 0, io.ErrUnexpectedEOF
+					}))}
+					res.Header.Set("Retry-After", "9")
+					return res, nil
+				}))
+				ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+				defer cancel()
+				got, err := executor.Extract(ctx, config(), azureocr.Document{Bytes: []byte("document"), MIMEType: "application/pdf"})
+				var rateErr ratelimit.Error
+				if !errors.As(err, &rateErr) || rateErr.Call != wantCall || rateErr.Wait != 9*time.Second ||
+					got != (azureocr.Extraction{}) || calls != wantCalls {
+					t.Fatalf("truncated 429: %v (%#v), calls %d", err, rateErr, calls)
+				}
+			})
+		})
+	}
+}
+
+func TestExtractRateLimitFailsAtOnceWithoutWaiting(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		start := time.Now()
+		executor := azureocr.New(roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			res := response(http.StatusTooManyRequests, nil)
+			res.Header.Set("Retry-After", "120")
+			return res, nil
+		}))
+		_, err := executor.Extract(t.Context(), config(), azureocr.Document{Bytes: []byte("document"), MIMEType: "application/pdf"})
+		var rateErr ratelimit.Error
+		if !errors.As(err, &rateErr) || time.Since(start) != 0 {
+			t.Fatalf("429 did not fail immediately: %v, elapsed %v", err, time.Since(start))
+		}
+	})
 }
 
 func TestExtractHonorsRetryAfter(t *testing.T) {
@@ -303,7 +456,14 @@ func TestExtractHTTPAndTransportFailuresAreSafe(t *testing.T) {
 					if phase == "poll" {
 						wantCalls = 2
 					}
-					if err == nil || got != (azureocr.Extraction{}) || calls != wantCalls || strings.Contains(err.Error(), credential) || strings.Contains(err.Error(), baseURL) {
+					is429 := failure == "HTTP 429"
+					var rateErr ratelimit.Error
+					if is429 {
+						if !errors.As(err, &rateErr) || got != (azureocr.Extraction{}) || calls != wantCalls ||
+							strings.Contains(err.Error(), credential) || strings.Contains(err.Error(), baseURL) {
+							t.Fatal("429 leaked detail, retried, followed a redirect or returned an Extraction")
+						}
+					} else if err == nil || got != (azureocr.Extraction{}) || calls != wantCalls || strings.Contains(err.Error(), credential) || strings.Contains(err.Error(), baseURL) {
 						t.Fatal("failure leaked detail, retried, followed a redirect or returned an Extraction")
 					}
 					if strings.Contains(failure, "timeout") {
