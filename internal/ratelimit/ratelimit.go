@@ -56,8 +56,11 @@ func ParseRetryAfter(value string, now time.Time) (time.Duration, bool) {
 	if value == "" {
 		return 0, false
 	}
-	if seconds, err := strconv.ParseInt(value, 10, 64); err == nil || errors.Is(err, strconv.ErrRange) {
-		return waitFromSeconds(seconds)
+	if isDecimalSeconds(value) {
+		seconds, err := strconv.ParseInt(value, 10, 64)
+		if err == nil || errors.Is(err, strconv.ErrRange) {
+			return waitFromSeconds(seconds)
+		}
 	}
 	when, err := http.ParseTime(value)
 	if err != nil {
@@ -68,6 +71,18 @@ func ParseRetryAfter(value string, now time.Time) (time.Duration, bool) {
 		return 0, false
 	}
 	return wait, true
+}
+
+func isDecimalSeconds(value string) bool {
+	if value == "" {
+		return false
+	}
+	for _, r := range value {
+		if r < '0' || r > '9' {
+			return false
+		}
+	}
+	return true
 }
 
 func waitFromSeconds(seconds int64) (time.Duration, bool) {

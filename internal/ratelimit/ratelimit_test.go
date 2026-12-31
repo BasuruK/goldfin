@@ -28,6 +28,8 @@ func TestParseRetryAfter(t *testing.T) {
 		{"negative overflow", "-999999999999999999999999", false, 0},
 		{"whitespace", "  9  ", true, 9 * time.Second},
 		{"invalid", "2seconds", false, 0},
+		{"suffix after digits", "9x", false, 0},
+		{"overflow with suffix", "92233720368547758070x", false, 0},
 		{"missing", "", false, 0},
 		{"max int64 seconds capped", "9223372036854775807", true, maxWait},
 		{"overflow seconds capped", "92233720368547758070", true, maxWait},

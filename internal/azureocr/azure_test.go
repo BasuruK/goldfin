@@ -174,6 +174,43 @@ func TestExtractRateLimitOnPollReturnsTypedErrorWithoutResubmit(t *testing.T) {
 	}
 }
 
+func TestExtractRateLimitOnTruncated429Body(t *testing.T) {
+	for _, phase := range []string{"submit", "poll"} {
+		t.Run(phase, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				wantCall := ratelimit.Submit
+				wantCalls := 1
+				if phase == "poll" {
+					wantCall = ratelimit.Poll
+					wantCalls = 2
+				}
+				calls := 0
+				executor := azureocr.New(roundTripFunc(func(r *http.Request) (*http.Response, error) {
+					calls++
+					if phase == "poll" && r.Method == http.MethodPost {
+						res := response(http.StatusAccepted, nil)
+						res.Header.Set("Operation-Location", operationURL)
+						return res, nil
+					}
+					res := &http.Response{StatusCode: http.StatusTooManyRequests, Header: make(http.Header), Body: io.NopCloser(readerFunc(func([]byte) (int, error) {
+						return 0, io.ErrUnexpectedEOF
+					}))}
+					res.Header.Set("Retry-After", "9")
+					return res, nil
+				}))
+				ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+				defer cancel()
+				got, err := executor.Extract(ctx, config(), azureocr.Document{Bytes: []byte("document"), MIMEType: "application/pdf"})
+				var rateErr ratelimit.Error
+				if !errors.As(err, &rateErr) || rateErr.Call != wantCall || rateErr.Wait != 9*time.Second ||
+					got != (azureocr.Extraction{}) || calls != wantCalls {
+					t.Fatalf("truncated 429: %v (%#v), calls %d", err, rateErr, calls)
+				}
+			})
+		})
+	}
+}
+
 func TestExtractRateLimitFailsAtOnceWithoutWaiting(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		start := time.Now()

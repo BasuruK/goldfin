@@ -105,6 +105,9 @@ func (e *Executor) Extract(ctx context.Context, config Config, document Document
 	}
 	_, err = readBody(res.Body)
 	_ = res.Body.Close()
+	if res.StatusCode == http.StatusTooManyRequests {
+		return Extraction{}, statusFailure(res.StatusCode, ratelimit.Submit, res.Header)
+	}
 	if err != nil {
 		return Extraction{}, requestFailure(ctx, err)
 	}
@@ -141,6 +144,9 @@ func (e *Executor) Extract(ctx context.Context, config Config, document Document
 		}
 		body, readErr := readBody(res.Body)
 		_ = res.Body.Close()
+		if res.StatusCode == http.StatusTooManyRequests {
+			return Extraction{}, statusFailure(res.StatusCode, ratelimit.Poll, res.Header)
+		}
 		if readErr != nil {
 			return Extraction{}, requestFailure(ctx, readErr)
 		}
