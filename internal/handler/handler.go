@@ -16,7 +16,7 @@ func New(pool *pgxpool.Pool, box *secretbox.Box, store blobstore.Store, transpor
 	mux := http.NewServeMux()
 	mux.Handle(probe.OCRPattern, probe.NewOCRHandler(pool, box, transport))
 	mux.Handle(probe.LLMPattern, probe.NewLLMHandler(pool, box, transport))
-	workflowProbe := probe.NewWorkflowHandler(pool, box, transport)
+	workflowProbe := probe.NewWorkflowHandler(pool, box, store, transport)
 	mux.Handle(probe.WorkflowProbePattern, workflowProbe)
 	mux.Handle("POST "+api.SavedWorkflowsPath+"/{savedID}/probe", workflowProbe)
 	mux.Handle("/", api.NewHandler(pool, box, store))

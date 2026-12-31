@@ -16,9 +16,12 @@ type refusal string
 func (r refusal) Error() string { return string(r) }
 
 const (
-	refusedDatasetSource refusal = "Probing a Workflow that starts from a Dataset node is not available yet."
-	refusedUnknownType   refusal = "Invalid Workflow Probe request."
-	refusedUnsuitedType  refusal = "Choose a PDF, JPEG or PNG. Use DOCX only with OCR, and UTF-8 text only with LLMs."
+	refusedUpload         refusal = "This Workflow starts from a Dataset node. Choose a Document from its Dataset."
+	refusedStoredDocument refusal = "Upload a Document. This Workflow does not start from a Dataset node."
+	refusedNoDataset      refusal = "Choose a Dataset on the Dataset node, then save."
+	refusedMissing        refusal = "This Document is not in the Workflow's Dataset. It may have been deleted."
+	refusedUnknownType    refusal = "Invalid Workflow Probe request."
+	refusedUnsuitedType   refusal = "Choose a PDF, JPEG or PNG. Use DOCX only with OCR, and UTF-8 text only with LLMs."
 )
 
 // execute runs a graph over one Document's bytes; declaredMIME is the sender's media type.
@@ -58,7 +61,7 @@ func (h *workflowHandler) runWorkflowNodes(ctx context.Context, nodes []workflow
 		if item.Status == "failed" {
 			break
 		}
-		if item.Kind != workflow.File {
+		if item.Kind != workflow.File && item.Kind != workflow.Dataset {
 			outputs[nodeID] = item.Text
 			stopped[nodeID] = item.StopReason
 		}
@@ -85,7 +88,7 @@ func (h *workflowHandler) runWorkflowNode(ctx context.Context, nodeID string, no
 	}
 	item := workflowNodeProbe{NodeID: nodeID, NodeName: names[nodeID], ModelID: modelID, Kind: kind}
 	switch kind {
-	case workflow.File:
+	case workflow.File, workflow.Dataset:
 		item.Status = "completed"
 	case workflow.Convert, workflow.Display:
 		source := strings.TrimSpace(node.InputNodeIDs[0])

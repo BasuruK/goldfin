@@ -1,6 +1,7 @@
 package probe
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
@@ -8,12 +9,15 @@ import (
 	"io"
 	"log/slog"
 	"mime"
+	"mime/multipart"
 	"net/http"
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/BasuruK/goldfin/internal/azureocr"
+	"github.com/BasuruK/goldfin/internal/blobstore"
 	"github.com/BasuruK/goldfin/internal/foundryocr"
 	"github.com/BasuruK/goldfin/internal/llm"
 	"github.com/BasuruK/goldfin/internal/secretbox"
@@ -32,9 +36,10 @@ const (
 )
 
 type workflowHandler struct {
-	pool *pgxpool.Pool
-	ocr  ocrHandler
-	llm  llmHandler
+	pool  *pgxpool.Pool
+	store blobstore.Store
+	ocr   ocrHandler
+	llm   llmHandler
 }
 
 type workflowProbeResponse struct {
@@ -58,10 +63,11 @@ type workflowNodeProbe struct {
 	Usage         *llmUsageResponse `json:"usage,omitempty"`
 }
 
-// NewWorkflowHandler runs one uploaded Document through a saved Workflow synchronously.
-func NewWorkflowHandler(pool *pgxpool.Pool, box *secretbox.Box, transport http.RoundTripper) http.Handler {
+// NewWorkflowHandler runs one Document, uploaded or stored in a Dataset, through a saved Workflow synchronously.
+func NewWorkflowHandler(pool *pgxpool.Pool, box *secretbox.Box, store blobstore.Store, transport http.RoundTripper) http.Handler {
 	h := workflowHandler{
-		pool: pool,
+		pool:  pool,
+		store: store,
 		ocr: ocrHandler{
 			pool:            pool,
 			box:             box,
@@ -89,7 +95,7 @@ func (h *workflowHandler) serveWorkflowProbe(w http.ResponseWriter, r *http.Requ
 		writeJSON(w, http.StatusBadRequest, map[string]string{"message": "Invalid Workflow Probe request."})
 		return
 	}
-	document, documentName, documentMIME, err := readWorkflowDocument(w, r)
+	sent, err := readWorkflowDocument(w, r)
 	if err != nil {
 		return
 	}
@@ -110,7 +116,12 @@ func (h *workflowHandler) serveWorkflowProbe(w http.ResponseWriter, r *http.Requ
 	_ = rc.SetReadDeadline(routeDeadline)
 	_ = rc.SetWriteDeadline(routeDeadline)
 
-	results, err := h.execute(r.Context(), workflow.Graph{Name: wf.Name, Nodes: wf.Nodes}, document, documentMIME)
+	doc, err := h.chooseDocument(r.Context(), wf.Nodes, sent)
+	if err != nil {
+		rejectWorkflowExecution(w, err)
+		return
+	}
+	results, err := h.execute(r.Context(), workflow.Graph{Name: wf.Name, Nodes: wf.Nodes}, doc.data, doc.mimeType)
 	if err != nil {
 		rejectWorkflowExecution(w, err)
 		return
@@ -123,7 +134,7 @@ func (h *workflowHandler) serveWorkflowProbe(w http.ResponseWriter, r *http.Requ
 		clearHiddenWorkflowOutputs(kept, wf.Nodes, true)
 		saved := h.saveProbe(r.Context(), savedWorkflowProbe{
 			workflowID: workflowID, workflow: wf, results: kept,
-			documentName: documentName, documentSize: len(document),
+			documentName: doc.name, documentSize: len(doc.data),
 			duration: finished.Sub(arrived), finishedAt: finished,
 		})
 		response.Saved = &saved
@@ -341,57 +352,72 @@ func (h *workflowHandler) runLLMNode(ctx context.Context, item workflowNodeProbe
 	return item
 }
 
-// readWorkflowDocument returns the Document, its base file name and its media type.
-func readWorkflowDocument(w http.ResponseWriter, r *http.Request) ([]byte, string, string, error) {
+// readWorkflowDocument returns the uploaded Document, or the ID of a stored one.
+func readWorkflowDocument(w http.ResponseWriter, r *http.Request) (probeDocument, error) {
 	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if err != nil || !strings.HasPrefix(mediaType, "multipart/form-data") {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"message": "Invalid Workflow Probe request."})
-		return nil, "", "", errInvalidProbeRequest
+		return probeDocument{}, errInvalidProbeRequest
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, maxDocumentBytes+maxMultipartOverhead)
 	reader, err := r.MultipartReader()
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"message": "Invalid Workflow Probe request."})
-		return nil, "", "", errInvalidProbeRequest
+		return probeDocument{}, errInvalidProbeRequest
 	}
-	var document []byte
-	var documentName, documentMIME string
-	documentSeen := false
-	for {
+	sent, err := readProbeParts(reader)
+	if err != nil {
+		rejectWorkflowDocument(w, err)
+	}
+	return sent, err
+}
+
+// readProbeParts reads the one part a Probe request carries.
+func readProbeParts(reader *multipart.Reader) (probeDocument, error) {
+	var sent probeDocument
+	for parts := 0; ; parts++ {
 		part, err := reader.NextPart()
 		if errors.Is(err, io.EOF) {
 			break
 		}
 		if err != nil {
-			rejectWorkflowDocument(w, err)
-			return nil, "", "", err
+			return probeDocument{}, err
 		}
-		switch part.FormName() {
-		case "document":
-			if documentSeen {
-				writeJSON(w, http.StatusBadRequest, map[string]string{"message": "Invalid Workflow Probe request."})
-				return nil, "", "", errInvalidProbeRequest
-			}
-			documentSeen = true
-			// FileName drops only this platform's separators; a Windows client's path must go too.
-			documentName = part.FileName()
-			documentName = documentName[strings.LastIndexByte(documentName, '\\')+1:]
-			documentMIME = strings.TrimSpace(part.Header.Get("Content-Type"))
-			document, err = readBoundedBytes(part, maxDocumentBytes)
-		default:
-			writeJSON(w, http.StatusBadRequest, map[string]string{"message": "Invalid Workflow Probe request."})
-			return nil, "", "", errInvalidProbeRequest
+		if parts > 0 {
+			return probeDocument{}, errInvalidProbeRequest
 		}
-		if err != nil {
-			rejectWorkflowDocument(w, err)
-			return nil, "", "", err
+		if err := readProbePart(part, &sent); err != nil {
+			return probeDocument{}, err
 		}
 	}
-	if !documentSeen || len(document) == 0 {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"message": "Invalid Workflow Probe request."})
-		return nil, "", "", errInvalidProbeRequest
+	if len(sent.data) == 0 && sent.storedID == "" {
+		return probeDocument{}, errInvalidProbeRequest
 	}
-	return document, documentName, documentMIME, nil
+	return sent, nil
+}
+
+// readProbePart takes the "document" upload, or the "documentId" of a stored Document.
+func readProbePart(part *multipart.Part, sent *probeDocument) error {
+	var err error
+	switch part.FormName() {
+	case "document":
+		// FileName drops only this platform's separators; a Windows client's path must go too.
+		sent.name = part.FileName()
+		sent.name = sent.name[strings.LastIndexByte(sent.name, '\\')+1:]
+		sent.mimeType = strings.TrimSpace(part.Header.Get("Content-Type"))
+		sent.data, err = readBoundedBytes(part, maxDocumentBytes)
+	case "documentId":
+		var id []byte
+		id, err = readBoundedBytes(part, maxDocumentIDBytes)
+		sent.storedID = string(id)
+		// Postgres cannot compare a text column with these, so they would answer 503.
+		if !utf8.Valid(id) || bytes.IndexByte(id, 0) >= 0 {
+			return errInvalidProbeRequest
+		}
+	default:
+		err = errInvalidProbeRequest
+	}
+	return err
 }
 
 var errInvalidProbeRequest = errors.New("invalid workflow probe request")
@@ -411,8 +437,11 @@ func rejectWorkflowExecution(w http.ResponseWriter, err error) {
 	if errors.As(err, &reason) {
 		message = string(reason)
 		switch reason {
-		case refusedDatasetSource:
+		case refusedUpload, refusedStoredDocument, refusedNoDataset:
 			status = http.StatusConflict
+		case refusedMissing:
+			// Not 404, which on this route means the Workflow is gone.
+			status = http.StatusGone
 		case refusedUnknownType:
 			status = http.StatusBadRequest
 		case refusedUnsuitedType:

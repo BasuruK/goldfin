@@ -3,9 +3,11 @@ package probe_test
 import (
 	"archive/zip"
 	"bytes"
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"io"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -13,6 +15,9 @@ import (
 	"testing"
 
 	"github.com/BasuruK/goldfin/internal/azureocr"
+	"github.com/BasuruK/goldfin/internal/blobstore"
+	"github.com/BasuruK/goldfin/internal/handler"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 const fileSource = `{"id":"f","name":"Document","operation":"file","inputNodeIds":[]}`
@@ -207,36 +212,224 @@ func TestWorkflowFileDOCXReachesOnlyOCR(t *testing.T) {
 	}
 }
 
-func TestWorkflowDatasetNodeSavesButIsNotProbedYet(t *testing.T) {
-	h, pool := newHandlerWithPool(t, roundTripFunc(func(*http.Request) (*http.Response, error) {
-		t.Error("provider called for a graph that starts from a Dataset node")
-		return response(http.StatusBadRequest, nil), nil
-	}))
-	ocr := strings.Replace(fileOCR(t, h), `["f"]`, `["s"]`, 1)
-	if _, err := pool.Exec(t.Context(), `INSERT INTO datasets(id,name) VALUES ('d1','Invoices')`); err != nil {
+// datasetProbe saves Workflow "daily", whose Dataset node "d1" feeds consumer (a node that reads "f").
+func datasetProbe(t *testing.T, h http.Handler, pool *pgxpool.Pool, consumer string) string {
+	t.Helper()
+	if _, err := pool.Exec(t.Context(), `INSERT INTO datasets(id,name) VALUES ('d1','Invoices'),('d2','Receipts')`); err != nil {
 		t.Fatal(err)
 	}
-	// A new Dataset node has no Dataset chosen yet.
-	for name, setting := range map[string]string{"daily": `"datasetId":"d1",`, "new": ""} {
-		graphID := createWorkflow(t, h, `{"name":"`+name+`","nodes":[{"id":"s","name":"Invoices","operation":"dataset",`+setting+`"inputNodeIds":[]},`+ocr+`]}`)
-		if _, err := pool.Exec(t.Context(), `INSERT INTO saved_workflows(id,name,graph_id) VALUES ($1,$1,$2)`, name, graphID); err != nil {
+	graphID := createWorkflow(t, h, `{"name":"Base","nodes":[{"id":"s","name":"Invoices","operation":"dataset","datasetId":"d1","inputNodeIds":[]},`+
+		strings.Replace(consumer, `["f"]`, `["s"]`, 1)+`]}`)
+	if _, err := pool.Exec(t.Context(), `INSERT INTO saved_workflows(id,name,graph_id) VALUES ('daily','Daily',$1)`, graphID); err != nil {
+		t.Fatal(err)
+	}
+	return graphID
+}
+
+// probeForm posts multipart parts in order; a "document" part is a file, any other part a field.
+func probeForm(t *testing.T, h http.Handler, path string, parts ...[2]string) *httptest.ResponseRecorder {
+	t.Helper()
+	var body bytes.Buffer
+	writer := multipart.NewWriter(&body)
+	for _, part := range parts {
+		create := writer.CreateFormField
+		if part[0] == "document" {
+			create = func(name string) (io.Writer, error) { return writer.CreateFormFile(name, "upload.pdf") }
+		}
+		w, err := create(part[0])
+		if err != nil {
 			t.Fatal(err)
 		}
-		// Both the Node Graph route and the saved Workflow route run a Probe.
-		for _, path := range []string{"/api/v1/workflows/" + graphID + "/probe", "/api/v1/saved-workflows/" + name + "/probe"} {
-			req := workflowProbeRequest(t, graphID, syntheticPDFDocument(), "application/pdf")
-			req.URL.Path = path
-			rec := httptest.NewRecorder()
-			h.ServeHTTP(rec, req)
-			const want = `{"message":"Probing a Workflow that starts from a Dataset node is not available yet."}`
-			if rec.Code != http.StatusConflict || strings.TrimSpace(rec.Body.String()) != want {
-				t.Fatalf("%s: %d %s", path, rec.Code, rec.Body.String())
-			}
-		}
-		rec := httptest.NewRecorder()
-		h.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/v1/saved-workflows/"+name+"/probe", nil))
-		if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != `{"probe":null}` {
-			t.Fatalf("a refused Probe was kept: %d %s", rec.Code, rec.Body.String())
+		if _, err := io.WriteString(w, part[1]); err != nil {
+			t.Fatal(err)
 		}
 	}
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, path, &body)
+	req.Header.Set("Content-Type", writer.FormDataContentType())
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	return rec
+}
+
+// storeDocument uploads a Document into a Dataset and returns its ID.
+func storeDocument(t *testing.T, h http.Handler, datasetID, data string) string {
+	t.Helper()
+	rec := probeForm(t, h, "/api/v1/datasets/"+datasetID+"/documents", [2]string{"document", data})
+	var stored struct{ ID string }
+	if rec.Code != http.StatusCreated || json.Unmarshal(rec.Body.Bytes(), &stored) != nil || stored.ID == "" {
+		t.Fatalf("store Document: %d %s", rec.Code, rec.Body)
+	}
+	return stored.ID
+}
+
+func latestProbe(t *testing.T, h http.Handler) string {
+	t.Helper()
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/v1/saved-workflows/daily/probe", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("latest Probe: %d %s", rec.Code, rec.Body)
+	}
+	return rec.Body.String()
+}
+
+const savedDailyProbe = "/api/v1/saved-workflows/daily/probe"
+
+func TestWorkflowProbeOfAStoredDocumentBecomesTheLatestProbe(t *testing.T) {
+	h, pool := newHandlerWithPool(t, ocrTransport(func() string { return "extracted" }))
+	datasetProbe(t, h, pool, fileOCR(t, h))
+	id := storeDocument(t, h, "d1", string(syntheticPDFDocument()))
+
+	rec := probeForm(t, h, savedDailyProbe, [2]string{"documentId", id})
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"saved":true`) || !strings.Contains(rec.Body.String(), `"text":"extracted"`) {
+		t.Fatalf("probe: %d %s", rec.Code, rec.Body)
+	}
+	kept := latestProbe(t, h)
+	for _, want := range []string{`"documentName":"upload.pdf"`, `"documentSize":34,`, `"kind":"dataset","nodeId":"s","status":"completed"`, `"text":"extracted"`} {
+		if !strings.Contains(kept, want) {
+			t.Fatalf("latest Probe lacks %s: %s", want, kept)
+		}
+	}
+}
+
+func TestWorkflowProbeSendsAStoredTextDocumentToTheLLMAsStored(t *testing.T) {
+	const text = "  Mjöl: 五\r\n"
+	h, pool := newHandlerWithPool(t, roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		var payload struct{ Input string }
+		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil || payload.Input != text {
+			t.Errorf("LLM input %q, error %v", payload.Input, err)
+		}
+		return response(http.StatusOK, []byte(testLLMSuccessBody)), nil
+	}))
+	datasetProbe(t, h, pool, fileLLM(t, h, `"f"`))
+
+	rec := probeForm(t, h, savedDailyProbe, [2]string{"documentId", storeDocument(t, h, "d1", text)})
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"saved":true`) {
+		t.Fatalf("probe: %d %s", rec.Code, rec.Body)
+	}
+}
+
+// refusedProbe checks the answer and that no provider call or latest Probe followed from it.
+func refusedProbe(t *testing.T, h http.Handler, rec *httptest.ResponseRecorder, status int, message, kept string) {
+	t.Helper()
+	if rec.Code != status || strings.TrimSpace(rec.Body.String()) != `{"message":"`+message+`"}` {
+		t.Fatalf("want %d %q, got %d %s", status, message, rec.Code, rec.Body)
+	}
+	if got := latestProbe(t, h); got != kept {
+		t.Fatalf("a refused Probe replaced the latest one: %s", got)
+	}
+}
+
+func TestWorkflowProbeRefusesTheWrongKindOfDocumentForTheGraphSource(t *testing.T) {
+	h, pool := newHandlerWithPool(t, roundTripFunc(func(*http.Request) (*http.Response, error) {
+		t.Error("provider called for a refused Probe")
+		return response(http.StatusBadRequest, nil), nil
+	}))
+	ocr := fileOCR(t, h)
+	graphID := datasetProbe(t, h, pool, ocr)
+	id := storeDocument(t, h, "d1", string(syntheticPDFDocument()))
+	const needsStored = "This Workflow starts from a Dataset node. Choose a Document from its Dataset."
+
+	// Both the Node Graph route and the saved Workflow route run a Probe.
+	for _, path := range []string{"/api/v1/workflows/" + graphID + "/probe", savedDailyProbe} {
+		rec := probeForm(t, h, path, [2]string{"document", string(syntheticPDFDocument())})
+		refusedProbe(t, h, rec, http.StatusConflict, needsStored, `{"probe":null}`+"\n")
+	}
+
+	fileGraph := createWorkflow(t, h, `{"name":"Uploads","nodes":[`+fileSource+`,`+ocr+`]}`)
+	rec := probeForm(t, h, "/api/v1/workflows/"+fileGraph+"/probe", [2]string{"documentId", id})
+	refusedProbe(t, h, rec, http.StatusConflict, "Upload a Document. This Workflow does not start from a Dataset node.", `{"probe":null}`+"\n")
+
+	unset := createWorkflow(t, h, `{"name":"Unset","nodes":[{"id":"s","name":"Invoices","operation":"dataset","inputNodeIds":[]},`+
+		strings.Replace(ocr, `["f"]`, `["s"]`, 1)+`]}`)
+	for _, part := range [][2]string{{"document", string(syntheticPDFDocument())}, {"documentId", id}} {
+		rec := probeForm(t, h, "/api/v1/workflows/"+unset+"/probe", part)
+		refusedProbe(t, h, rec, http.StatusConflict, "Choose a Dataset on the Dataset node, then save.", `{"probe":null}`+"\n")
+	}
+}
+
+func TestWorkflowProbeRefusesAStoredDocumentItsDatasetDoesNotHoldAndKeepsTheLatestProbe(t *testing.T) {
+	h, pool := newHandlerWithPool(t, ocrTransport(func() string { return "extracted" }))
+	datasetProbe(t, h, pool, fileOCR(t, h))
+	pdf := string(syntheticPDFDocument())
+	deleted, elsewhere := storeDocument(t, h, "d1", pdf), storeDocument(t, h, "d2", pdf)
+	if rec := probeForm(t, h, savedDailyProbe, [2]string{"documentId", deleted}); rec.Code != http.StatusOK {
+		t.Fatalf("probe: %d %s", rec.Code, rec.Body)
+	}
+	kept := latestProbe(t, h)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodDelete, "/api/v1/datasets/d1/documents/"+deleted, nil))
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("delete: %d %s", rec.Code, rec.Body)
+	}
+	// A delete removes the bytes before the row, so a delete that failed midway leaves a row without them.
+	if _, err := pool.Exec(t.Context(), `INSERT INTO dataset_documents(id,dataset_id,name,media_type,size) VALUES ('nobytes','d1','a.pdf','application/pdf',1)`); err != nil {
+		t.Fatal(err)
+	}
+	const gone = "This Document is not in the Workflow's Dataset. It may have been deleted."
+
+	for _, id := range []string{deleted, "nobytes", elsewhere, "never-existed"} {
+		refusedProbe(t, h, probeForm(t, h, savedDailyProbe, [2]string{"documentId", id}), http.StatusGone, gone, kept)
+	}
+}
+
+func TestWorkflowProbeRefusesAMalformedStoredDocumentRequestAndAnUnsuitedType(t *testing.T) {
+	h, pool := newHandlerWithPool(t, roundTripFunc(func(*http.Request) (*http.Response, error) {
+		t.Error("provider called for a refused Probe")
+		return response(http.StatusBadRequest, nil), nil
+	}))
+	datasetProbe(t, h, pool, fileOCR(t, h))
+	text := storeDocument(t, h, "d1", "plain text")
+	id, upload := [2]string{"documentId", text}, [2]string{"document", "%PDF-1.4"}
+
+	for name, parts := range map[string][][2]string{
+		"both": {id, upload}, "both, upload first": {upload, id}, "twice": {id, id}, "neither": {},
+		"empty": {{"documentId", ""}}, "NUL": {{"documentId", "\x00a"}}, "not UTF-8": {{"documentId", "\xff"}}, "unknown part": {{"datasetId", "d1"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			refusedProbe(t, h, probeForm(t, h, savedDailyProbe, parts...), http.StatusBadRequest, "Invalid Workflow Probe request.", `{"probe":null}`+"\n")
+		})
+	}
+	// Not multipart, and multipart with no boundary.
+	for _, contentType := range []string{"application/json", "multipart/form-data"} {
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, savedDailyProbe, strings.NewReader(""))
+		req.Header.Set("Content-Type", contentType)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		refusedProbe(t, h, rec, http.StatusBadRequest, "Invalid Workflow Probe request.", `{"probe":null}`+"\n")
+	}
+	// 100 bytes is the longest ID looked up.
+	refusedProbe(t, h, probeForm(t, h, savedDailyProbe, [2]string{"documentId", strings.Repeat("a", 100)}), http.StatusGone,
+		"This Document is not in the Workflow's Dataset. It may have been deleted.", `{"probe":null}`+"\n")
+	refusedProbe(t, h, probeForm(t, h, savedDailyProbe, [2]string{"documentId", strings.Repeat("a", 101)}),
+		http.StatusRequestEntityTooLarge, "Request is too large.", `{"probe":null}`+"\n")
+	// OCR cannot read a plain-text Document.
+	refusedProbe(t, h, probeForm(t, h, savedDailyProbe, id), http.StatusUnsupportedMediaType,
+		"Choose a PDF, JPEG or PNG. Use DOCX only with OCR, and UTF-8 text only with LLMs.", `{"probe":null}`+"\n")
+}
+
+type unreachableStore struct{ blobstore.Store }
+
+func (unreachableStore) Get(context.Context, string) ([]byte, error) {
+	return nil, blobstore.ErrUnavailable
+}
+
+func TestWorkflowProbeReportsAStoredDocumentItCannotReadAsAFailureNotAsDeleted(t *testing.T) {
+	noProvider := roundTripFunc(func(*http.Request) (*http.Response, error) {
+		t.Error("provider called for a Document that was not read")
+		return response(http.StatusBadRequest, nil), nil
+	})
+	h, pool := newHandlerWithPool(t, noProvider)
+	datasetProbe(t, h, pool, fileOCR(t, h))
+	id := [2]string{"documentId", storeDocument(t, h, "d1", string(syntheticPDFDocument()))}
+	const failed, none = "Could not run the Workflow Probe.", `{"probe":null}` + "\n"
+
+	down := handler.New(pool, nil, unreachableStore{}, noProvider)
+	refusedProbe(t, h, probeForm(t, down, savedDailyProbe, id), http.StatusServiceUnavailable, failed, none)
+	if _, err := pool.Exec(t.Context(), `ALTER TABLE dataset_documents RENAME TO unreadable`); err != nil {
+		t.Fatal(err)
+	}
+	refusedProbe(t, h, probeForm(t, h, savedDailyProbe, id), http.StatusServiceUnavailable, failed, none)
 }
