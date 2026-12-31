@@ -14,6 +14,8 @@ import (
 	"strings"
 	"time"
 	"unicode"
+
+	"github.com/BasuruK/goldfin/internal/ratelimit"
 )
 
 // Config contains resolved Connector settings and a transient Credential.
@@ -110,7 +112,7 @@ func (e *Executor) Extract(ctx context.Context, config Config, document Document
 		return Extraction{}, err
 	}
 	if res.StatusCode != http.StatusAccepted {
-		return Extraction{}, errFailed
+		return Extraction{}, statusFailure(res.StatusCode, ratelimit.Submit, res.Header)
 	}
 	location, ok := safeURL(res.Header.Get("Operation-Location"), config.Credential)
 	if !ok || !strings.EqualFold(location.Hostname(), origin.Hostname()) || effectivePort(location) != effectivePort(origin) {
@@ -139,49 +141,86 @@ func (e *Executor) Extract(ctx context.Context, config Config, document Document
 		}
 		body, readErr := readBody(res.Body)
 		_ = res.Body.Close()
-		if err := ctx.Err(); err != nil {
-			return Extraction{}, err
-		}
 		if readErr != nil {
 			return Extraction{}, requestFailure(ctx, readErr)
 		}
+		if err := ctx.Err(); err != nil {
+			return Extraction{}, err
+		}
 		if res.StatusCode != http.StatusOK {
-			return Extraction{}, errFailed
+			return Extraction{}, statusFailure(res.StatusCode, ratelimit.Poll, res.Header)
 		}
-		var envelope struct {
-			Status        string `json:"status"`
-			AnalyzeResult *struct {
-				Content *string           `json:"content"`
-				Pages   []json.RawMessage `json:"pages"`
-			} `json:"analyzeResult"`
+		adv, pollErr := advancePoll(body, res.Header, config.Credential)
+		if pollErr != nil {
+			return Extraction{}, pollErr
 		}
-		if json.Unmarshal(body, &envelope) != nil {
-			return Extraction{}, errFailed
-		}
-		interval = 2 * time.Second
-		if seconds, err := strconv.ParseInt(res.Header.Get("Retry-After"), 10, 64); (err == nil || errors.Is(err, strconv.ErrRange)) && seconds > 2 {
-			if seconds > int64(ProcessingBudget/time.Second) {
-				interval = ProcessingBudget
-			} else {
-				interval = time.Duration(seconds) * time.Second
-			}
-		}
-		switch envelope.Status {
-		case "notStarted", "running":
+		if adv.interval > 0 {
+			interval = adv.interval
 			continue
-		case "succeeded":
-			extraction := envelope.AnalyzeResult
-			if extraction == nil || extraction.Content == nil || extraction.Pages == nil || strings.Contains(*extraction.Content, config.Credential) {
-				return Extraction{}, errFailed
-			}
-			if err := ctx.Err(); err != nil {
-				return Extraction{}, err
-			}
-			return Extraction{Content: *extraction.Content, Pages: len(extraction.Pages)}, nil
-		default:
-			return Extraction{}, errFailed
 		}
+		if err := ctx.Err(); err != nil {
+			return Extraction{}, err
+		}
+		return adv.extraction, nil
 	}
+}
+
+type pollAdvance struct {
+	interval   time.Duration
+	extraction Extraction
+}
+
+type pollEnvelope struct {
+	Status        string `json:"status"`
+	AnalyzeResult *struct {
+		Content *string           `json:"content"`
+		Pages   []json.RawMessage `json:"pages"`
+	} `json:"analyzeResult"`
+}
+
+func advancePoll(body []byte, header http.Header, credential string) (pollAdvance, error) {
+	var envelope pollEnvelope
+	if json.Unmarshal(body, &envelope) != nil {
+		return pollAdvance{}, errFailed
+	}
+	switch envelope.Status {
+	case "notStarted", "running":
+		return pollAdvance{interval: pollInterval(header)}, nil
+	case "succeeded":
+		result := envelope.AnalyzeResult
+		if result == nil || result.Content == nil || result.Pages == nil || strings.Contains(*result.Content, credential) {
+			return pollAdvance{}, errFailed
+		}
+		return pollAdvance{extraction: Extraction{Content: *result.Content, Pages: len(result.Pages)}}, nil
+	default:
+		return pollAdvance{}, errFailed
+	}
+}
+
+func pollInterval(header http.Header) time.Duration {
+	const minPoll = 2 * time.Second
+	raw := strings.TrimSpace(header.Get("Retry-After"))
+	if raw == "" {
+		return minPoll
+	}
+	if _, err := strconv.ParseInt(raw, 10, 64); err != nil && !errors.Is(err, strconv.ErrRange) {
+		return minPoll
+	}
+	wait, ok := ratelimit.ParseRetryAfter(raw, time.Now())
+	if !ok || wait <= minPoll {
+		return minPoll
+	}
+	if wait > ProcessingBudget {
+		return ProcessingBudget
+	}
+	return wait
+}
+
+func statusFailure(status int, call ratelimit.Call, header http.Header) error {
+	if status == http.StatusTooManyRequests {
+		return ratelimit.FromHeaders(call, header, time.Now())
+	}
+	return errFailed
 }
 
 func readBody(body io.Reader) ([]byte, error) {
