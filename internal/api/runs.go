@@ -63,6 +63,7 @@ type runDocumentResponse struct {
 func (s *server) registerRunRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET "+SavedWorkflowsPath+"/{id}/runs", s.listWorkflowRuns)
 	mux.HandleFunc("GET "+RunsPath+"/{runID}", s.getRun)
+	mux.HandleFunc("DELETE "+RunsPath+"/{runID}", s.deleteRun)
 	mux.HandleFunc("GET "+RunsPath+"/{runID}/documents/{documentID}", s.getRunDocument)
 }
 
@@ -122,6 +123,33 @@ func (s *server) getRun(w http.ResponseWriter, r *http.Request) {
 		runUnavailable(w)
 	default:
 		writeJSON(w, http.StatusOK, out)
+	}
+}
+
+func (s *server) deleteRun(w http.ResponseWriter, r *http.Request) {
+	runID := r.PathValue("runID")
+	if !postgresText(runID) {
+		writeJSON(w, http.StatusNotFound, map[string]string{"message": "Run not found."})
+		return
+	}
+	// One statement, so a Run cannot change state between the check and the delete. run_documents cascades.
+	tag, err := s.pool.Exec(r.Context(), `DELETE FROM runs WHERE id = $1 AND state <> 'running'`, runID)
+	if err == nil && tag.RowsAffected() > 0 {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	// Nothing was deleted; this read only picks the message.
+	var found bool
+	if err == nil {
+		err = s.pool.QueryRow(r.Context(), `SELECT EXISTS (SELECT FROM runs WHERE id = $1)`, runID).Scan(&found)
+	}
+	switch {
+	case err != nil:
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"message": "Could not delete the Run."})
+	case !found:
+		writeJSON(w, http.StatusNotFound, map[string]string{"message": "Run not found."})
+	default:
+		writeJSON(w, http.StatusConflict, map[string]string{"message": "Stop this Run before deleting it."})
 	}
 }
 
