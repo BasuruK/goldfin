@@ -199,17 +199,18 @@ type providerError struct {
 func parseProviderError(raw []byte) providerError {
 	var envelope struct {
 		Error struct {
-			Code any    `json:"code"` // some gateways send a number
-			Type string `json:"type"`
+			Code any `json:"code"` // some gateways send a number
+			Type any `json:"type"`
 		} `json:"error"`
 	}
 	if json.Unmarshal(raw, &envelope) != nil {
 		return providerError{}
 	}
 	code, _ := envelope.Error.Code.(string)
+	kind, _ := envelope.Error.Type.(string)
 	return providerError{
 		Code: strings.TrimSpace(code),
-		Type: strings.TrimSpace(envelope.Error.Type),
+		Type: strings.TrimSpace(kind),
 	}
 }
 

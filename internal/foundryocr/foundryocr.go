@@ -122,15 +122,15 @@ func (e *Executor) Extract(ctx context.Context, config Config, document Document
 func readResponse(ctx context.Context, res *http.Response) ([]byte, error) {
 	raw, readErr := readBody(res.Body)
 	_ = res.Body.Close()
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	// A 429 is a rate limit even when its body is truncated or oversized.
 	if res.StatusCode == http.StatusTooManyRequests {
 		return nil, statusFailure(res.StatusCode, res.Header)
 	}
 	if readErr != nil {
 		return nil, requestFailure(ctx, readErr)
-	}
-	if err := ctx.Err(); err != nil {
-		return nil, err
 	}
 	if res.StatusCode != http.StatusOK {
 		return nil, statusFailure(res.StatusCode, res.Header)

@@ -267,6 +267,7 @@ func TestComplete429IsARateLimitUnlessTheQuotaIsExhausted(t *testing.T) {
 		{name: "rate limit", error: `{"code":"rate_limit_exceeded"}`, code: "rate_limit_exceeded"},
 		{name: "token limit mentioning quota", error: `{"code":"429","message":"Token rate limit exceeded; request a quota increase."}`, code: "429"},
 		{name: "numeric code", error: `{"code":429}`},
+		{name: "numeric type keeps the code", error: `{"code":"insufficient_quota","type":429}`, code: "insufficient_quota", quota: true},
 		{name: "insufficient_quota type", error: `{"type":"insufficient_quota"}`, quota: true},
 		{name: "numeric code keeps the type", error: `{"code":429,"type":"insufficient_quota"}`, quota: true},
 		{error: `{"code":"insufficient_quota"}`, code: "insufficient_quota", quota: true},

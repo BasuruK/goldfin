@@ -209,6 +209,18 @@ func TestExtractUnreadable429BodyIsStillARateLimit(t *testing.T) {
 	}
 }
 
+func TestExtractCancellationWinsOver429(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	executor := foundryocr.New(roundTripFunc(func(*http.Request) (*http.Response, error) {
+		cancel()
+		return response(http.StatusTooManyRequests, nil), nil
+	}))
+	_, err := executor.Extract(ctx, config(), foundryocr.Document{Bytes: []byte("doc"), MIMEType: azureocr.PDFMIME})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled 429: %v", err)
+	}
+}
+
 func TestExtractNon200ReturnsFixedErrorWithoutProviderBody(t *testing.T) {
 	for _, status := range []int{http.StatusBadRequest, http.StatusUnauthorized, http.StatusInternalServerError} {
 		t.Run(strconv.Itoa(status), func(t *testing.T) {
