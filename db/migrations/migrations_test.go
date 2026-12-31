@@ -17,6 +17,8 @@ const llmConnectorsVersion = 20261101120000
 
 const azureFoundryConnectorsVersion = 20261123120000
 
+const runsVersion = 20261225120000
+
 func migrateTo(t *testing.T, db *sql.DB, version int64) {
 	t.Helper()
 	migrator, err := migrations.NewSchemaProvider(db)
@@ -553,4 +555,232 @@ func TestDatasetSchemaRoundTripAndRollback(t *testing.T) {
 		t.Fatalf("tables survived rollback: %q %q", datasets.String, documents.String)
 	}
 	migrateTo(t, db, 20261224120000)
+}
+
+func seedSavedWorkflow(t *testing.T, db *sql.DB) (savedID string) {
+	t.Helper()
+	ctx := t.Context()
+	if _, err := db.ExecContext(ctx, `INSERT INTO workflows (id, name, nodes_json) VALUES ('g', 'Invoices', '[]')`); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.QueryRowContext(ctx, `
+		INSERT INTO saved_workflows (id, name, graph_id) VALUES ('daily', 'Daily', 'g')
+		RETURNING id`).Scan(&savedID); err != nil {
+		t.Fatal(err)
+	}
+	return savedID
+}
+
+func insertRun(t *testing.T, db *sql.DB, workflowID, state string, finishedAt *time.Time) (runID string) {
+	t.Helper()
+	ctx := t.Context()
+	const definitions = `{"formatVersion":1,"graph":{"nodes":[]}}`
+	var err error
+	if finishedAt == nil {
+		err = db.QueryRowContext(ctx, `
+			INSERT INTO runs (workflow_id, workflow_name, dataset_name, definitions, state)
+			VALUES ($1, 'Daily', 'Invoices', $2::jsonb, $3)
+			RETURNING id`, workflowID, definitions, state).Scan(&runID)
+	} else {
+		err = db.QueryRowContext(ctx, `
+			INSERT INTO runs (workflow_id, workflow_name, dataset_name, definitions, state, finished_at)
+			VALUES ($1, 'Daily', 'Invoices', $2::jsonb, $3, $4)
+			RETURNING id`, workflowID, definitions, state, *finishedAt).Scan(&runID)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return runID
+}
+
+func TestRunsStateConstraintsTableDriven(t *testing.T) {
+	_, db := testdb.New(t)
+	ctx := t.Context()
+	migrateTo(t, db, runsVersion)
+	savedA := seedSavedWorkflow(t, db)
+	if _, err := db.ExecContext(ctx, `INSERT INTO workflows (id, name, nodes_json) VALUES ('g2', 'Receipts', '[]')`); err != nil {
+		t.Fatal(err)
+	}
+	var savedB string
+	if err := db.QueryRowContext(ctx, `
+		INSERT INTO saved_workflows (id, name, graph_id) VALUES ('monthly', 'Monthly', 'g2')
+		RETURNING id`).Scan(&savedB); err != nil {
+		t.Fatal(err)
+	}
+	finished := time.Date(2026, 12, 25, 10, 0, 0, 0, time.UTC)
+	runDone := insertRun(t, db, savedA, "completed", &finished)
+	for _, state := range []string{"cancelled", "interrupted"} {
+		insertRun(t, db, savedA, state, &finished)
+	}
+	insertRun(t, db, savedA, "running", nil)
+	if _, err := db.ExecContext(ctx, `
+		INSERT INTO runs (workflow_id, workflow_name, dataset_name, definitions, state)
+		VALUES ($1, 'Daily', 'Invoices', '{"formatVersion":1}'::jsonb, 'bogus')`, savedA); err == nil {
+		t.Fatal("unknown runs state accepted")
+	}
+	if _, err := db.ExecContext(ctx, `
+		INSERT INTO runs (workflow_id, workflow_name, dataset_name, definitions, state, finished_at)
+		VALUES ($1, 'Daily', 'Invoices', '{"formatVersion":1}'::jsonb, 'running', $2)`, savedA, finished); err == nil {
+		t.Fatal("running Run with finished_at accepted")
+	}
+	if _, err := db.ExecContext(ctx, `
+		INSERT INTO runs (workflow_id, workflow_name, dataset_name, definitions, state)
+		VALUES ($1, 'Daily', 'Invoices', '{"formatVersion":1}'::jsonb, 'completed')`, savedA); err == nil {
+		t.Fatal("completed Run without finished_at accepted")
+	}
+	for i, state := range []string{"pending", "running", "completed", "failed", "cancelled"} {
+		if _, err := db.ExecContext(ctx, `
+			INSERT INTO run_documents (run_id, position, document_id, document_name, document_size, state)
+			VALUES ($1, $2, $3, 'invoice.pdf', 12345, $4)`,
+			runDone, i, "doc-"+state, state); err != nil {
+			t.Fatalf("run_documents state %q rejected: %v", state, err)
+		}
+	}
+	if _, err := db.ExecContext(ctx, `
+		INSERT INTO run_documents (run_id, position, document_id, document_name, document_size, state)
+		VALUES ($1, 99, 'doc-bogus', 'invoice.pdf', 12345, 'bogus')`, runDone); err == nil {
+		t.Fatal("unknown run_documents state accepted")
+	}
+	var nullableFinished sql.NullTime
+	if err := db.QueryRowContext(ctx, `
+		INSERT INTO run_documents (run_id, position, document_id, document_name, document_size, state)
+		VALUES ($1, 50, 'doc-null-times', 'invoice.pdf', 12345, 'cancelled')
+		RETURNING finished_at`, runDone).Scan(&nullableFinished); err != nil || nullableFinished.Valid {
+		t.Fatalf("cancelled Document may omit duration and finished_at: %v valid=%v", err, nullableFinished.Valid)
+	}
+	insertRun(t, db, savedB, "running", nil)
+}
+
+func TestRunsAllowOnlyOneInProgressPerWorkflow(t *testing.T) {
+	_, db := testdb.New(t)
+	ctx := t.Context()
+	migrateTo(t, db, runsVersion)
+	savedID := seedSavedWorkflow(t, db)
+	insertRun(t, db, savedID, "running", nil)
+	if _, err := db.ExecContext(ctx, `
+		INSERT INTO runs (workflow_id, workflow_name, dataset_name, definitions, state)
+		VALUES ($1, 'Daily', 'Invoices', '{"formatVersion":1}'::jsonb, 'running')`, savedID); err == nil {
+		t.Fatal("two writers: second Run in progress on one Workflow was accepted")
+	}
+	finished := time.Date(2026, 12, 25, 10, 0, 0, 0, time.UTC)
+	insertRun(t, db, savedID, "completed", &finished)
+}
+
+func TestDeletingWorkflowDeletesRuns(t *testing.T) {
+	_, db := testdb.New(t)
+	ctx := t.Context()
+	migrateTo(t, db, runsVersion)
+	savedID := seedSavedWorkflow(t, db)
+	runID := insertRun(t, db, savedID, "running", nil)
+	if _, err := db.ExecContext(ctx, `
+		INSERT INTO run_documents (run_id, position, document_id, document_name, document_size, state)
+		VALUES ($1, 0, 'doc-1', 'invoice.pdf', 12345, 'pending')`, runID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, `DELETE FROM saved_workflows WHERE id = $1`, savedID); err != nil {
+		t.Fatal(err)
+	}
+	var runs, docs sql.NullString
+	if err := db.QueryRowContext(ctx, `SELECT to_regclass('runs'), to_regclass('run_documents')`).Scan(&runs, &docs); err != nil {
+		t.Fatal(err)
+	}
+	if runs.String == "" {
+		t.Fatal("runs table missing")
+	}
+	var runCount, docCount int
+	if err := db.QueryRowContext(ctx, `SELECT count(*) FROM runs WHERE id = $1`, runID).Scan(&runCount); err != nil || runCount != 0 {
+		t.Fatalf("Run survived Workflow delete: count=%d err=%v", runCount, err)
+	}
+	if err := db.QueryRowContext(ctx, `SELECT count(*) FROM run_documents WHERE run_id = $1`, runID).Scan(&docCount); err != nil || docCount != 0 {
+		t.Fatalf("run_documents survived Workflow delete: count=%d err=%v", docCount, err)
+	}
+}
+
+func TestDeletingDocumentOrDatasetLeavesRunRowsIntact(t *testing.T) {
+	_, db := testdb.New(t)
+	ctx := t.Context()
+	migrateTo(t, db, runsVersion)
+	savedID := seedSavedWorkflow(t, db)
+	finished := time.Date(2026, 12, 25, 10, 0, 0, 0, time.UTC)
+	runID := insertRun(t, db, savedID, "completed", &finished)
+	const addDoc = `
+		INSERT INTO dataset_documents (dataset_id, name, media_type, size)
+		VALUES ('invoices', 'invoice.pdf', 'application/pdf', 12345)
+		RETURNING id`
+	if _, err := db.ExecContext(ctx, `INSERT INTO datasets (id, name) VALUES ('invoices', 'Invoices')`); err != nil {
+		t.Fatal(err)
+	}
+	var documentID string
+	if err := db.QueryRowContext(ctx, addDoc).Scan(&documentID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, `
+		INSERT INTO run_documents (run_id, position, document_id, document_name, document_size, state)
+		VALUES ($1, 0, $2, 'invoice.pdf', 12345, 'completed')`, runID, documentID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, `DELETE FROM dataset_documents WHERE id = $1`, documentID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, `DELETE FROM datasets WHERE id = 'invoices'`); err != nil {
+		t.Fatal(err)
+	}
+	var runCount, docCount int
+	if err := db.QueryRowContext(ctx, `SELECT count(*) FROM runs WHERE id = $1`, runID).Scan(&runCount); err != nil || runCount != 1 {
+		t.Fatalf("Run rows changed after Dataset delete: count=%d err=%v", runCount, err)
+	}
+	if err := db.QueryRowContext(ctx, `SELECT count(*) FROM run_documents WHERE run_id = $1`, runID).Scan(&docCount); err != nil || docCount != 1 {
+		t.Fatalf("run_documents changed after Document delete: count=%d err=%v", docCount, err)
+	}
+}
+
+func TestRunsTablesHoldNoCredentialOrDocumentBytes(t *testing.T) {
+	_, db := testdb.New(t)
+	ctx := t.Context()
+	migrateTo(t, db, runsVersion)
+	var forbidden int
+	if err := db.QueryRowContext(ctx, `
+		SELECT count(*)
+		FROM information_schema.columns
+		WHERE table_schema = current_schema()
+		  AND table_name IN ('runs', 'run_documents')
+		  AND (data_type = 'bytea'
+		       OR column_name ILIKE '%credential%'
+		       OR column_name ILIKE '%ciphertext%'
+		       OR column_name ILIKE '%bytes%'
+		       OR column_name = 'content'
+		       OR column_name = 'payload')`).Scan(&forbidden); err != nil {
+		t.Fatal(err)
+	}
+	if forbidden != 0 {
+		t.Fatalf("found %d forbidden column(s) on runs or run_documents", forbidden)
+	}
+}
+
+func TestRunsRollbackDropsAllRuns(t *testing.T) {
+	_, db := testdb.New(t)
+	ctx := t.Context()
+	migrateTo(t, db, runsVersion)
+	savedID := seedSavedWorkflow(t, db)
+	runID := insertRun(t, db, savedID, "running", nil)
+	if _, err := db.ExecContext(ctx, `
+		INSERT INTO run_documents (run_id, position, document_id, document_name, document_size, state)
+		VALUES ($1, 0, 'doc-1', 'invoice.pdf', 12345, 'pending')`, runID); err != nil {
+		t.Fatal(err)
+	}
+	migrator, err := migrations.NewSchemaProvider(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := migrator.Down(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var runs, docs sql.NullString
+	if err := db.QueryRowContext(ctx, `SELECT to_regclass('runs'), to_regclass('run_documents')`).Scan(&runs, &docs); err != nil {
+		t.Fatal(err)
+	}
+	if runs.Valid || docs.Valid {
+		t.Fatalf("rollback after data exists: tables survived: %q %q", runs.String, docs.String)
+	}
+	migrateTo(t, db, runsVersion)
 }
