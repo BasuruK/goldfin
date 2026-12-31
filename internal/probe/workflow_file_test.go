@@ -117,10 +117,41 @@ func TestWorkflowFileRejectsIncompatibleInputsBeforeAnyProviderCalls(t *testing.
 			id := createWorkflow(t, h, `{"name":"`+tc.name+`","nodes":[`+fileSource+`,`+tc.nodes+`]}`)
 			rec := httptest.NewRecorder()
 			h.ServeHTTP(rec, workflowProbeRequest(t, id, tc.data, tc.mime))
-			if rec.Code != http.StatusUnsupportedMediaType || !strings.Contains(rec.Body.String(), "Use DOCX only with OCR") {
+			const want = `{"message":"Choose a PDF, JPEG or PNG. Use DOCX only with OCR, and UTF-8 text only with LLMs."}`
+			if rec.Code != http.StatusUnsupportedMediaType || strings.TrimSpace(rec.Body.String()) != want {
 				t.Fatalf("probe: %d %s", rec.Code, rec.Body.String())
 			}
 		})
+	}
+}
+
+func TestWorkflowWithoutAFileNodeRefusesAnUnknownDocumentType(t *testing.T) {
+	h := newHandler(t, roundTripFunc(func(*http.Request) (*http.Response, error) {
+		t.Error("provider called for a Document of unknown type")
+		return response(http.StatusBadRequest, nil), nil
+	}))
+	ocr := strings.Replace(fileOCR(t, h), `["f"]`, `[]`, 1)
+	id := createWorkflow(t, h, `{"name":"No File node","nodes":[`+ocr+`]}`)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, workflowProbeRequest(t, id, []byte{1, 2, 3, 4}, ""))
+	if rec.Code != http.StatusBadRequest || strings.TrimSpace(rec.Body.String()) != `{"message":"Invalid Workflow Probe request."}` {
+		t.Fatalf("probe: %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestWorkflowStoredGraphThatCannotBeOrderedIsNotProbed(t *testing.T) {
+	h, pool := newHandlerWithPool(t, roundTripFunc(func(*http.Request) (*http.Response, error) {
+		t.Error("provider called for a graph that cannot be ordered")
+		return response(http.StatusBadRequest, nil), nil
+	}))
+	id := createWorkflow(t, h, `{"name":"Emptied","nodes":[`+fileSource+`,`+fileOCR(t, h)+`]}`)
+	if _, err := pool.Exec(t.Context(), `UPDATE workflows SET nodes_json = '[]' WHERE id = $1`, id); err != nil {
+		t.Fatal(err)
+	}
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, workflowProbeRequest(t, id, syntheticPDFDocument(), "application/pdf"))
+	if rec.Code != http.StatusServiceUnavailable || strings.TrimSpace(rec.Body.String()) != `{"message":"Could not run the Workflow Probe."}` {
+		t.Fatalf("probe: %d %s", rec.Code, rec.Body.String())
 	}
 }
 
