@@ -169,9 +169,12 @@ func (s *server) deleteDocument(w http.ResponseWriter, r *http.Request) {
 	if postgresText(datasetID) && postgresText(documentID) {
 		err = s.removeDocument(r.Context(), datasetID, documentID)
 	}
+	var run *activeRunError
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
 		writeJSON(w, http.StatusNotFound, map[string]string{"message": "Document not found."})
+	case errors.As(err, &run):
+		writeJSON(w, http.StatusConflict, map[string]string{"message": activeRunMessage(run.WorkflowName)})
 	case err != nil:
 		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"message": "Could not delete the Document."})
 	default:
@@ -179,19 +182,32 @@ func (s *server) deleteDocument(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// removeDocument deletes the bytes, then the row, so a failure leaves the Document listed, and a repeat
-// finishes the job because deleting a missing key succeeds. A Document the Dataset does not hold is pgx.ErrNoRows.
+// removeDocument holds the Dataset's row lock, refuses a Document an active Run uses, then deletes the bytes,
+// then the row, so a failure leaves the Document listed, and a repeat finishes the job because deleting a
+// missing key succeeds. A Document the Dataset does not hold is pgx.ErrNoRows.
 func (s *server) removeDocument(ctx context.Context, datasetID, documentID string) error {
 	var id string
-	if err := s.pool.QueryRow(ctx, `SELECT id FROM dataset_documents WHERE id = $1 AND dataset_id = $2`,
-		documentID, datasetID).Scan(&id); err != nil {
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if err := tx.QueryRow(ctx, `SELECT id FROM datasets WHERE id = $1 FOR UPDATE`, datasetID).Scan(&id); err != nil {
+			return err
+		}
+		if err := tx.QueryRow(ctx, `SELECT id FROM dataset_documents WHERE id = $1 AND dataset_id = $2`,
+			documentID, datasetID).Scan(&id); err != nil {
+			return err
+		}
+		name, err := activeRunUsingDocument(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		if err := refuseActiveRun(name); err != nil {
+			return err
+		}
+		if err := s.store.Delete(ctx, id); err != nil {
+			return err
+		}
+		// ponytail: nothing sweeps a row whose delete failed here; it stays listed until the delete is repeated.
+		_, err = tx.Exec(ctx, `DELETE FROM dataset_documents WHERE id = $1`, id)
 		return err
-	}
-	if err := s.store.Delete(ctx, id); err != nil {
-		return err
-	}
-	// ponytail: no lock, and nothing sweeps a row whose delete failed here; it stays listed until the delete is
-	// repeated. Refuse a Document an active Run uses once Runs exist (ADR 0017).
-	_, err := s.pool.Exec(ctx, `DELETE FROM dataset_documents WHERE id = $1`, id)
+	})
 	return err
 }

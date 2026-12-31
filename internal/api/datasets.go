@@ -157,9 +157,12 @@ func (s *server) deleteDataset(w http.ResponseWriter, r *http.Request) {
 	if postgresText(id) {
 		graphs, err = s.removeDataset(r.Context(), id)
 	}
+	var run *activeRunError
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
 		writeJSON(w, http.StatusNotFound, map[string]string{"message": "Dataset not found."})
+	case errors.As(err, &run):
+		writeJSON(w, http.StatusConflict, map[string]string{"message": activeRunMessage(run.WorkflowName)})
 	case err != nil:
 		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"message": "Could not delete the Dataset."})
 	case len(graphs) > 0:
@@ -183,7 +186,13 @@ func (s *server) removeDataset(ctx context.Context, id string) (graphs []string,
 		if err := tx.QueryRow(ctx, `SELECT id FROM datasets WHERE id = $1 FOR UPDATE`, id).Scan(&found); err != nil {
 			return err
 		}
-		// ponytail: a Dataset an active Run uses is not refused; Runs do not exist yet (ADR 0017).
+		name, err := activeRunUsingDataset(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		if err := refuseActiveRun(name); err != nil {
+			return err
+		}
 		graphs, err = referencingWorkflows(ctx, tx, "datasetId", id)
 		if err != nil || len(graphs) > 0 {
 			return err
