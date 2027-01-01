@@ -29,6 +29,10 @@ through a Workflow, and read each result. The first slice does only that: no Gro
 - **Every Run is kept until the operator deletes it or its Workflow.** A Run copies its Document list, graph, Prompt text and
   Connector definitions at the start, with `{{credential}}` still a placeholder. Connectors are resolved once, at the start, so
   an edit cannot change a Run in progress.
+- **The copy leaves out what the code fixes.** [ADR 0008](0008-a-re-attempt-is-a-new-run.md) also asks for each Connector's body
+  template, response path and Credential generation. The first two are fixed in code per provider and API mode, so they are not
+  recorded; a change to the request a provider client sends must raise the copy's `formatVersion`. Credential generations do not
+  exist, so the Credential's label and the time it was set stand in for one.
 - **Deleting a Document erases its bytes.** Past Runs, and a Workflow's latest Probe, keep its name and extracted text. A
   Dataset named by a graph, and anything an active Run uses, cannot be deleted.
 
