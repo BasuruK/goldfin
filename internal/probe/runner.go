@@ -25,9 +25,60 @@ const (
 	failedRestarted = "The API restarted before this Document finished."
 )
 
-// InterruptLeftRuns closes every Run in progress. Call it only while none is executing.
+// Runs holds the process's background Runs, so that a shutdown can stop them and wait for them.
+type Runs struct {
+	pool *pgxpool.Pool
+	ctx  context.Context
+	stop context.CancelFunc
+
+	mu        sync.Mutex // Orders Begin against Shutdown.
+	executing sync.WaitGroup
+}
+
+// NewRuns closes every Run an earlier process left in progress, so none can start before that. Runs stop when ctx ends.
 // It assumes that no other api process uses the database: it would interrupt that process's Runs.
-func InterruptLeftRuns(ctx context.Context, pool *pgxpool.Pool) error {
+func NewRuns(ctx context.Context, pool *pgxpool.Pool) (*Runs, error) {
+	if err := interruptLeftRuns(ctx, pool); err != nil {
+		return nil, err
+	}
+	ctx, stop := context.WithCancel(ctx)
+	return &Runs{pool: pool, ctx: ctx, stop: stop}, nil
+}
+
+// Begin reserves a Run before it is saved, and returns false once the process is stopping: save nothing then.
+// Execute the Run with the returned context, which outlives the request. Call done exactly once: after executeRun
+// returns, or when the Run was not saved.
+func (r *Runs) Begin() (ctx context.Context, done func(), ok bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.ctx.Err() != nil {
+		return nil, nil, false
+	}
+	r.executing.Add(1)
+	return r.ctx, r.executing.Done, true
+}
+
+// Shutdown refuses new Runs, stops those executing, waits for them and closes what they left.
+// When ctx ends first it returns an error, and the next NewRuns closes them.
+func (r *Runs) Shutdown(ctx context.Context) error {
+	r.mu.Lock()
+	r.stop()
+	r.mu.Unlock()
+	ended := make(chan struct{})
+	go func() {
+		r.executing.Wait()
+		close(ended)
+	}()
+	select {
+	case <-ended:
+		return interruptLeftRuns(ctx, r.pool)
+	case <-ctx.Done():
+		return errors.New("the Runs did not stop in time, so the next start closes them")
+	}
+}
+
+// interruptLeftRuns closes every Run in progress. Call it only while none is executing.
+func interruptLeftRuns(ctx context.Context, pool *pgxpool.Pool) error {
 	ctx, cancel := context.WithTimeout(ctx, workflowSaveBudget)
 	defer cancel()
 	err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {

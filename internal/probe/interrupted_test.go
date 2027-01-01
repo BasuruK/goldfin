@@ -4,11 +4,13 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 )
 
 const restarted = "The API restarted before this Document finished."
 
-func TestInterruptLeftRunsClosesLeftRunsAndKeepsResults(t *testing.T) {
+func TestNewRunsClosesLeftRunsAndKeepsResults(t *testing.T) {
 	f := newRun(t, nil, "done", "midway", "last", "unreached")
 	if err := f.execute(t.Context(), "done"); err != nil {
 		t.Fatal(err)
@@ -24,7 +26,7 @@ func TestInterruptLeftRunsClosesLeftRunsAndKeepsResults(t *testing.T) {
 	f.exec(t, `UPDATE run_documents SET state='running' WHERE run_id='cancelled'`)
 
 	for range 2 { // A second cleanup changes nothing.
-		if err := InterruptLeftRuns(t.Context(), f.pool); err != nil {
+		if _, err := NewRuns(t.Context(), f.pool); err != nil {
 			t.Fatal(err)
 		}
 		f.wantRun(t, "r", "interrupted 1/0/1/2")
@@ -58,17 +60,79 @@ func (f *runFixture) wantClosedRows(t *testing.T, want int) {
 	}
 }
 
-func TestInterruptLeftRunsThatFailsChangesNothingAndHidesTheDatabaseText(t *testing.T) {
+func TestNewRunsThatFailsChangesNothingAndHidesTheDatabaseText(t *testing.T) {
 	f := newRun(t, nil, "a")
 	f.exec(t, `UPDATE run_documents SET state='running'`)
 	f.failWrites(t, "run_documents", "true", "<= 1")
-	if err := InterruptLeftRuns(t.Context(), f.pool); err == nil || !strings.Contains(err.Error(), "P0001") || strings.Contains(err.Error(), "disk full") {
+	if _, err := NewRuns(t.Context(), f.pool); err == nil || !strings.Contains(err.Error(), "P0001") || strings.Contains(err.Error(), "disk full") {
 		t.Fatalf("got %v, want only the SQLSTATE", err)
 	}
 	late, cancel := context.WithTimeout(t.Context(), 0)
 	defer cancel()
-	if err := InterruptLeftRuns(late, f.pool); err == nil || !strings.Contains(err.Error(), "timed out true") {
+	if _, err := NewRuns(late, f.pool); err == nil || !strings.Contains(err.Error(), "timed out true") {
 		t.Fatalf("got %v, want the missed limit", err)
 	}
 	f.wantRun(t, "r", "running 0/1/0/0")
+}
+
+func TestRunsShutdownEndsLikeACrash(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var calls staggeredCalls
+		f := newRun(t, calls.answer, "a", "b", "c", "d", "e", "f")
+		runs, err := NewRuns(t.Context(), f.pool)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.exec(t, `UPDATE runs SET state='running', finished_at=NULL`) // NewRuns closed the fixture's Run.
+		ctx, done, ok := runs.Begin()
+		if !ok {
+			t.Fatal("a Run was refused before shutdown")
+		}
+		release := make(chan struct{})
+		go func() {
+			defer done()
+			(&runner{workflowHandler: f.workflowHandler}).executeRun(ctx, "r", f.graph, f.resolved)
+			<-release
+		}()
+		time.Sleep(1500 * time.Millisecond) // The fake clock: one Document has ended and four are executing.
+		stopped := make(chan error, 1)
+		go func() { stopped <- runs.Shutdown(t.Context()) }()
+		synctest.Wait()
+		f.wantRun(t, "r", "running 1/4/1/0") // Nothing is closed until the Run has returned.
+		close(release)
+		if err := <-stopped; err != nil {
+			t.Fatal(err)
+		}
+		if _, _, ok := runs.Begin(); ok {
+			t.Fatal("a Run started after shutdown")
+		}
+		f.wantRun(t, "r", "interrupted 1/0/1/4")
+		f.wantClosedRows(t, 4)
+		if calls.Load() != 5 {
+			t.Fatalf("%d LLM calls, want 5", calls.Load())
+		}
+	})
+}
+
+func TestRunsShutdownOutOfTimeLeavesRunsForTheNextStart(t *testing.T) {
+	f := newRun(t, nil, "a")
+	signal, stop := context.WithCancel(t.Context())
+	runs, err := NewRuns(signal, f.pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.exec(t, `UPDATE runs SET state='running', finished_at=NULL`)
+	_, done, ok := runs.Begin()
+	if !ok {
+		t.Fatal("a Run was refused before shutdown")
+	}
+	defer done()
+	stop()
+	if _, _, ok := runs.Begin(); ok {
+		t.Fatal("a Run started after the signal")
+	}
+	if err := runs.Shutdown(signal); err == nil {
+		t.Fatal("reported a clean stop while a Run was executing")
+	}
+	f.wantRun(t, "r", "running 1/0/0/0")
 }
