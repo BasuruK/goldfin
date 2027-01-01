@@ -432,15 +432,30 @@ func TestOCRProbeRejectsDuplicateModelId(t *testing.T) {
 }
 
 func TestOCRProbeMapsProviderFailure(t *testing.T) {
-	transport := roundTripFunc(func(*http.Request) (*http.Response, error) {
-		return response(http.StatusInternalServerError, nil), nil
-	})
-	h := newHandler(t, transport)
-	connectorID := createAzureConnector(t, h)
-	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, ocrRequest(t, connectorID, syntheticPDFDocument(), "application/pdf", ""))
-	if rec.Code != http.StatusBadGateway || !strings.Contains(rec.Body.String(), "Could not extract the Document.") {
-		t.Fatalf("provider failure: %d %s", rec.Code, rec.Body.String())
+	for _, tc := range []struct {
+		name   string
+		status int
+	}{
+		{"HTTP 500", http.StatusInternalServerError},
+		{"HTTP 429", http.StatusTooManyRequests},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			status := tc.status
+			transport := roundTripFunc(func(*http.Request) (*http.Response, error) {
+				res := response(status, nil)
+				if status == http.StatusTooManyRequests {
+					res.Header.Set("Retry-After", "30")
+				}
+				return res, nil
+			})
+			h := newHandler(t, transport)
+			connectorID := createAzureConnector(t, h)
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, ocrRequest(t, connectorID, syntheticPDFDocument(), "application/pdf", ""))
+			if rec.Code != http.StatusBadGateway || !strings.Contains(rec.Body.String(), "Could not extract the Document.") {
+				t.Fatalf("provider failure: %d %s", rec.Code, rec.Body.String())
+			}
+		})
 	}
 }
 

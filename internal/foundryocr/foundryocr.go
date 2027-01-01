@@ -18,6 +18,7 @@ import (
 	"unicode"
 
 	"github.com/BasuruK/goldfin/internal/azureocr"
+	"github.com/BasuruK/goldfin/internal/ratelimit"
 )
 
 // Config contains resolved Connector settings and a transient Credential.
@@ -110,18 +111,31 @@ func (e *Executor) Extract(ctx context.Context, config Config, document Document
 	if err != nil {
 		return Extraction{}, requestFailure(ctx, err)
 	}
-	raw, readErr := readBody(res.Body)
-	_ = res.Body.Close()
-	if readErr != nil {
-		return Extraction{}, requestFailure(ctx, readErr)
-	}
-	if err := ctx.Err(); err != nil {
+	raw, err := readResponse(ctx, res)
+	if err != nil {
 		return Extraction{}, err
 	}
-	if res.StatusCode != http.StatusOK {
-		return Extraction{}, errFailed
-	}
 	return parseResponse(raw, config.Credential)
+}
+
+// readResponse closes the body and returns it only for a readable 200.
+func readResponse(ctx context.Context, res *http.Response) ([]byte, error) {
+	raw, readErr := readBody(res.Body)
+	_ = res.Body.Close()
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	// A 429 is a rate limit even when its body is truncated or oversized.
+	if res.StatusCode == http.StatusTooManyRequests {
+		return nil, statusFailure(res.StatusCode, res.Header)
+	}
+	if readErr != nil {
+		return nil, requestFailure(ctx, readErr)
+	}
+	if res.StatusCode != http.StatusOK {
+		return nil, statusFailure(res.StatusCode, res.Header)
+	}
+	return raw, nil
 }
 
 func validConfig(config Config) bool {
@@ -185,6 +199,13 @@ func readBody(body io.Reader) ([]byte, error) {
 		return nil, errResponseTooLarge
 	}
 	return data, err
+}
+
+func statusFailure(status int, header http.Header) error {
+	if status == http.StatusTooManyRequests {
+		return ratelimit.FromHeaders(ratelimit.Submit, header, time.Now())
+	}
+	return errFailed
 }
 
 func requestFailure(ctx context.Context, err error) error {

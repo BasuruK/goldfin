@@ -388,6 +388,11 @@ func pauseFirstDelete(t *testing.T, store *spyStore) (paused <-chan struct{}, re
 // It fails if a request answers first, because that one did not wait.
 func waitForBlocked(ctx context.Context, t *testing.T, pool *pgxpool.Pool, n int, answered <-chan *httptest.ResponseRecorder) {
 	t.Helper()
+	waitForBlockedOn(ctx, t, pool, "datasets", n, answered)
+}
+
+func waitForBlockedOn(ctx context.Context, t *testing.T, pool *pgxpool.Pool, table string, n int, answered <-chan *httptest.ResponseRecorder) {
+	t.Helper()
 	for blocked := 0; blocked < n; time.Sleep(10 * time.Millisecond) {
 		select {
 		case res := <-answered:
@@ -397,7 +402,7 @@ func waitForBlocked(ctx context.Context, t *testing.T, pool *pgxpool.Pool, n int
 		// The regclass is this test's own schema, so other tests' locks are not counted.
 		if err := pool.QueryRow(ctx, `
 			SELECT count(DISTINCT pid) FROM pg_locks
-			WHERE relation = 'datasets'::regclass AND cardinality(pg_blocking_pids(pid)) > 0`).Scan(&blocked); err != nil {
+			WHERE relation = $1::text::regclass AND cardinality(pg_blocking_pids(pid)) > 0`, table).Scan(&blocked); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -479,7 +484,7 @@ func TestAPIADeleteThatArrivesWhileAnUploadIsBeingSavedRemovesThatUploadsBytes(t
 	}
 }
 
-func TestAPILetsADocumentDeletePassAndMakesASecondDatasetDeleteWaitDuringADatasetDelete(t *testing.T) {
+func TestAPIMakesADocumentDeleteAndASecondDatasetDeleteWaitDuringADatasetDelete(t *testing.T) {
 	handler, pool, store := newUploadAPI(t)
 	id := createDataset(t, handler, "Invoices").ID
 	uploadDocument(t, handler, id, "a.txt", []byte("total 10"))
@@ -490,16 +495,16 @@ func TestAPILetsADocumentDeletePassAndMakesASecondDatasetDeleteWaitDuringADatase
 	first := startDelete(ctx, handler, id)
 	<-paused
 
-	if res := <-startDelete(ctx, handler, id+"/documents/"+doc.ID); res.Code != http.StatusNoContent {
-		t.Fatalf("Document delete: %d %s", res.Code, res.Body)
-	}
+	docDeleted := make(chan *httptest.ResponseRecorder, 1)
+	go func() { docDeleted <- deleteDocument(t, handler, id, doc.ID) }()
 	second := startDelete(ctx, handler, id)
-	waitForBlocked(ctx, t, pool, 1, second)
+	waitForBlocked(ctx, t, pool, 2, second)
 	release()
 
 	if res := <-first; res.Code != http.StatusNoContent {
 		t.Fatalf("first delete: %d %s", res.Code, res.Body)
 	}
+	wantMessage(t, <-docDeleted, http.StatusNotFound, "Document not found.")
 	wantMessage(t, <-second, http.StatusNotFound, "Dataset not found.")
 	if countDocuments(t, pool) != 0 {
 		t.Fatalf("%d Documents", countDocuments(t, pool))

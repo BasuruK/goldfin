@@ -16,6 +16,8 @@ import (
 	"strings"
 	"time"
 	"unicode"
+
+	"github.com/BasuruK/goldfin/internal/ratelimit"
 )
 
 const (
@@ -143,6 +145,8 @@ func (e *Executor) Complete(ctx context.Context, cfg Config, input string) (Resu
 	}
 	raw, readErr := readBody(res.Body)
 	_ = res.Body.Close()
+	// Unlike OCR, an unreadable 429 stays a plain failure: without its body a quota refusal
+	// looks like a rate limit, and the Probe message must not change.
 	if readErr != nil {
 		return Result{}, requestFailure(ctx, readErr)
 	}
@@ -150,7 +154,7 @@ func (e *Executor) Complete(ctx context.Context, cfg Config, input string) (Resu
 		return Result{}, err
 	}
 	if res.StatusCode != http.StatusOK {
-		return Result{}, HTTPStatusError{Status: res.StatusCode, Code: providerErrorCode(raw)}
+		return Result{}, httpFailure(res.StatusCode, raw, res.Header)
 	}
 	fullOutput, err := prettyJSON(raw)
 	if err != nil {
@@ -187,16 +191,65 @@ func containsCredential(raw []byte, credential string) bool {
 	}
 }
 
-func providerErrorCode(raw []byte) string {
+type providerError struct {
+	Code string
+	Type string
+}
+
+func parseProviderError(raw []byte) providerError {
 	var envelope struct {
 		Error struct {
-			Code string `json:"code"`
+			Code any `json:"code"` // some gateways send a number
+			Type any `json:"type"`
 		} `json:"error"`
 	}
 	if json.Unmarshal(raw, &envelope) != nil {
-		return ""
+		return providerError{}
 	}
-	return strings.TrimSpace(envelope.Error.Code)
+	code, _ := envelope.Error.Code.(string)
+	kind, _ := envelope.Error.Type.(string)
+	return providerError{
+		Code: strings.TrimSpace(code),
+		Type: strings.TrimSpace(kind),
+	}
+}
+
+type rateLimitedError struct {
+	status HTTPStatusError
+	limit  ratelimit.Error
+}
+
+func (e rateLimitedError) Error() string {
+	return e.status.Error()
+}
+
+func (e rateLimitedError) Unwrap() []error {
+	return []error{e.status, e.limit}
+}
+
+func httpFailure(status int, raw []byte, header http.Header) error {
+	provider := parseProviderError(raw)
+	if status == http.StatusTooManyRequests && !quotaExhausted(provider) {
+		return rateLimitedError{
+			status: HTTPStatusError{Status: status, Code: provider.Code},
+			limit:  ratelimit.FromHeaders(ratelimit.Submit, header, time.Now()),
+		}
+	}
+	return HTTPStatusError{Status: status, Code: provider.Code}
+}
+
+func quotaExhausted(provider providerError) bool {
+	if provider.Type == "insufficient_quota" {
+		return true
+	}
+	switch provider.Code {
+	case "insufficient_quota", "credit_balance_exhausted", "billing_not_active",
+		"organization_spend_limit_exceeded", "project_spend_limit_exceeded",
+		"api_key_spend_limit_exceeded", "organization_usage_limit_exceeded":
+		return true
+	default:
+		return false
+	}
 }
 
 func validConfig(cfg Config) bool {
