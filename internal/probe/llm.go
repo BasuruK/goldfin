@@ -12,8 +12,6 @@ import (
 
 	"github.com/BasuruK/goldfin/internal/llm"
 	"github.com/BasuruK/goldfin/internal/secretbox"
-	"github.com/BasuruK/goldfin/internal/workflow"
-	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -103,7 +101,7 @@ func (h *llmHandler) serveLLM(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	resolveCtx, resolveCancel := context.WithTimeout(r.Context(), llmResolveBudget)
-	cfg, promptVersion, err := h.resolve(resolveCtx, connectorID, modelID, in.PromptID)
+	cfg, promptVersion, err := resolveLLMConnector(resolveCtx, h.pool, h.box, connectorID, modelID, in.PromptID)
 	resolveCancel()
 	if err != nil {
 		if errors.Is(err, errWrongConnector) || isInvalidConnectorID(err) || errors.Is(err, errDisabledModel) || errors.Is(err, errUnknownPrompt) {
@@ -147,83 +145,6 @@ func (h *llmHandler) serveLLM(w http.ResponseWriter, r *http.Request) {
 
 var errDisabledModel = errors.New("model not enabled")
 var errUnknownPrompt = errors.New("unknown Prompt")
-
-func (h *llmHandler) resolve(ctx context.Context, connectorID, modelID string, promptID *string) (llm.Config, *promptVersionResponse, error) {
-	var connector workflow.ConnectorInfo
-	var baseURL string
-	var ciphertext []byte
-	err := h.pool.QueryRow(ctx, `
-		SELECT provider_type, base_url, COALESCE(llm_api_mode, ''), credential_ciphertext
-		FROM connectors WHERE id = $1`, connectorID,
-	).Scan(&connector.ProviderType, &baseURL, &connector.LLMApiMode, &ciphertext)
-	if err != nil {
-		return llm.Config{}, nil, err
-	}
-	if connector.Kind() != workflow.KindLLM || connector.LLMApiMode == "" || len(ciphertext) == 0 {
-		return llm.Config{}, nil, errWrongConnector
-	}
-	var enabled bool
-	err = h.pool.QueryRow(ctx, `
-		SELECT enabled FROM connector_models
-		WHERE connector_id = $1 AND model_id = $2`, connectorID, modelID,
-	).Scan(&enabled)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return llm.Config{}, nil, errDisabledModel
-	}
-	if err != nil {
-		return llm.Config{}, nil, err
-	}
-	if !enabled {
-		return llm.Config{}, nil, errDisabledModel
-	}
-	plain, err := h.box.Decrypt(ciphertext)
-	if err != nil {
-		return llm.Config{}, nil, err
-	}
-	cfg := llm.Config{
-		BaseURL:    baseURL,
-		APIMode:    connector.LLMApiMode,
-		Model:      modelID,
-		Credential: string(plain),
-	}
-	var promptVersion *promptVersionResponse
-	if promptID != nil {
-		promptVersion, err = h.loadLatestPromptVersion(ctx, strings.TrimSpace(*promptID))
-		if err != nil {
-			return llm.Config{}, nil, err
-		}
-		if promptVersion == nil {
-			return llm.Config{}, nil, errUnknownPrompt
-		}
-		cfg.Prompt = promptVersion.Content
-	}
-	return cfg, promptVersion, nil
-}
-
-func (h *llmHandler) loadLatestPromptVersion(ctx context.Context, promptID string) (*promptVersionResponse, error) {
-	var exists bool
-	if err := h.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM prompts WHERE id = $1)`, promptID).Scan(&exists); err != nil {
-		return nil, err
-	}
-	if !exists {
-		return nil, nil
-	}
-	var v promptVersionResponse
-	err := h.pool.QueryRow(ctx, `
-		SELECT id, version, content, created_at
-		FROM prompt_versions
-		WHERE prompt_id = $1
-		ORDER BY version DESC
-		LIMIT 1`, promptID,
-	).Scan(&v.ID, &v.Version, &v.Content, &v.CreatedAt)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	return &v, nil
-}
 
 func rejectLLMBody(w http.ResponseWriter, err error) {
 	var maxBytesErr *http.MaxBytesError

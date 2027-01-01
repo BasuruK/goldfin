@@ -245,10 +245,7 @@ func (h *workflowHandler) loadWorkflow(ctx context.Context, id string, linked bo
 }
 
 func (h *workflowHandler) nodeKind(ctx context.Context, connectorID string) (string, error) {
-	var connector workflow.ConnectorInfo
-	err := h.pool.QueryRow(ctx, `SELECT provider_type, COALESCE(llm_api_mode, '') FROM connectors WHERE id = $1`, connectorID).
-		Scan(&connector.ProviderType, &connector.LLMApiMode)
-	return connector.Kind(), err
+	return connectorKind(ctx, h.pool, connectorID)
 }
 
 func joinNodeInputs(node workflow.Node, outputs map[string]string, names map[string]string) string {
@@ -273,7 +270,7 @@ func joinNodeInputs(node workflow.Node, outputs map[string]string, names map[str
 func (h *workflowHandler) runOCRNode(ctx context.Context, document []byte, documentMIME string, item workflowNodeProbe, started time.Time, connectorID, modelID string) workflowNodeProbe {
 	execCtx, cancel := context.WithTimeout(ctx, azureocr.ProcessingBudget)
 	defer cancel()
-	resolved, err := h.ocr.resolve(execCtx, connectorID, modelID)
+	resolved, err := resolveOCRConnector(execCtx, h.pool, h.ocr.box, connectorID, modelID)
 	if err != nil {
 		item.Status = "failed"
 		item.DurationMs = time.Since(started).Milliseconds()
@@ -311,7 +308,7 @@ func (h *workflowHandler) runOCRNode(ctx context.Context, document []byte, docum
 
 func (h *workflowHandler) runLLMNode(ctx context.Context, item workflowNodeProbe, started time.Time, connectorID, modelID, input, promptID string, attachment llm.Document) workflowNodeProbe {
 	resolveCtx, resolveCancel := context.WithTimeout(ctx, llmResolveBudget)
-	cfg, promptVersion, err := h.llm.resolve(resolveCtx, connectorID, modelID, &promptID)
+	cfg, promptVersion, err := resolveLLMConnector(resolveCtx, h.pool, h.llm.box, connectorID, modelID, &promptID)
 	resolveCancel()
 	if err != nil {
 		item.Status = "failed"
