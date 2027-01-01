@@ -53,6 +53,7 @@ func (h *workflowHandler) executeRunDocument(ctx context.Context, graph workflow
 		clearHiddenWorkflowOutputs(kept, graph.Nodes, true)
 		for i := range kept {
 			// Postgres refuses NUL in jsonb, which would stop the whole Run.
+			kept[i].Error = strings.ReplaceAll(kept[i].Error, "\x00", "\uFFFD") // A TOON error can quote the answer.
 			kept[i].Text = strings.ReplaceAll(kept[i].Text, "\x00", "\uFFFD")
 			kept[i].StopReason = strings.ReplaceAll(kept[i].StopReason, "\x00", "\uFFFD")
 		}
