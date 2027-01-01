@@ -6,14 +6,20 @@ import (
 	"log/slog"
 	"slices"
 	"sync"
+	"time"
 
 	"github.com/BasuruK/goldfin/internal/workflow"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
-// maxExecutingDocuments is shared by all Runs (ADR 0017).
-const maxExecutingDocuments = 4
+const (
+	// maxExecutingDocuments is shared by all Runs (ADR 0017).
+	maxExecutingDocuments = 4
+
+	// Also given to the Documents stopped with the one that was lost.
+	failedUnsaved = "Goldfin could not save this Run's results, so the Run stopped."
+)
 
 // runner executes Runs in the background. One runner serves the whole process, because it holds the shared limit.
 type runner struct {
@@ -34,27 +40,35 @@ type runPlaces struct {
 // When ctx ends first, whoever ended it must close the Run and its unfinished rows: this leaves them as they were.
 func (r *runner) executeRun(ctx context.Context, runID string, graph workflow.Graph, resolved map[string]nodeResolution) {
 	var rowIDs []string
-	if !r.try(ctx, runID, func(ctx context.Context) (err error) {
+	if !r.untilDone(ctx, runID, func(ctx context.Context) (err error) {
 		rows, _ := r.pool.Query(ctx, `SELECT id FROM run_documents WHERE run_id=$1 AND state='pending' ORDER BY position`, runID) // CollectRows returns its error.
 		rowIDs, err = pgx.CollectRows(rows, pgx.RowTo[string])
 		return err
 	}) {
 		return
 	}
+	documents, stop := context.WithCancelCause(ctx)
+	defer stop(nil)
 	places := &runPlaces{granted: make(chan struct{}, 1)}
 	var executing sync.WaitGroup
 	for _, rowID := range rowIDs {
-		if !r.takePlace(ctx, places) {
+		if !r.takePlace(documents, places) {
 			break
 		}
 		executing.Go(func() {
 			defer r.releasePlace(places)
-			// shortcut: a lost result does not stop the Run yet, which then stays open. Fix before anything starts a Run.
-			_ = r.executeRunDocument(ctx, graph, resolved, rowID)
+			if err := r.executeRunDocument(documents, graph, resolved, rowID); errors.Is(err, errRunDocumentNotSaved) {
+				stop(err)
+			}
 		})
 	}
 	executing.Wait()
-	r.try(ctx, runID, func(ctx context.Context) error {
+	if cause := context.Cause(documents); errors.Is(cause, errRunDocumentNotSaved) {
+		slog.Error("stopped a Run", "runId", runID, "error", cause) // The cause holds only a SQLSTATE.
+		r.untilDone(ctx, runID, func(ctx context.Context) error { return r.interruptRun(ctx, runID) })
+		return
+	}
+	r.untilDone(ctx, runID, func(ctx context.Context) error {
 		// This changes nothing while a Document is open, or once another writer has closed or deleted the Run.
 		_, err := r.pool.Exec(ctx, `UPDATE runs SET state='completed', finished_at=now() WHERE id=$1 AND state='running'
  AND NOT EXISTS (SELECT FROM run_documents WHERE run_id=$1 AND state IN ('pending', 'running'))`, runID)
@@ -62,21 +76,41 @@ func (r *runner) executeRun(ctx context.Context, runID string, graph workflow.Gr
 	})
 }
 
-// try makes one attempt at a database step, and reports whether it succeeded.
-func (r *runner) try(ctx context.Context, runID string, step func(context.Context) error) bool {
-	attempt, cancel := context.WithTimeout(context.WithoutCancel(ctx), workflowSaveBudget)
-	defer cancel()
-	err := step(attempt)
-	if err == nil {
-		return true
+// interruptRun closes a Run that cannot save results. Finished Documents and those never reached stay as they are.
+func (r *runner) interruptRun(ctx context.Context, runID string) error {
+	return pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
+		closed, err := tx.Exec(ctx, `UPDATE runs SET state='interrupted', finished_at=now() WHERE id=$1 AND state='running'`, runID)
+		if err != nil || closed.RowsAffected() == 0 {
+			return err
+		}
+		_, err = tx.Exec(ctx, `UPDATE run_documents SET state='failed', failure_reason=$2, finished_at=now()
+ WHERE run_id=$1 AND state='running'`, runID, failedUnsaved)
+		return err
+	})
+}
+
+// untilDone repeats a database step until it succeeds, so an outage cannot leave the Run open and blocking its Workflow.
+// It tries at least once, and returns false when ctx ends first.
+func (r *runner) untilDone(ctx context.Context, runID string, step func(context.Context) error) bool {
+	for wait := firstBackoff; ; wait = min(2*wait, maxBackoff) {
+		attempt, cancel := context.WithTimeout(context.WithoutCancel(ctx), workflowSaveBudget)
+		err := step(attempt)
+		cancel()
+		if err == nil {
+			return true
+		}
+		var pgErr *pgconn.PgError
+		sqlstate := ""
+		if errors.As(err, &pgErr) {
+			sqlstate = pgErr.Code
+		}
+		slog.Error("could not read or close a Run", "runId", runID, "sqlstate", sqlstate, "retryIn", wait)
+		select {
+		case <-ctx.Done():
+			return false
+		case <-time.After(wait):
+		}
 	}
-	var pgErr *pgconn.PgError
-	sqlstate := ""
-	if errors.As(err, &pgErr) {
-		sqlstate = pgErr.Code
-	}
-	slog.Error("could not read or close a Run", "runId", runID, "sqlstate", sqlstate)
-	return false
 }
 
 // takePlace waits for one of the shared places, and returns false when ctx ends first.
