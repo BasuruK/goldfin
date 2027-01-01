@@ -14,6 +14,80 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
+type nodeResolution struct {
+	kind string
+	ocr  *ocrResolved
+	llm  *llmNodeResolved
+	err  error
+}
+
+type llmNodeResolved struct {
+	cfg           llm.Config
+	promptVersion *promptVersionResponse
+}
+
+func (h *workflowHandler) resolveWorkflow(ctx context.Context, nodes []workflow.Node) (map[string]nodeResolution, error) {
+	out := make(map[string]nodeResolution, len(nodes))
+	for _, node := range nodes {
+		id := strings.TrimSpace(node.ID)
+		if id == "" {
+			continue
+		}
+		res, err := h.resolveWorkflowNode(ctx, node)
+		if err != nil {
+			return nil, err
+		}
+		out[id] = res
+	}
+	return out, nil
+}
+
+func (h *workflowHandler) resolveWorkflowNode(ctx context.Context, node workflow.Node) (nodeResolution, error) {
+	var res nodeResolution
+	kind := node.Operation
+	connectorID := strings.TrimSpace(node.ConnectorID)
+	if kind == "" {
+		if connectorID == "" {
+			return res, nil
+		}
+		kindCtx, cancel := context.WithTimeout(ctx, workflowResolveBudget)
+		resolvedKind, lookupErr := connectorKind(kindCtx, h.pool, connectorID)
+		cancel()
+		if lookupErr != nil {
+			if isInvalidConnectorID(lookupErr) {
+				return res, nil // No kind: the node fails when it is reached.
+			}
+			return res, lookupErr
+		}
+		kind = resolvedKind
+	}
+	res.kind = kind
+	switch kind {
+	case workflow.File, workflow.Dataset, workflow.Convert, workflow.Display:
+		return res, nil
+	case workflow.KindOCR:
+		ocrCtx, cancel := context.WithTimeout(ctx, azureocr.ProcessingBudget)
+		ocr, ocrErr := resolveOCRConnector(ocrCtx, h.pool, h.ocr.box, connectorID, strings.TrimSpace(node.ModelID))
+		cancel()
+		if ocrErr != nil {
+			res.err = ocrErr
+		} else {
+			res.ocr = &ocr
+		}
+	case workflow.KindLLM:
+		promptID := strings.TrimSpace(node.PromptID)
+		llmCtx, cancel := context.WithTimeout(ctx, llmResolveBudget)
+		cfg, promptVersion, llmErr := resolveLLMConnector(llmCtx, h.pool, h.llm.box, connectorID, strings.TrimSpace(node.ModelID), &promptID)
+		cancel()
+		if llmErr != nil {
+			res.err = llmErr
+		} else {
+			res.llm = &llmNodeResolved{cfg: cfg, promptVersion: promptVersion}
+		}
+	}
+	return res, nil
+}
+
 func connectorKind(ctx context.Context, pool *pgxpool.Pool, connectorID string) (string, error) {
 	var connector workflow.ConnectorInfo
 	err := pool.QueryRow(ctx, `SELECT provider_type, COALESCE(llm_api_mode, '') FROM connectors WHERE id = $1`, connectorID).

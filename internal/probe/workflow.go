@@ -121,7 +121,12 @@ func (h *workflowHandler) serveWorkflowProbe(w http.ResponseWriter, r *http.Requ
 		rejectWorkflowExecution(w, err)
 		return
 	}
-	results, err := h.execute(r.Context(), workflow.Graph{Name: wf.Name, Nodes: wf.Nodes}, doc.data, doc.mimeType)
+	resolved, err := h.resolveWorkflow(r.Context(), wf.Nodes)
+	if err != nil {
+		rejectWorkflowExecution(w, err)
+		return
+	}
+	results, err := h.executeDocument(r.Context(), workflow.Graph{Name: wf.Name, Nodes: wf.Nodes}, resolved, doc.data, doc.mimeType)
 	if err != nil {
 		rejectWorkflowExecution(w, err)
 		return
@@ -244,10 +249,6 @@ func (h *workflowHandler) loadWorkflow(ctx context.Context, id string, linked bo
 	return wf, nil
 }
 
-func (h *workflowHandler) nodeKind(ctx context.Context, connectorID string) (string, error) {
-	return connectorKind(ctx, h.pool, connectorID)
-}
-
 func joinNodeInputs(node workflow.Node, outputs map[string]string, names map[string]string) string {
 	inputs := node.InputNodeIDs
 	if len(inputs) == 1 {
@@ -267,16 +268,16 @@ func joinNodeInputs(node workflow.Node, outputs map[string]string, names map[str
 	return b.String()
 }
 
-func (h *workflowHandler) runOCRNode(ctx context.Context, document []byte, documentMIME string, item workflowNodeProbe, started time.Time, connectorID, modelID string) workflowNodeProbe {
-	execCtx, cancel := context.WithTimeout(ctx, azureocr.ProcessingBudget)
-	defer cancel()
-	resolved, err := resolveOCRConnector(execCtx, h.pool, h.ocr.box, connectorID, modelID)
-	if err != nil {
+func (h *workflowHandler) runOCRNode(ctx context.Context, document []byte, documentMIME string, item workflowNodeProbe, started time.Time, resolved *ocrResolved, resolveErr error) workflowNodeProbe {
+	if resolveErr != nil {
 		item.Status = "failed"
 		item.DurationMs = time.Since(started).Milliseconds()
-		item.Error = workflowNodeOCRError(err)
+		item.Error = workflowNodeOCRError(resolveErr)
 		return item
 	}
+	execCtx, cancel := context.WithTimeout(ctx, azureocr.ProcessingBudget)
+	defer cancel()
+	var err error
 	doc := azureocr.Document{Bytes: document, MIMEType: documentMIME}
 	var content string
 	switch resolved.provider {
@@ -306,18 +307,16 @@ func (h *workflowHandler) runOCRNode(ctx context.Context, document []byte, docum
 	return item
 }
 
-func (h *workflowHandler) runLLMNode(ctx context.Context, item workflowNodeProbe, started time.Time, connectorID, modelID, input, promptID string, attachment llm.Document) workflowNodeProbe {
-	resolveCtx, resolveCancel := context.WithTimeout(ctx, llmResolveBudget)
-	cfg, promptVersion, err := resolveLLMConnector(resolveCtx, h.pool, h.llm.box, connectorID, modelID, &promptID)
-	resolveCancel()
-	if err != nil {
+func (h *workflowHandler) runLLMNode(ctx context.Context, item workflowNodeProbe, started time.Time, resolved *llmNodeResolved, resolveErr error, input string, attachment llm.Document) workflowNodeProbe {
+	if resolveErr != nil {
 		item.Status = "failed"
 		item.DurationMs = time.Since(started).Milliseconds()
-		item.Error = workflowNodeLLMError(err)
+		item.Error = workflowNodeLLMError(resolveErr)
 		return item
 	}
-	if promptVersion != nil {
-		v := promptVersion.Version
+	cfg := resolved.cfg
+	if resolved.promptVersion != nil {
+		v := resolved.promptVersion.Version
 		item.PromptVersion = &v
 	}
 	execCtx, execCancel := context.WithTimeout(ctx, llm.CompletionBudget)
