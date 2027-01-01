@@ -23,6 +23,9 @@ type Config struct {
 	BaseURL    string
 	APIVersion string
 	Credential string
+	// RetryPoll returns the wait before repeating a rate-limited poll, or the error to end with. Nil fails at once.
+	// It is used as given, so the caller keeps it at MinPollInterval or more.
+	RetryPoll func(context.Context, ratelimit.Error) (time.Duration, error)
 }
 
 // Document carries the original bytes and MIME type, without storing them.
@@ -43,6 +46,9 @@ type Executor struct{ client http.Client }
 const (
 	// ProcessingBudget bounds one whole OCR execution, polls included.
 	ProcessingBudget = 5 * time.Minute
+	// MinPollInterval is how often Azure asks to be polled at most
+	// (https://learn.microsoft.com/en-us/azure/ai-services/document-intelligence/service-limits).
+	MinPollInterval  = 2 * time.Second
 	maxResponseBytes = 8 << 20
 )
 
@@ -103,25 +109,14 @@ func (e *Executor) Extract(ctx context.Context, config Config, document Document
 	if err != nil {
 		return Extraction{}, requestFailure(ctx, err)
 	}
-	_, err = readBody(res.Body)
-	_ = res.Body.Close()
-	if res.StatusCode == http.StatusTooManyRequests {
-		return Extraction{}, statusFailure(res.StatusCode, ratelimit.Submit, res.Header)
-	}
-	if err != nil {
-		return Extraction{}, requestFailure(ctx, err)
-	}
-	if err := ctx.Err(); err != nil {
+	if _, err = readResponse(ctx, res, ratelimit.Submit, http.StatusAccepted); err != nil {
 		return Extraction{}, err
-	}
-	if res.StatusCode != http.StatusAccepted {
-		return Extraction{}, statusFailure(res.StatusCode, ratelimit.Submit, res.Header)
 	}
 	location, ok := safeURL(res.Header.Get("Operation-Location"), config.Credential)
 	if !ok || !strings.EqualFold(location.Hostname(), origin.Hostname()) || effectivePort(location) != effectivePort(origin) {
 		return Extraction{}, errFailed
 	}
-	interval := 2 * time.Second
+	interval := MinPollInterval
 	for {
 		timer := time.NewTimer(interval)
 		select {
@@ -142,19 +137,15 @@ func (e *Executor) Extract(ctx context.Context, config Config, document Document
 		if err != nil {
 			return Extraction{}, requestFailure(ctx, err)
 		}
-		body, readErr := readBody(res.Body)
-		_ = res.Body.Close()
-		if res.StatusCode == http.StatusTooManyRequests {
-			return Extraction{}, statusFailure(res.StatusCode, ratelimit.Poll, res.Header)
+		body, err := readResponse(ctx, res, ratelimit.Poll, http.StatusOK)
+		var limit ratelimit.Error
+		if config.RetryPoll != nil && errors.As(err, &limit) {
+			if interval, err = config.RetryPoll(ctx, limit); err == nil {
+				continue
+			}
 		}
-		if readErr != nil {
-			return Extraction{}, requestFailure(ctx, readErr)
-		}
-		if err := ctx.Err(); err != nil {
+		if err != nil {
 			return Extraction{}, err
-		}
-		if res.StatusCode != http.StatusOK {
-			return Extraction{}, statusFailure(res.StatusCode, ratelimit.Poll, res.Header)
 		}
 		adv, pollErr := advancePoll(body, res.Header, config.Credential)
 		if pollErr != nil {
@@ -204,17 +195,16 @@ func advancePoll(body []byte, header http.Header, credential string) (pollAdvanc
 }
 
 func pollInterval(header http.Header) time.Duration {
-	const minPoll = 2 * time.Second
 	raw := strings.TrimSpace(header.Get("Retry-After"))
 	if raw == "" {
-		return minPoll
+		return MinPollInterval
 	}
 	if _, err := strconv.ParseInt(raw, 10, 64); err != nil && !errors.Is(err, strconv.ErrRange) {
-		return minPoll
+		return MinPollInterval
 	}
 	wait, ok := ratelimit.ParseRetryAfter(raw, time.Now())
-	if !ok || wait <= minPoll {
-		return minPoll
+	if !ok || wait <= MinPollInterval {
+		return MinPollInterval
 	}
 	if wait > ProcessingBudget {
 		return ProcessingBudget
@@ -222,11 +212,24 @@ func pollInterval(header http.Header) time.Duration {
 	return wait
 }
 
-func statusFailure(status int, call ratelimit.Call, header http.Header) error {
-	if status == http.StatusTooManyRequests {
-		return ratelimit.FromHeaders(call, header, time.Now())
+// readResponse closes the body and returns it only when it is readable and has the wanted status.
+func readResponse(ctx context.Context, res *http.Response, call ratelimit.Call, want int) ([]byte, error) {
+	body, readErr := readBody(res.Body)
+	_ = res.Body.Close()
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
-	return errFailed
+	// A 429 is a rate limit even when its body is truncated or oversized.
+	if res.StatusCode == http.StatusTooManyRequests {
+		return nil, ratelimit.FromHeaders(call, res.Header, time.Now())
+	}
+	if readErr != nil {
+		return nil, requestFailure(ctx, readErr)
+	}
+	if res.StatusCode != want {
+		return nil, errFailed
+	}
+	return body, nil
 }
 
 func readBody(body io.Reader) ([]byte, error) {

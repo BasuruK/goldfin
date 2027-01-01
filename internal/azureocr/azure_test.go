@@ -227,6 +227,53 @@ func TestExtractRateLimitFailsAtOnceWithoutWaiting(t *testing.T) {
 	})
 }
 
+func TestExtractRepeatsARefusedPollOnlyWhenRetryPollAllows(t *testing.T) {
+	errStop := errors.New("stop")
+	for name, tc := range map[string]struct {
+		answers string
+		stop    error
+		sent    string // Each request and when it was sent.
+		want    error
+	}{
+		"allowed":        {"202 429 running succeeded", nil, "POST 0s, GET 2s, GET 11s, GET 13s, ", nil},
+		"refused twice":  {"202 429 429 succeeded", nil, "POST 0s, GET 2s, GET 11s, GET 20s, ", nil},
+		"stopped":        {"202 429", errStop, "POST 0s, GET 2s, ", errStop},
+		"refused submit": {"429", nil, "POST 0s, ", ratelimit.Error{Call: ratelimit.Submit, Wait: 4 * time.Second}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				start, answers, sent := time.Now(), strings.Fields(tc.answers), ""
+				executor := azureocr.New(roundTripFunc(func(r *http.Request) (*http.Response, error) {
+					sent += r.Method + " " + time.Since(start).String() + ", "
+					next := answers[0]
+					answers = answers[1:]
+					res := response(http.StatusOK, []byte(`{"status":"`+next+`","analyzeResult":{"content":"text","pages":[]}}`))
+					switch next {
+					case "202":
+						res = response(http.StatusAccepted, nil)
+						res.Header.Set("Operation-Location", operationURL)
+					case "429":
+						res = response(http.StatusTooManyRequests, nil)
+						res.Header.Set("Retry-After", "4")
+					}
+					return res, nil
+				}))
+				settings := config()
+				settings.RetryPoll = func(_ context.Context, limit ratelimit.Error) (time.Duration, error) {
+					if limit != (ratelimit.Error{Call: ratelimit.Poll, Wait: 4 * time.Second}) {
+						t.Errorf("asked about %#v", limit)
+					}
+					return 9 * time.Second, tc.stop
+				}
+				got, err := executor.Extract(t.Context(), settings, azureocr.Document{Bytes: []byte("document"), MIMEType: "application/pdf"})
+				if !errors.Is(err, tc.want) || (got.Content == "text") != (tc.want == nil) || sent != tc.sent {
+					t.Fatalf("got %+v, %v after %s", got, err, sent)
+				}
+			})
+		})
+	}
+}
+
 func TestExtractHonorsRetryAfter(t *testing.T) {
 	for _, tc := range []struct {
 		value string
@@ -291,7 +338,7 @@ func TestExtractBoundsProcessingBudget(t *testing.T) {
 }
 
 func TestExtractCancellationAndTimeoutInterruptWork(t *testing.T) {
-	for _, phase := range []string{"submit", "wait", "poll", "late submit", "late poll"} {
+	for _, phase := range []string{"submit", "wait", "poll", "late submit", "late poll", "late 429 submit", "late 429 poll"} {
 		for _, timeout := range []bool{false, true} {
 			t.Run(phase+"/timeout="+strings.ToLower(strconv.FormatBool(timeout)), func(t *testing.T) {
 				synctest.Test(t, func(t *testing.T) {
@@ -324,6 +371,9 @@ func TestExtractCancellationAndTimeoutInterruptWork(t *testing.T) {
 							<-r.Context().Done()
 							if !strings.HasPrefix(phase, "late") {
 								return nil, errors.New("transport reflected " + credential)
+							}
+							if strings.Contains(phase, "429") {
+								return response(http.StatusTooManyRequests, nil), nil
 							}
 						}
 						if r.Method == http.MethodPost {
