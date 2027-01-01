@@ -2,12 +2,10 @@ package probe
 
 import (
 	"context"
-	"errors"
 	"strings"
 	"time"
 
 	"github.com/BasuruK/goldfin/internal/workflow"
-	"github.com/jackc/pgx/v5"
 )
 
 // refusal is why a graph cannot run on a Document. No Connector has been called when it is returned.
@@ -24,9 +22,8 @@ const (
 	refusedUnsuitedType   refusal = "Choose a PDF, JPEG or PNG. Use DOCX only with OCR, and UTF-8 text only with LLMs."
 )
 
-// execute runs a graph over one Document's bytes; declaredMIME is the sender's media type.
-// The error is a refusal, or says that execution itself could not proceed. A failed node is a result.
-func (h *workflowHandler) execute(ctx context.Context, graph workflow.Graph, data []byte, declaredMIME string) ([]workflowNodeProbe, error) {
+// executeDocument runs one Document against a graph using Connectors resolved earlier.
+func (h *workflowHandler) executeDocument(ctx context.Context, graph workflow.Graph, resolved map[string]nodeResolution, data []byte, declaredMIME string) ([]workflowNodeProbe, error) {
 	order, err := workflow.ExecutionOrder(graph)
 	if err != nil {
 		return nil, err
@@ -35,10 +32,10 @@ func (h *workflowHandler) execute(ctx context.Context, graph workflow.Graph, dat
 	if err != nil {
 		return nil, err
 	}
-	return h.runWorkflowNodes(ctx, graph.Nodes, order, doc)
+	return h.runWorkflowNodes(ctx, graph.Nodes, order, doc, resolved)
 }
 
-func (h *workflowHandler) runWorkflowNodes(ctx context.Context, nodes []workflow.Node, order []string, doc workflowDocument) ([]workflowNodeProbe, error) {
+func (h *workflowHandler) runWorkflowNodes(ctx context.Context, nodes []workflow.Node, order []string, doc workflowDocument, resolved map[string]nodeResolution) ([]workflowNodeProbe, error) {
 	byID := make(map[string]workflow.Node, len(nodes))
 	names := make(map[string]string, len(nodes))
 	for _, node := range nodes {
@@ -53,10 +50,7 @@ func (h *workflowHandler) runWorkflowNodes(ctx context.Context, nodes []workflow
 	stopped := make(map[string]string)
 	results := make([]workflowNodeProbe, 0, len(order))
 	for _, nodeID := range order {
-		item, err := h.runWorkflowNode(ctx, nodeID, byID[nodeID], names, outputs, stopped, doc)
-		if err != nil {
-			return nil, err
-		}
+		item := h.runWorkflowNode(ctx, nodeID, byID[nodeID], names, outputs, stopped, doc, resolved[nodeID])
 		results = append(results, item)
 		if item.Status == "failed" {
 			break
@@ -69,23 +63,10 @@ func (h *workflowHandler) runWorkflowNodes(ctx context.Context, nodes []workflow
 	return results, nil
 }
 
-func (h *workflowHandler) runWorkflowNode(ctx context.Context, nodeID string, node workflow.Node, names, outputs, stopped map[string]string, doc workflowDocument) (workflowNodeProbe, error) {
-	connectorID := strings.TrimSpace(node.ConnectorID)
+func (h *workflowHandler) runWorkflowNode(ctx context.Context, nodeID string, node workflow.Node, names, outputs, stopped map[string]string, doc workflowDocument, resolution nodeResolution) workflowNodeProbe {
 	modelID := strings.TrimSpace(node.ModelID)
 	started := time.Now()
-	kind := node.Operation
-	if kind == "" {
-		kindCtx, cancel := context.WithTimeout(ctx, workflowResolveBudget)
-		resolved, err := h.nodeKind(kindCtx, connectorID)
-		cancel()
-		if err != nil {
-			if isInvalidConnectorID(err) || errors.Is(err, pgx.ErrNoRows) {
-				return failedWorkflowNode(nodeID, names[nodeID], modelID, started), nil
-			}
-			return workflowNodeProbe{}, err
-		}
-		kind = resolved
-	}
+	kind := resolution.kind
 	item := workflowNodeProbe{NodeID: nodeID, NodeName: names[nodeID], ModelID: modelID, Kind: kind}
 	switch kind {
 	case workflow.File, workflow.Dataset:
@@ -95,14 +76,14 @@ func (h *workflowHandler) runWorkflowNode(ctx context.Context, nodeID string, no
 		item = runOperation(node, item, outputs[source], stopped[source])
 		item.DurationMs = time.Since(started).Milliseconds()
 	case workflow.KindOCR:
-		item = h.runOCRNode(ctx, doc.data, doc.mimeType, item, started, connectorID, modelID)
+		item = h.runOCRNode(ctx, doc.data, doc.mimeType, item, started, resolution.ocr, resolution.err)
 	case workflow.KindLLM:
 		input, attachment := doc.llmInput(node, outputs, names)
-		item = h.runLLMNode(ctx, item, started, connectorID, modelID, input, strings.TrimSpace(node.PromptID), attachment)
+		item = h.runLLMNode(ctx, item, started, resolution.llm, resolution.err, input, attachment)
 	default:
 		item = failedWorkflowNode(nodeID, names[nodeID], modelID, started)
 	}
-	return item, nil
+	return item
 }
 
 func failedWorkflowNode(nodeID, nodeName, modelID string, started time.Time) workflowNodeProbe {

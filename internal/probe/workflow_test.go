@@ -544,7 +544,7 @@ func TestWorkflowProbeResolvesLatestPromptVersion(t *testing.T) {
 	ocrID := createFoundryConnector(t, h)
 	llmID := createOpenAIConnector(t, h)
 	promptID, _ := createPrompt(t, h, "Versioned", "v1")
-	_, v2 := createPromptVersion(t, h, promptID, "v2 content")
+	v2 := createPromptVersion(t, h, promptID, "v2 content")
 	wfID := createWorkflow(t, h, linearWorkflowBody(ocrID, llmID, promptID, testFoundryModel))
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, workflowProbeRequest(t, wfID, document, "application/pdf"))
@@ -678,7 +678,7 @@ func TestWorkflowProbeMissingWorkflow404(t *testing.T) {
 	}
 }
 
-func createPromptVersion(t *testing.T, h http.Handler, promptID, content string) (string, int) {
+func createPromptVersion(t *testing.T, h http.Handler, promptID, content string) int {
 	t.Helper()
 	payload, err := json.Marshal(map[string]string{"content": content})
 	if err != nil {
@@ -699,7 +699,7 @@ func createPromptVersion(t *testing.T, h http.Handler, promptID, content string)
 	if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil || created.LatestVersion == nil {
 		t.Fatalf("version response: %s", rec.Body.String())
 	}
-	return promptID, created.LatestVersion.Version
+	return created.LatestVersion.Version
 }
 
 func TestWorkflowDisplaysAndConversion(t *testing.T) {
