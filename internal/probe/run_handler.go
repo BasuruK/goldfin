@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"time"
 
 	"github.com/BasuruK/goldfin/internal/blobstore"
 	"github.com/BasuruK/goldfin/internal/secretbox"
@@ -13,15 +14,23 @@ import (
 
 const refusedStopping refusal = "The API is stopping. Start the Run again once it is back."
 
+var errRunMissing = errors.New("no such Run")
+
+// endedRun has the keys that the list of a Workflow's Runs uses.
+type endedRun struct {
+	startedRun
+	FinishedAt time.Time `json:"finishedAt"`
+}
+
 type runHandler struct {
 	*runner
 	runs *Runs
 }
 
-// NewRunHandler starts Runs of saved Workflows. Call it once per process, as it owns the one runner.
-func NewRunHandler(runs *Runs, pool *pgxpool.Pool, box *secretbox.Box, store blobstore.Store, transport http.RoundTripper) http.Handler {
+// NewRunHandlers start and stop Runs of saved Workflows. Call it once per process, as it owns the one runner.
+func NewRunHandlers(runs *Runs, pool *pgxpool.Pool, box *secretbox.Box, store blobstore.Store, transport http.RoundTripper) (start, stop http.Handler) {
 	h := &runHandler{runs: runs, runner: &runner{workflowHandler: newWorkflowHandler(pool, box, store, transport)}}
-	return http.HandlerFunc(h.startRun)
+	return http.HandlerFunc(h.startRun), http.HandlerFunc(h.stopRunByID)
 }
 
 // startRun saves a Run and answers, leaving it to execute in the background.
@@ -68,6 +77,23 @@ func (h *runHandler) startRun(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusCreated, run)
+}
+
+// stopRunByID answers 200 with the Run as it ended, also when it had ended before.
+func (h *runHandler) stopRunByID(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	runID := r.PathValue("runID")
+	run, err := h.stopRun(r.Context(), runID)
+	switch {
+	case err == nil:
+		writeJSON(w, http.StatusOK, run)
+	case errors.Is(err, errRunMissing), sqlstateOf(err) == "22021": // An ID that Postgres text cannot hold.
+		writeJSON(w, http.StatusNotFound, map[string]string{"message": "Run not found."})
+	default:
+		// Not the error, whose text can name the database.
+		slog.Error("could not stop a Run", "runId", runID, "sqlstate", sqlstateOf(err), "timedOut", errors.Is(err, context.DeadlineExceeded))
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"message": "Could not confirm that the Run stopped. Try again."})
+	}
 }
 
 func rejectRun(w http.ResponseWriter, workflowID string, err error) {

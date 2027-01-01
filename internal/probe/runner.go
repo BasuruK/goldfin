@@ -114,6 +114,8 @@ type runner struct {
 	mu        sync.Mutex
 	executing int
 	waiting   []*runPlaces // In arrival order, at most one entry per Run.
+
+	stops sync.Map // Run ID to the context.CancelFunc of its executeRun.
 }
 
 // runPlaces is one Run's part of the shared limit.
@@ -125,6 +127,12 @@ type runPlaces struct {
 // executeRun executes a saved Run's pending Documents and closes the Run. It returns once none of them is executing.
 // When ctx ends first, whoever ended it must close the Run and its unfinished rows: this leaves them as they were.
 func (r *runner) executeRun(ctx context.Context, runID string, graph workflow.Graph, resolved map[string]nodeResolution) {
+	// Before any Document starts. A stop that came earlier finds nothing to cancel, but it has already committed, so no
+	// Document of this Run can start.
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	r.stops.Store(runID, cancel)
+	defer r.stops.Delete(runID)
 	var rowIDs []string
 	if !r.untilDone(ctx, runID, func(ctx context.Context) (err error) {
 		rows, _ := r.pool.Query(ctx, `SELECT id FROM run_documents WHERE run_id=$1 AND state='pending' ORDER BY position`, runID) // CollectRows returns its error.
@@ -173,6 +181,36 @@ func (r *runner) interruptRun(ctx context.Context, runID string) error {
  WHERE run_id=$1 AND state='running'`, runID, failedUnsaved)
 		return err
 	})
+}
+
+// stopRun cancels a Run in progress and returns how the Run ended. One that had already ended keeps its state.
+func (r *runner) stopRun(ctx context.Context, runID string) (endedRun, error) {
+	// A browser that closes must not come between the commit and the cancel.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), workflowSaveBudget)
+	defer cancel()
+	var run endedRun
+	err := pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
+		// Runs first, as executeRunDocument locks them.
+		if _, err := tx.Exec(ctx, `UPDATE runs SET state='cancelled', finished_at=now() WHERE id=$1 AND state='running'`, runID); err != nil {
+			return err
+		}
+		// A new statement, so it sees every Document that started before the Run was locked. An ended Run has none running.
+		if _, err := tx.Exec(ctx, `UPDATE run_documents SET state='cancelled', finished_at=now() WHERE run_id=$1 AND state='running'`, runID); err != nil {
+			return err
+		}
+		return noRowsAs(tx.QueryRow(ctx, `SELECT id, dataset_name, state, started_at, finished_at FROM runs WHERE id=$1`, runID).
+			Scan(&run.ID, &run.DatasetName, &run.State, &run.StartedAt, &run.FinishedAt), errRunMissing)
+	})
+	if err != nil {
+		return endedRun{}, err
+	}
+	// Only after the commit, so that a late result finds no running row. Also when the Run had already ended: an earlier
+	// stop may have committed without learning it.
+	if cancelRun, ok := r.stops.Load(runID); ok {
+		cancelRun.(context.CancelFunc)()
+	}
+	run.StartedAt, run.FinishedAt = run.StartedAt.UTC(), run.FinishedAt.UTC()
+	return run, nil
 }
 
 // untilDone repeats a database step until it succeeds, so an outage cannot leave the Run open and blocking its Workflow.

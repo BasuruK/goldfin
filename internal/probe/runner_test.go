@@ -3,6 +3,7 @@ package probe
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"maps"
@@ -293,4 +294,80 @@ func TestRunnerStoppedRunKeepsNoPlace(t *testing.T) {
 	if r.executing != 0 || len(r.waiting) != 0 {
 		t.Fatalf("%d places held, %d Runs waiting", r.executing, len(r.waiting))
 	}
+}
+
+func TestRunnerStopEndsEveryWaitAtOnce(t *testing.T) {
+	for name, earlier := range map[string]string{
+		"first stop": `SELECT`,
+		"an earlier stop committed without learning it": `WITH r AS (UPDATE runs SET state='cancelled', finished_at=now())
+			UPDATE run_documents SET state='cancelled', finished_at=now() WHERE state='running'`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				f := newRun(t, func(*http.Request) (*http.Response, error) {
+					refused := answer(http.StatusTooManyRequests, `{}`)
+					refused.Header.Set("Retry-After", "60")
+					return refused, nil
+				}, "a", "b", "c", "d", "e")
+				r := &runner{workflowHandler: f.workflowHandler}
+				var run sync.WaitGroup
+				run.Go(func() { r.executeRun(t.Context(), "r", f.graph, f.resolved) })
+				synctest.Wait() // Four Documents wait for the rate limit, and the fifth for a place.
+				f.wantRun(t, "r", "running 1/4/0/0")
+				f.exec(t, earlier)
+				calls, stopped := f.calls.Load(), time.Now()
+				if ended, err := r.stopRun(t.Context(), "r"); err != nil || ended.State != "cancelled" {
+					t.Fatalf("%+v, %v", ended, err)
+				}
+				run.Wait()
+				f.wantRun(t, "r", "cancelled 1/0/0/0")
+				var kept int // The OCR results that the cancelled Documents had already saved.
+				if err := f.pool.QueryRow(t.Context(), `SELECT count(*) FROM run_documents WHERE state='cancelled' AND results::text LIKE '%total 5%'`).Scan(&kept); err != nil || kept != 4 {
+					t.Fatalf("%d cancelled Documents kept their finished node, want 4: %v", kept, err)
+				}
+				if took := time.Since(stopped); took != 0 || calls != 8 || f.calls.Load() != calls {
+					t.Fatalf("ended after %s with %d provider calls, then %d", took, calls, f.calls.Load())
+				}
+				r.stops.Range(func(id, _ any) bool { t.Errorf("Run %s still has its cancel", id); return true })
+				if r.executing != 0 || len(r.waiting) != 0 {
+					t.Fatalf("%d places held, %d Runs waiting", r.executing, len(r.waiting))
+				}
+			})
+		})
+	}
+}
+
+func TestRunnerStopsARunThatNothingExecutes(t *testing.T) {
+	f := newRun(t, nil, "a")
+	r := &runner{workflowHandler: f.workflowHandler}
+	closed, closeBrowser := context.WithCancel(t.Context())
+	closeBrowser()
+	if ended, err := r.stopRun(closed, "r"); err != nil || ended.State != "cancelled" {
+		t.Fatalf("%+v, %v", ended, err)
+	}
+	r.closeUnconfirmedRun(t.Context(), "w", "r") // It may still be waiting to close the Run.
+	f.wantRun(t, "r", "cancelled 1/0/0/0")
+}
+
+func TestRunnerStopCancelsADocumentThatStartsWhileItWaits(t *testing.T) {
+	f := newRun(t, nil, "a", "b")
+	tx, err := f.pool.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
+	// As executeRunDocument does.
+	if _, err := tx.Exec(t.Context(), `UPDATE run_documents SET state='running' WHERE id='row-a' AND EXISTS (SELECT FROM runs WHERE id='r' FOR SHARE)`); err != nil {
+		t.Fatal(err)
+	}
+	stopped := make(chan error, 1)
+	go func() {
+		_, err := (&runner{workflowHandler: f.workflowHandler}).stopRun(t.Context(), "r")
+		stopped <- err
+	}()
+	WaitUntilBlocked(t, f.pool, tx.Conn().PgConn().PID(), 1)
+	if err := errors.Join(tx.Commit(t.Context()), <-stopped); err != nil {
+		t.Fatal(err)
+	}
+	f.wantRun(t, "r", "cancelled 1/0/0/0")
 }
