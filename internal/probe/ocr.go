@@ -135,7 +135,7 @@ func (h *ocrHandler) serveOCR(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), azureocr.ProcessingBudget)
 	defer cancel()
 	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(azureocr.ProcessingBudget))
-	resolved, err := resolveOCRConnector(ctx, h.pool, h.box, connectorID, modelID)
+	resolved, _, err := resolveOCRConnector(ctx, h.pool, h.box, connectorID, modelID)
 	if err != nil {
 		if errors.Is(err, errWrongConnector) || errors.Is(err, errDisabledModel) || isInvalidConnectorID(err) {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"message": "Invalid OCR request."})

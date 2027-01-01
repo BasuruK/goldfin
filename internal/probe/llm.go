@@ -101,7 +101,7 @@ func (h *llmHandler) serveLLM(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	resolveCtx, resolveCancel := context.WithTimeout(r.Context(), llmResolveBudget)
-	cfg, promptVersion, err := resolveLLMConnector(resolveCtx, h.pool, h.box, connectorID, modelID, in.PromptID)
+	cfg, promptVersion, _, err := resolveLLMConnector(resolveCtx, h.pool, h.box, connectorID, modelID, in.PromptID)
 	resolveCancel()
 	if err != nil {
 		if errors.Is(err, errWrongConnector) || isInvalidConnectorID(err) || errors.Is(err, errDisabledModel) || errors.Is(err, errUnknownPrompt) {

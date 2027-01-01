@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"time"
 
 	"github.com/BasuruK/goldfin/internal/azureocr"
 	"github.com/BasuruK/goldfin/internal/foundryocr"
@@ -15,10 +16,20 @@ import (
 )
 
 type nodeResolution struct {
-	kind string
-	ocr  *ocrResolved
-	llm  *llmNodeResolved
-	err  error
+	kind      string
+	connector connectorRecord // Holds what was read before err, when err is set.
+	ocr       *ocrResolved
+	llm       *llmNodeResolved
+	err       error
+}
+
+// connectorRecord identifies a Connector and the Credential it held. It is read in one row with that Credential,
+// so an edit cannot pair one Credential with another's label.
+type connectorRecord struct {
+	workflow.ConnectorInfo
+	name            string
+	credentialLabel string
+	credentialSetAt *time.Time
 }
 
 type llmNodeResolved struct {
@@ -51,7 +62,7 @@ func (h *workflowHandler) resolveWorkflowNode(ctx context.Context, node workflow
 			return res, nil
 		}
 		kindCtx, cancel := context.WithTimeout(ctx, workflowResolveBudget)
-		resolvedKind, lookupErr := connectorKind(kindCtx, h.pool, connectorID)
+		info, lookupErr := connectorInfo(kindCtx, h.pool, connectorID)
 		cancel()
 		if lookupErr != nil {
 			if isInvalidConnectorID(lookupErr) {
@@ -59,7 +70,8 @@ func (h *workflowHandler) resolveWorkflowNode(ctx context.Context, node workflow
 			}
 			return res, lookupErr
 		}
-		kind = resolvedKind
+		kind = info.Kind()
+		res.connector.ConnectorInfo = info
 	}
 	res.kind = kind
 	switch kind {
@@ -67,8 +79,9 @@ func (h *workflowHandler) resolveWorkflowNode(ctx context.Context, node workflow
 		return res, nil
 	case workflow.KindOCR:
 		ocrCtx, cancel := context.WithTimeout(ctx, azureocr.ProcessingBudget)
-		ocr, ocrErr := resolveOCRConnector(ocrCtx, h.pool, h.ocr.box, connectorID, strings.TrimSpace(node.ModelID))
+		ocr, connector, ocrErr := resolveOCRConnector(ocrCtx, h.pool, h.ocr.box, connectorID, strings.TrimSpace(node.ModelID))
 		cancel()
+		res.keepConnector(connector)
 		if ocrErr != nil {
 			res.err = ocrErr
 		} else {
@@ -77,8 +90,9 @@ func (h *workflowHandler) resolveWorkflowNode(ctx context.Context, node workflow
 	case workflow.KindLLM:
 		promptID := strings.TrimSpace(node.PromptID)
 		llmCtx, cancel := context.WithTimeout(ctx, llmResolveBudget)
-		cfg, promptVersion, llmErr := resolveLLMConnector(llmCtx, h.pool, h.llm.box, connectorID, strings.TrimSpace(node.ModelID), &promptID)
+		cfg, promptVersion, connector, llmErr := resolveLLMConnector(llmCtx, h.pool, h.llm.box, connectorID, strings.TrimSpace(node.ModelID), &promptID)
 		cancel()
+		res.keepConnector(connector)
 		if llmErr != nil {
 			res.err = llmErr
 		} else {
@@ -88,42 +102,56 @@ func (h *workflowHandler) resolveWorkflowNode(ctx context.Context, node workflow
 	return res, nil
 }
 
-func connectorKind(ctx context.Context, pool *pgxpool.Pool, connectorID string) (string, error) {
+// keepConnector leaves the kind lookup's answer in place when the Connector itself could not be read.
+func (r *nodeResolution) keepConnector(connector connectorRecord) {
+	if connector.ProviderType == "" {
+		return
+	}
+	r.connector = connector
+	if setAt := connector.credentialSetAt; setAt != nil {
+		utc := setAt.UTC() // pgx returns the server's local zone.
+		r.connector.credentialSetAt = &utc
+	}
+}
+
+func connectorInfo(ctx context.Context, pool *pgxpool.Pool, connectorID string) (workflow.ConnectorInfo, error) {
 	var connector workflow.ConnectorInfo
 	err := pool.QueryRow(ctx, `SELECT provider_type, COALESCE(llm_api_mode, '') FROM connectors WHERE id = $1`, connectorID).
 		Scan(&connector.ProviderType, &connector.LLMApiMode)
-	return connector.Kind(), err
+	return connector, err
 }
 
-func resolveOCRConnector(ctx context.Context, pool *pgxpool.Pool, box *secretbox.Box, connectorID, modelID string) (ocrResolved, error) {
+func resolveOCRConnector(ctx context.Context, pool *pgxpool.Pool, box *secretbox.Box, connectorID, modelID string) (ocrResolved, connectorRecord, error) {
 	modelID = strings.TrimSpace(modelID)
 	connector, baseURL, apiVersion, ciphertext, err := loadOCRConnector(ctx, pool, connectorID)
 	if err != nil {
-		return ocrResolved{}, err
+		return ocrResolved{}, connector, err
 	}
-	if err := validateOCRSelection(connector, modelID, apiVersion, len(ciphertext)); err != nil {
-		return ocrResolved{}, err
+	if err := validateOCRSelection(connector.ConnectorInfo, modelID, apiVersion, len(ciphertext)); err != nil {
+		return ocrResolved{}, connector, err
 	}
 	if connector.ProviderType == "azure_foundry" {
 		if err := requireEnabledModel(ctx, pool, connectorID, modelID); err != nil {
-			return ocrResolved{}, err
+			return ocrResolved{}, connector, err
 		}
 	}
 	credential, err := decryptCredential(box, ciphertext)
 	if err != nil {
-		return ocrResolved{}, err
+		return ocrResolved{}, connector, err
 	}
-	return ocrResolvedForProvider(connector.ProviderType, baseURL, apiVersion, modelID, credential), nil
+	return ocrResolvedForProvider(connector.ProviderType, baseURL, apiVersion, modelID, credential), connector, nil
 }
 
-func loadOCRConnector(ctx context.Context, pool *pgxpool.Pool, connectorID string) (workflow.ConnectorInfo, string, string, []byte, error) {
-	var connector workflow.ConnectorInfo
+func loadOCRConnector(ctx context.Context, pool *pgxpool.Pool, connectorID string) (connectorRecord, string, string, []byte, error) {
+	var connector connectorRecord
 	var baseURL, apiVersion string
 	var ciphertext []byte
 	err := pool.QueryRow(ctx, `
-		SELECT provider_type, base_url, COALESCE(api_version, ''), COALESCE(llm_api_mode, ''), credential_ciphertext
+		SELECT provider_type, base_url, COALESCE(api_version, ''), COALESCE(llm_api_mode, ''), credential_ciphertext,
+			name, COALESCE(credential_label, ''), credential_set_at
 		FROM connectors WHERE id = $1`, connectorID,
-	).Scan(&connector.ProviderType, &baseURL, &apiVersion, &connector.LLMApiMode, &ciphertext)
+	).Scan(&connector.ProviderType, &baseURL, &apiVersion, &connector.LLMApiMode, &ciphertext,
+		&connector.name, &connector.credentialLabel, &connector.credentialSetAt)
 	return connector, baseURL, apiVersion, ciphertext, err
 }
 
@@ -157,21 +185,21 @@ func ocrResolvedForProvider(provider, baseURL, apiVersion, modelID, credential s
 	}
 }
 
-func resolveLLMConnector(ctx context.Context, pool *pgxpool.Pool, box *secretbox.Box, connectorID, modelID string, promptID *string) (llm.Config, *promptVersionResponse, error) {
+func resolveLLMConnector(ctx context.Context, pool *pgxpool.Pool, box *secretbox.Box, connectorID, modelID string, promptID *string) (llm.Config, *promptVersionResponse, connectorRecord, error) {
 	modelID = strings.TrimSpace(modelID)
 	connector, baseURL, ciphertext, err := loadLLMConnector(ctx, pool, connectorID)
 	if err != nil {
-		return llm.Config{}, nil, err
+		return llm.Config{}, nil, connector, err
 	}
 	if connector.Kind() != workflow.KindLLM || connector.LLMApiMode == "" || len(ciphertext) == 0 {
-		return llm.Config{}, nil, errWrongConnector
+		return llm.Config{}, nil, connector, errWrongConnector
 	}
 	if err := requireEnabledModel(ctx, pool, connectorID, modelID); err != nil {
-		return llm.Config{}, nil, err
+		return llm.Config{}, nil, connector, err
 	}
 	credential, err := decryptCredential(box, ciphertext)
 	if err != nil {
-		return llm.Config{}, nil, err
+		return llm.Config{}, nil, connector, err
 	}
 	cfg := llm.Config{
 		BaseURL:    baseURL,
@@ -181,22 +209,24 @@ func resolveLLMConnector(ctx context.Context, pool *pgxpool.Pool, box *secretbox
 	}
 	promptVersion, err := latestPromptForNode(ctx, pool, promptID)
 	if err != nil {
-		return llm.Config{}, nil, err
+		return llm.Config{}, nil, connector, err
 	}
 	if promptVersion != nil {
 		cfg.Prompt = promptVersion.Content
 	}
-	return cfg, promptVersion, nil
+	return cfg, promptVersion, connector, nil
 }
 
-func loadLLMConnector(ctx context.Context, pool *pgxpool.Pool, connectorID string) (workflow.ConnectorInfo, string, []byte, error) {
-	var connector workflow.ConnectorInfo
+func loadLLMConnector(ctx context.Context, pool *pgxpool.Pool, connectorID string) (connectorRecord, string, []byte, error) {
+	var connector connectorRecord
 	var baseURL string
 	var ciphertext []byte
 	err := pool.QueryRow(ctx, `
-		SELECT provider_type, base_url, COALESCE(llm_api_mode, ''), credential_ciphertext
+		SELECT provider_type, base_url, COALESCE(llm_api_mode, ''), credential_ciphertext,
+			name, COALESCE(credential_label, ''), credential_set_at
 		FROM connectors WHERE id = $1`, connectorID,
-	).Scan(&connector.ProviderType, &baseURL, &connector.LLMApiMode, &ciphertext)
+	).Scan(&connector.ProviderType, &baseURL, &connector.LLMApiMode, &ciphertext,
+		&connector.name, &connector.credentialLabel, &connector.credentialSetAt)
 	return connector, baseURL, ciphertext, err
 }
 
