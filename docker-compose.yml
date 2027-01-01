@@ -52,6 +52,11 @@ services:
   api:
     build: { context: ., dockerfile: Dockerfile.dev }
     command: ["api"]
+    # Restart after a crash, not after a clean stop. Capped so an api that cannot start gives up:
+    # 5 restarts in all, counted until the container is next started by hand or recreated.
+    restart: on-failure:5
+    # A little above shutdownTimeout (10s) in cmd/goldfin/main.go, so a clean shutdown is not killed.
+    stop_grace_period: 15s
     environment:
       DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}?sslmode=disable
       API_ADDR: 0.0.0.0:8080
