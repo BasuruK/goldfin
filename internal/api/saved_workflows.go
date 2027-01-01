@@ -2,6 +2,7 @@ package api
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -118,16 +119,35 @@ func (s *server) patchSavedWorkflow(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) deleteSavedWorkflow(w http.ResponseWriter, r *http.Request) {
-	tag, err := s.pool.Exec(r.Context(), `DELETE FROM saved_workflows WHERE id = $1`, r.PathValue("id"))
-	if err != nil {
-		workflowUnavailable(w)
-		return
-	}
-	if tag.RowsAffected() == 0 {
+	err := s.removeSavedWorkflow(r.Context(), r.PathValue("id"))
+	var run *activeRunError
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
 		writeJSON(w, http.StatusNotFound, map[string]string{"message": "Workflow not found."})
-		return
+	case errors.As(err, &run):
+		writeJSON(w, http.StatusConflict, map[string]string{"message": activeRunMessage(run.WorkflowName)})
+	case err != nil:
+		workflowUnavailable(w)
+	default:
+		w.WriteHeader(http.StatusNoContent)
 	}
-	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *server) removeSavedWorkflow(ctx context.Context, id string) error {
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if err := tx.QueryRow(ctx, `SELECT id FROM saved_workflows WHERE id = $1 FOR UPDATE`, id).Scan(&id); err != nil {
+			return err
+		}
+		name, err := activeRunUsingSavedWorkflow(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		if err := refuseActiveRun(name); err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, `DELETE FROM saved_workflows WHERE id = $1`, id)
+		return err
+	})
 }
 
 func workflowUnavailable(w http.ResponseWriter) {
