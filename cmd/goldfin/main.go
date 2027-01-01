@@ -77,10 +77,10 @@ const (
 	shutdownTimeout   = 10 * time.Second
 )
 
-func buildAPIMux(pool *pgxpool.Pool, box *secretbox.Box, store blobstore.Store) http.Handler {
+func buildAPIMux(runs *probe.Runs, pool *pgxpool.Pool, box *secretbox.Box, store blobstore.Store) http.Handler {
 	mux := http.NewServeMux()
 	registerAPIRoutes(mux)
-	mux.Handle("/api/", handler.New(pool, box, store, nil))
+	mux.Handle("/api/", handler.NewWithRuns(runs, pool, box, store, nil))
 	return mux
 }
 
@@ -135,7 +135,7 @@ func runAPI(ctx context.Context, addr string) error {
 		pool.Close()
 		return unlessStopped(ctx, err)
 	}
-	srv := configureAPIServer(ctx, buildAPIMux(pool, box, store))
+	srv := configureAPIServer(ctx, buildAPIMux(runs, pool, box, store))
 	slog.Info("api listening", "addr", ln.Addr().String())
 	return serveAPI(ctx, srv, ln, runs, pool)
 }
