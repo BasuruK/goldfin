@@ -109,6 +109,9 @@ func snapshotDefinitions(nodes []workflow.Node, resolved map[string]nodeResoluti
 			record.Prompts[id] = promptDefinition{VersionID: prompt.ID, Version: prompt.Version, Content: prompt.Content}
 		}
 	}
+	// Nodes that share a Connector share its Credential, which needs only one scan.
+	slices.Sort(credentials)
+	credentials = slices.Compact(credentials)
 	raw, err := json.Marshal(record)
 	if err != nil {
 		return nil, err
