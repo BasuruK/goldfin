@@ -85,7 +85,7 @@ func buildAPIMux(pool *pgxpool.Pool, box *secretbox.Box, store blobstore.Store) 
 
 func configureAPIServer(ctx context.Context, apiHandler http.Handler) *http.Server {
 	return &http.Server{
-		Handler:           apiHandler,
+		Handler:           refuseCrossOrigin(apiHandler),
 		ReadHeaderTimeout: readHeaderTimeout,
 		ReadTimeout:       readTimeout,
 		WriteTimeout:      writeTimeout,
