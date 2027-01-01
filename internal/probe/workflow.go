@@ -65,9 +65,8 @@ type workflowNodeProbe struct {
 	Usage         *llmUsageResponse `json:"usage,omitempty"`
 }
 
-// NewWorkflowHandler runs one Document, uploaded or stored in a Dataset, through a saved Workflow synchronously.
-func NewWorkflowHandler(pool *pgxpool.Pool, box *secretbox.Box, store blobstore.Store, transport http.RoundTripper) http.Handler {
-	h := workflowHandler{
+func newWorkflowHandler(pool *pgxpool.Pool, box *secretbox.Box, store blobstore.Store, transport http.RoundTripper) *workflowHandler {
+	return &workflowHandler{
 		pool:  pool,
 		store: store,
 		ocr: ocrHandler{
@@ -78,6 +77,11 @@ func NewWorkflowHandler(pool *pgxpool.Pool, box *secretbox.Box, store blobstore.
 		},
 		llm: llmHandler{pool: pool, box: box, executor: llm.New(transport)},
 	}
+}
+
+// NewWorkflowHandler runs one Document, uploaded or stored in a Dataset, through a saved Workflow synchronously.
+func NewWorkflowHandler(pool *pgxpool.Pool, box *secretbox.Box, store blobstore.Store, transport http.RoundTripper) http.Handler {
+	h := newWorkflowHandler(pool, box, store, transport)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		uploadBudget := workflowRouteBudget(1)
