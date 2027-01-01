@@ -17,6 +17,7 @@ import (
 	"github.com/BasuruK/goldfin/db/migrations"
 	"github.com/BasuruK/goldfin/internal/blobstore"
 	"github.com/BasuruK/goldfin/internal/handler"
+	"github.com/BasuruK/goldfin/internal/probe"
 	"github.com/BasuruK/goldfin/internal/secretbox"
 	"github.com/jackc/pgx/v5/pgxpool"
 	_ "github.com/jackc/pgx/v5/stdlib"
@@ -123,26 +124,47 @@ func runMigrate(ctx context.Context) error {
 	return err
 }
 
-// runAPI serves until ctx is cancelled. The listener exists before Serve starts, so a cancel that
-// lands early is harmless: Shutdown makes Serve close it and return ErrServerClosed.
+// runAPI serves until ctx is cancelled.
 func runAPI(ctx context.Context, addr string) error {
-	if ctx.Err() != nil {
-		return nil
-	}
 	pool, box, store, err := openStores(ctx)
 	if err != nil {
-		if ctx.Err() != nil {
-			return nil
-		}
-		return err
+		return unlessStopped(ctx, err)
 	}
 	defer pool.Close()
-	srv := configureAPIServer(ctx, buildAPIMux(pool, box, store))
-	ln, err := (&net.ListenConfig{}).Listen(ctx, "tcp", addr)
+	ln, err := listen(ctx, addr, pool)
 	if err != nil {
+		return unlessStopped(ctx, err)
+	}
+	srv := configureAPIServer(ctx, buildAPIMux(pool, box, store))
+	slog.Info("api listening", "addr", ln.Addr().String())
+	return serveAPI(ctx, srv, ln)
+}
+
+// unlessStopped drops a startup error once ctx is cancelled: stopping api while it starts is not a failure.
+func unlessStopped(ctx context.Context, err error) error {
+	if ctx.Err() == nil {
 		return err
 	}
-	slog.Info("api listening", "addr", ln.Addr().String())
+	return nil
+}
+
+// listen takes addr before it closes the Runs left in progress, so a second api started on it by mistake
+// fails without interrupting the first one's. Requests wait until serveAPI.
+func listen(ctx context.Context, addr string, pool *pgxpool.Pool) (net.Listener, error) {
+	ln, err := (&net.ListenConfig{}).Listen(ctx, "tcp", addr)
+	if err != nil {
+		return nil, err
+	}
+	if err := probe.InterruptLeftRuns(ctx, pool); err != nil {
+		_ = ln.Close()
+		return nil, err
+	}
+	return ln, nil
+}
+
+// serveAPI serves until ctx is cancelled. The listener exists before Serve starts, so a cancel that
+// lands early is harmless: Shutdown makes Serve close it and return ErrServerClosed.
+func serveAPI(ctx context.Context, srv *http.Server, ln net.Listener) error {
 	errCh := make(chan error, 1)
 	go func() { errCh <- srv.Serve(ln) }()
 
