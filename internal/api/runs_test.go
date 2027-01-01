@@ -5,8 +5,10 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/BasuruK/goldfin/internal/api"
 	"github.com/BasuruK/goldfin/internal/handler"
@@ -21,6 +23,11 @@ const secretDefinitions = `{"formatVersion":1,"graph":{"nodes":[{"id":"read","na
 func newRunsAPI(t *testing.T) (h http.Handler, pool *pgxpool.Pool, savedID string) {
 	t.Helper()
 	h, pool, _ = newAPI(t)
+	return h, pool, saveWorkflow(t, h)
+}
+
+func saveWorkflow(t *testing.T, h http.Handler) string {
+	t.Helper()
 	var graph, saved struct{ ID string }
 	rec := request(t, h, http.MethodPost, "/api/v1/workflows", `{"name":"Base","nodes":[]}`)
 	if err := json.Unmarshal(rec.Body.Bytes(), &graph); err != nil || rec.Code != http.StatusCreated {
@@ -30,7 +37,7 @@ func newRunsAPI(t *testing.T) (h http.Handler, pool *pgxpool.Pool, savedID strin
 	if err := json.Unmarshal(rec.Body.Bytes(), &saved); err != nil || rec.Code != http.StatusCreated {
 		t.Fatal(rec.Code, rec.Body.String(), err)
 	}
-	return h, pool, saved.ID
+	return saved.ID
 }
 
 func execSQL(t *testing.T, pool *pgxpool.Pool, sql string, args ...any) {
@@ -249,5 +256,165 @@ func TestRunReadsRefuse(t *testing.T) {
 				t.Fatal(got)
 			}
 		})
+	}
+}
+
+// insertRunDocument gives the Run one completed Document with extracted text.
+func insertRunDocument(t *testing.T, pool *pgxpool.Pool, runID, documentID string) {
+	t.Helper()
+	execSQL(t, pool, `
+		INSERT INTO run_documents (run_id, position, document_id, document_name, document_size, state, results)
+		VALUES ($1, 0, $2, 'invoice.pdf', 100, 'completed', '[{"nodeId":"read","text":"heavy ocr text"}]')`,
+		runID, documentID)
+}
+
+// rowsAsText returns every row the query selects, so a test can compare before and after.
+func rowsAsText(t *testing.T, pool *pgxpool.Pool, query string) (out string) {
+	t.Helper()
+	err := pool.QueryRow(t.Context(), `SELECT COALESCE(string_agg(q::text, E'\n' ORDER BY q::text), '') FROM (`+query+`) q`).Scan(&out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+func TestDeleteRunErasesOnlyThatRun(t *testing.T) {
+	for _, state := range []string{"completed", "cancelled", "interrupted"} {
+		t.Run(state, func(t *testing.T) {
+			h, pool, store := newUploadAPI(t)
+			savedID := saveWorkflow(t, h)
+			doc := uploadDocument(t, h, createDataset(t, h, "Invoices").ID, "a.txt", []byte("total 10"))
+			insertRun(t, pool, "run-gone", savedID, state, 10)
+			insertRunDocument(t, pool, "run-gone", doc.ID)
+			insertRun(t, pool, "run-kept", savedID, "completed", 11)
+			insertRunDocument(t, pool, "run-kept", doc.ID)
+			const untouched = `SELECT to_jsonb(w)::text FROM saved_workflows w
+				UNION ALL SELECT to_jsonb(d)::text FROM datasets d
+				UNION ALL SELECT to_jsonb(dd)::text FROM dataset_documents dd
+				UNION ALL SELECT to_jsonb(r)::text FROM runs r WHERE id <> 'run-gone'
+				UNION ALL SELECT to_jsonb(rd)::text FROM run_documents rd WHERE run_id <> 'run-gone'`
+			before := rowsAsText(t, pool, untouched)
+			store.beforeDelete = func(context.Context, string) error {
+				t.Error("deleting a Run deleted stored bytes")
+				return nil
+			}
+
+			rec := request(t, h, http.MethodDelete, api.RunsPath+"/run-gone", "")
+			if rec.Code != http.StatusNoContent || rec.Body.Len() != 0 {
+				t.Fatal(rec.Code, rec.Body.String())
+			}
+			if left := rowsAsText(t, pool, `SELECT id FROM runs WHERE id = 'run-gone'
+				UNION ALL SELECT run_id FROM run_documents WHERE run_id = 'run-gone'`); left != "" {
+				t.Error("rows left:", left)
+			}
+			if after := rowsAsText(t, pool, untouched); after != before {
+				t.Errorf("changed:\n%s\nwas:\n%s", after, before)
+			}
+			if data, err := store.Get(t.Context(), store.keys[0]); err != nil || string(data) != "total 10" {
+				t.Error("Document bytes:", string(data), err)
+			}
+		})
+	}
+}
+
+func TestDeleteRunRefuses(t *testing.T) {
+	const (
+		noRun  = `{"message":"Run not found."}`
+		failed = `{"message":"Could not delete the Run."}`
+	)
+	for name, tc := range map[string]struct {
+		breakSQL, runID, want string
+		status                int
+	}{
+		"Run in progress":     {runID: "run-one", status: 409, want: `{"message":"Stop this Run before deleting it."}`},
+		"unknown Run":         {runID: "missing", status: 404, want: noRun},
+		"unreadable Run ID":   {runID: "%ff", status: 404, want: noRun},
+		"Run ID with a NUL":   {runID: "%00", status: 404, want: noRun},
+		"delete without Runs": {breakSQL: `DROP TABLE runs CASCADE`, runID: "run-one", status: 503, want: failed},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h, pool, savedID := newRunsAPI(t)
+			insertRun(t, pool, "run-one", savedID, "running", 10)
+			insertRunDocument(t, pool, "run-one", "doc-1")
+			if tc.breakSQL != "" {
+				execSQL(t, pool, tc.breakSQL)
+			}
+			rec := request(t, h, http.MethodDelete, api.RunsPath+"/"+tc.runID, "")
+			if got := strings.TrimSpace(rec.Body.String()); rec.Code != tc.status || got != tc.want {
+				t.Fatal(rec.Code, got)
+			}
+			if tc.breakSQL == "" {
+				if got := rowsAsText(t, pool, `SELECT id FROM runs UNION ALL SELECT run_id FROM run_documents`); got != "(run-one)\n(run-one)" {
+					t.Error("rows:", got)
+				}
+			}
+		})
+	}
+}
+
+// A delete that read the state first would see "completed" here and erase a Run that is in progress.
+func TestDeleteRunIsRefusedWhenTheRunStartsDuringTheDelete(t *testing.T) {
+	h, pool, savedID := newRunsAPI(t)
+	insertRun(t, pool, "run-one", savedID, "completed", 10)
+	insertRunDocument(t, pool, "run-one", "doc-1")
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
+	if _, err := tx.Exec(ctx, `UPDATE runs SET state = 'running', finished_at = NULL WHERE id = 'run-one'`); err != nil {
+		t.Fatal(err)
+	}
+
+	answer := make(chan *httptest.ResponseRecorder, 1)
+	go func() {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequestWithContext(ctx, http.MethodDelete, api.RunsPath+"/run-one", nil))
+		answer <- rec
+	}()
+	for blocked := false; !blocked; time.Sleep(10 * time.Millisecond) {
+		select {
+		case res := <-answer:
+			t.Fatalf("answered without waiting: %d %s", res.Code, res.Body)
+		default:
+		}
+		if err := pool.QueryRow(ctx, `SELECT EXISTS (SELECT FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid)))`,
+			tx.Conn().PgConn().PID()).Scan(&blocked); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	wantMessage(t, <-answer, http.StatusConflict, "Stop this Run before deleting it.")
+	if got := rowsAsText(t, pool, `SELECT state FROM runs UNION ALL SELECT run_id FROM run_documents`); got != "(run-one)\n(running)" {
+		t.Error("rows:", got)
+	}
+}
+
+func TestDeleteRunAsItFinishesIsRefusedThenSucceeds(t *testing.T) {
+	h, pool, savedID := newRunsAPI(t)
+	insertRun(t, pool, "run-one", savedID, "running", 10)
+	insertRunDocument(t, pool, "run-one", "doc-1")
+	tx, err := pool.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
+	if _, err := tx.Exec(t.Context(), `UPDATE runs SET state = 'completed', finished_at = now() WHERE id = 'run-one'`); err != nil {
+		t.Fatal(err)
+	}
+	wantMessage(t, request(t, h, http.MethodDelete, api.RunsPath+"/run-one", ""), http.StatusConflict, "Stop this Run before deleting it.")
+	if err := tx.Commit(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if rec := request(t, h, http.MethodDelete, api.RunsPath+"/run-one", ""); rec.Code != http.StatusNoContent {
+		t.Fatal(rec.Code, rec.Body.String())
+	}
+	if got := rowsAsText(t, pool, `SELECT id FROM runs UNION ALL SELECT run_id FROM run_documents`); got != "" {
+		t.Error("rows left:", got)
 	}
 }
