@@ -493,6 +493,9 @@ func requestFailure(ctx context.Context, err error) error {
 	return errFailed
 }
 
+// SafeURL parses a Connector's base URL under the same rules as a call, but does not look for its Credential.
+func SafeURL(raw string) (*url.URL, bool) { return safeURL(raw, "") }
+
 func safeURL(raw, credential string) (*url.URL, bool) {
 	endpoint, err := url.Parse(raw)
 	if err != nil || endpoint.Scheme != "https" || endpoint.Hostname() == "" || endpoint.User != nil || endpoint.Fragment != "" {
