@@ -15,9 +15,11 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/BasuruK/goldfin/internal/blobstore"
+	"github.com/BasuruK/goldfin/internal/probe"
 	"github.com/BasuruK/goldfin/internal/secretbox"
 	"github.com/BasuruK/goldfin/internal/testdb"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -353,6 +355,17 @@ func wantRun(t *testing.T, pool *pgxpool.Pool, want string) {
 	}
 }
 
+// reopen gives a second pool on the same schema, for after serveAPI has closed the first.
+func reopen(t *testing.T, pool *pgxpool.Pool) *pgxpool.Pool {
+	t.Helper()
+	second, err := pgxpool.NewWithConfig(t.Context(), pool.Config())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(second.Close)
+	return second
+}
+
 type logLines chan string
 
 func (l logLines) Write(line []byte) (int, error) {
@@ -381,9 +394,12 @@ func TestRunAPIClosesLeftRunsBeforeItServes(t *testing.T) {
 		t.Fatalf("api did not start: %v", err)
 	}
 	wantRun(t, pool, "interrupted failed/pending")
-	stop()
-	if err := <-stopped; err != nil {
+	if _, err := pool.Exec(t.Context(), `DROP TABLE runs CASCADE`); err != nil {
 		t.Fatal(err)
+	}
+	stop()
+	if err := <-stopped; err == nil || !strings.Contains(err.Error(), "42P01") {
+		t.Fatalf("got %v, want the failure to close Runs at shutdown", err)
 	}
 }
 
@@ -403,5 +419,157 @@ func TestRunAPIStopsWhenItCannotCloseLeftRuns(t *testing.T) {
 	}
 	if err := runAPI(t.Context(), "127.0.0.1:0"); err == nil || !strings.Contains(err.Error(), "42P01") {
 		t.Fatalf("got %v, want the SQLSTATE", err)
+	}
+}
+
+// serving is a serveAPI with one Run executing. Nothing starts a Run over HTTP yet.
+type serving struct {
+	pool    *pgxpool.Pool
+	runs    *probe.Runs
+	ln      net.Listener
+	runCtx  context.Context
+	runDone func()
+}
+
+func newServing(t *testing.T) *serving {
+	t.Helper()
+	pool, db := testdb.New(t)
+	testdb.MigrateUp(t, t.Context(), db)
+	ln, runs, err := openRuns(t.Context(), "127.0.0.1:0", pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	addRun(t, pool)
+	runCtx, done, ok := runs.Begin()
+	if !ok {
+		t.Fatal("a Run was refused before shutdown")
+	}
+	return &serving{pool: pool, runs: runs, ln: ln, runCtx: runCtx, runDone: done}
+}
+
+func TestServeAPIWaitsForRunsThenClosesThemThenThePool(t *testing.T) {
+	for name, serveFails := range map[string]bool{"signal": false, "the listener fails": true} {
+		t.Run(name, func(t *testing.T) {
+			s := newServing(t)
+			check := reopen(t, s.pool)
+			saved := make(chan error, 1)
+			go func() {
+				defer s.runDone()
+				<-s.runCtx.Done()
+				// A Document that ends during the shutdown still saves, so the pool is open and its row not yet closed.
+				_, err := s.pool.Exec(context.WithoutCancel(s.runCtx), `UPDATE run_documents SET state='completed', finished_at=now() WHERE state='running'`)
+				saved <- err
+			}()
+			ctx, stop := context.WithCancel(t.Context())
+			defer stop()
+			if serveFails {
+				_ = s.ln.Close()
+			} else {
+				stop()
+			}
+			if err := serveAPI(ctx, configureAPIServer(ctx, http.NotFoundHandler()), s.ln, s.runs, s.pool); (err != nil) != serveFails {
+				t.Fatal(err)
+			}
+			if err := <-saved; err != nil {
+				t.Fatal(err)
+			}
+			wantRun(t, check, "interrupted completed/pending")
+			if _, _, ok := s.runs.Begin(); ok {
+				t.Fatal("a Run started after shutdown")
+			}
+			if s.pool.Ping(t.Context()) == nil {
+				t.Fatal("the pool is still open")
+			}
+		})
+	}
+}
+
+func TestServeAPIExitsInTimeWhenARunIsStuck(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := newServing(t)
+		defer s.runDone()
+		held, err := s.pool.Acquire(t.Context()) // As a save on a stuck database does. It also blocks pool.Close.
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer held.Release()
+		ctx, stop := context.WithCancel(t.Context())
+		stop()
+		started := time.Now()
+		err = serveAPI(ctx, configureAPIServer(ctx, http.NotFoundHandler()), s.ln, s.runs, s.pool)
+		if took := time.Since(started); err == nil || took != shutdownTimeout {
+			t.Fatalf("returned %v after %s", err, took)
+		}
+		next := reopen(t, s.pool)
+		wantRun(t, next, "running running/pending")
+		if _, err := probe.NewRuns(t.Context(), next); err != nil { // The next start finishes the job.
+			t.Fatal(err)
+		}
+		wantRun(t, next, "interrupted failed/pending")
+	})
+}
+
+func TestServeAPIARequestThatWillNotEndDoesNotDelayRuns(t *testing.T) {
+	s := newServing(t)
+	s.runDone()
+	check := reopen(t, s.pool)
+	ctx, stop := context.WithCancel(t.Context())
+	defer stop()
+	srv := configureAPIServer(ctx, http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		stop()
+		for state := ""; state != "interrupted"; { // Holds the server's shutdown until the Runs are closed.
+			if err := check.QueryRow(context.WithoutCancel(r.Context()), `SELECT state FROM runs`).Scan(&state); err != nil {
+				t.Error(err)
+				return
+			}
+		}
+	}))
+	go func() {
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://"+s.ln.Addr().String(), nil)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		if resp, err := http.DefaultClient.Do(req); err == nil {
+			_ = resp.Body.Close()
+		}
+	}()
+	if err := serveAPI(ctx, srv, s.ln, s.runs, s.pool); err != nil {
+		t.Fatalf("the request held up the Runs: %v", err)
+	}
+}
+
+func TestStopServerCutsOffARequestWhenTimeRunsOut(t *testing.T) {
+	ln, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	arrived := make(chan struct{})
+	srv := configureAPIServer(t.Context(), http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		close(arrived)
+		<-r.Context().Done() // Ends only when its connection closes.
+	}))
+	errCh := make(chan error, 1)
+	go func() { errCh <- srv.Serve(ln) }()
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://"+ln.Addr().String(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cut := make(chan error, 1)
+	go func() {
+		resp, err := http.DefaultClient.Do(req)
+		if err == nil {
+			_ = resp.Body.Close()
+		}
+		cut <- err
+	}()
+	<-arrived
+	outOfTime, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := stopServer(outOfTime, srv, errCh); !errors.Is(err, context.Canceled) {
+		t.Fatalf("got %v, want the missed limit", err)
+	}
+	if <-cut == nil {
+		t.Fatal("the request was answered")
 	}
 }

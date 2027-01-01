@@ -130,14 +130,14 @@ func runAPI(ctx context.Context, addr string) error {
 	if err != nil {
 		return unlessStopped(ctx, err)
 	}
-	defer pool.Close()
-	ln, err := listen(ctx, addr, pool)
+	ln, runs, err := openRuns(ctx, addr, pool)
 	if err != nil {
+		pool.Close()
 		return unlessStopped(ctx, err)
 	}
 	srv := configureAPIServer(ctx, buildAPIMux(pool, box, store))
 	slog.Info("api listening", "addr", ln.Addr().String())
-	return serveAPI(ctx, srv, ln)
+	return serveAPI(ctx, srv, ln, runs, pool)
 }
 
 // unlessStopped drops a startup error once ctx is cancelled: stopping api while it starts is not a failure.
@@ -148,48 +148,63 @@ func unlessStopped(ctx context.Context, err error) error {
 	return nil
 }
 
-// listen takes addr before it closes the Runs left in progress, so a second api started on it by mistake
+// openRuns takes addr before it closes the Runs left in progress, so a second api started on it by mistake
 // fails without interrupting the first one's. Requests wait until serveAPI.
-func listen(ctx context.Context, addr string, pool *pgxpool.Pool) (net.Listener, error) {
+func openRuns(ctx context.Context, addr string, pool *pgxpool.Pool) (net.Listener, *probe.Runs, error) {
 	ln, err := (&net.ListenConfig{}).Listen(ctx, "tcp", addr)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	if err := probe.InterruptLeftRuns(ctx, pool); err != nil {
+	runs, err := probe.NewRuns(ctx, pool)
+	if err != nil {
 		_ = ln.Close()
-		return nil, err
+		return nil, nil, err
 	}
-	return ln, nil
+	return ln, runs, nil
 }
 
-// serveAPI serves until ctx is cancelled. The listener exists before Serve starts, so a cancel that
-// lands early is harmless: Shutdown makes Serve close it and return ErrServerClosed.
-func serveAPI(ctx context.Context, srv *http.Server, ln net.Listener) error {
+// serveAPI serves until ctx is cancelled, then stops requests and Runs and closes the pool, all within shutdownTimeout.
+// The listener exists before Serve starts, so a cancel that lands early is harmless: Shutdown makes Serve close it
+// and return ErrServerClosed.
+func serveAPI(ctx context.Context, srv *http.Server, ln net.Listener, runs *probe.Runs, pool *pgxpool.Pool) error {
 	errCh := make(chan error, 1)
 	go func() { errCh <- srv.Serve(ln) }()
 
 	select {
 	case err := <-errCh:
-		if errors.Is(err, http.ErrServerClosed) {
-			return nil
-		}
-		return err
+		errCh <- err // stopServer reads it.
 	case <-ctx.Done():
 	}
 
 	shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownTimeout)
 	defer cancel()
-	if err := srv.Shutdown(shutdownCtx); err != nil {
+	// Together, so a request that will not end cannot use up the time the Runs need.
+	runsErr := make(chan error, 1)
+	go func() { runsErr <- runs.Shutdown(shutdownCtx) }()
+	err := errors.Join(stopServer(shutdownCtx, srv, errCh), <-runsErr)
+
+	// Close waits for every connection in use, and a stuck database could hold the process open.
+	closed := make(chan struct{})
+	go func() {
+		pool.Close()
+		close(closed)
+	}()
+	select {
+	case <-closed:
+	case <-shutdownCtx.Done():
+	}
+	return err
+}
+
+func stopServer(ctx context.Context, srv *http.Server, errCh <-chan error) error {
+	err := srv.Shutdown(ctx)
+	if err != nil {
 		_ = srv.Close()
-		if serveErr := <-errCh; !errors.Is(serveErr, http.ErrServerClosed) {
-			return errors.Join(err, serveErr)
-		}
-		return err
 	}
-	if err := <-errCh; !errors.Is(err, http.ErrServerClosed) {
-		return err
+	if serveErr := <-errCh; !errors.Is(serveErr, http.ErrServerClosed) {
+		return errors.Join(err, serveErr)
 	}
-	return nil
+	return err
 }
 
 // openStores opens what api needs before it listens. The caller closes the pool.
