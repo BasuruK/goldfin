@@ -3,6 +3,7 @@ package probe
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"slices"
 	"sync"
@@ -11,6 +12,7 @@ import (
 	"github.com/BasuruK/goldfin/internal/workflow"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 const (
@@ -19,7 +21,40 @@ const (
 
 	// Also given to the Documents stopped with the one that was lost.
 	failedUnsaved = "Goldfin could not save this Run's results, so the Run stopped."
+
+	failedRestarted = "The API restarted before this Document finished."
 )
+
+// InterruptLeftRuns closes every Run in progress. Call it only while none is executing.
+// It assumes that no other api process uses the database: it would interrupt that process's Runs.
+func InterruptLeftRuns(ctx context.Context, pool *pgxpool.Pool) error {
+	ctx, cancel := context.WithTimeout(ctx, workflowSaveBudget)
+	defer cancel()
+	err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+		// Runs first, as executeRunDocument locks them.
+		rows, _ := tx.Query(ctx, `UPDATE runs SET state='interrupted', finished_at=now() WHERE state='running' RETURNING id`) // CollectRows returns its error.
+		runIDs, err := pgx.CollectRows(rows, pgx.RowTo[string])
+		if err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, `UPDATE run_documents SET state='failed', failure_reason=$2, finished_at=now()
+ WHERE run_id=ANY($1) AND state='running'`, runIDs, failedRestarted)
+		return err
+	})
+	if err != nil {
+		// The error text can name the database.
+		return fmt.Errorf("could not close the Runs left in progress (sqlstate %q, timed out %t)", sqlstateOf(err), errors.Is(err, context.DeadlineExceeded))
+	}
+	return nil
+}
+
+func sqlstateOf(err error) string {
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) {
+		return pgErr.Code
+	}
+	return ""
+}
 
 // runner executes Runs in the background. One runner serves the whole process, because it holds the shared limit.
 type runner struct {
@@ -99,12 +134,7 @@ func (r *runner) untilDone(ctx context.Context, runID string, step func(context.
 		if err == nil {
 			return true
 		}
-		var pgErr *pgconn.PgError
-		sqlstate := ""
-		if errors.As(err, &pgErr) {
-			sqlstate = pgErr.Code
-		}
-		slog.Error("could not read or close a Run", "runId", runID, "sqlstate", sqlstate, "retryIn", wait)
+		slog.Error("could not read or close a Run", "runId", runID, "sqlstate", sqlstateOf(err), "retryIn", wait)
 		select {
 		case <-ctx.Done():
 			return false

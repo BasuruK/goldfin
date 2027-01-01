@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"slices"
 	"strings"
 	"testing"
@@ -19,6 +20,7 @@ import (
 	"github.com/BasuruK/goldfin/internal/blobstore"
 	"github.com/BasuruK/goldfin/internal/secretbox"
 	"github.com/BasuruK/goldfin/internal/testdb"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 func TestSubcommand(t *testing.T) {
@@ -97,17 +99,26 @@ func TestRunAPIReturnsNilAfterCancel(t *testing.T) {
 const blobStoreKey = "sentinel-blob-key"
 
 // startupSettings gives runAPI a real database and a blob store served by rustfs.
-func startupSettings(t *testing.T, rustfs http.HandlerFunc) {
+func startupSettings(t *testing.T, rustfs http.HandlerFunc) *pgxpool.Pool {
 	t.Helper()
-	pool, _ := testdb.New(t)
+	pool, db := testdb.New(t)
+	testdb.MigrateUp(t, t.Context(), db)
+	dsn, err := url.Parse(pool.Config().ConnConfig.ConnString())
+	if err != nil {
+		t.Fatal(err)
+	}
+	query := dsn.Query()
+	query.Set("search_path", pool.Config().ConnConfig.RuntimeParams["search_path"]) // ConnString leaves the schema out.
+	dsn.RawQuery = query.Encode()
 	server := httptest.NewServer(rustfs)
 	t.Cleanup(server.Close)
-	t.Setenv("DATABASE_URL", pool.Config().ConnConfig.ConnString())
+	t.Setenv("DATABASE_URL", dsn.String())
 	t.Setenv("APP_KEY", base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{1}, 32)))
 	t.Setenv("RUSTFS_ENDPOINT", server.URL)
 	t.Setenv("RUSTFS_BUCKET", "goldfin-documents")
 	t.Setenv("RUSTFS_ACCESS_KEY", blobStoreKey)
 	t.Setenv("RUSTFS_SECRET_KEY", blobStoreKey)
+	return pool
 }
 
 // busyAddr is taken, so a runAPI that wrongly gets through startup fails at once instead of serving.
@@ -318,5 +329,79 @@ func TestRequireEnv(t *testing.T) {
 	got, err := requireEnv("DATABASE_URL")
 	if err != nil || got != "postgres://127.0.0.1:5432/goldfin" {
 		t.Fatalf("got %q, %v", got, err)
+	}
+}
+
+// addRun saves a Run in progress with one Document executing and one not yet reached.
+func addRun(t *testing.T, pool *pgxpool.Pool) {
+	t.Helper()
+	if _, err := pool.Exec(t.Context(), `WITH g AS (INSERT INTO workflows (id, name, nodes_json) VALUES ('g', 'G', '[]')),
+		w AS (INSERT INTO saved_workflows (id, name, graph_id) VALUES ('w', 'Daily', 'g')),
+		r AS (INSERT INTO runs (id, workflow_id, workflow_name, dataset_name, definitions, state) VALUES ('r', 'w', 'Daily', 'Invoices', '{}', 'running'))
+		INSERT INTO run_documents (run_id, position, document_id, document_name, document_size, state)
+		VALUES ('r', 0, 'a', 'a', 1, 'running'), ('r', 1, 'b', 'b', 1, 'pending')`); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// wantRun checks the Run's state, then its Documents' in order.
+func wantRun(t *testing.T, pool *pgxpool.Pool, want string) {
+	t.Helper()
+	var got string
+	if err := pool.QueryRow(t.Context(), `SELECT state || ' ' || (SELECT string_agg(state, '/' ORDER BY position) FROM run_documents) FROM runs`).Scan(&got); err != nil || got != want {
+		t.Fatalf("the Run is %q, want %q: %v", got, want, err)
+	}
+}
+
+type logLines chan string
+
+func (l logLines) Write(line []byte) (int, error) {
+	l <- string(line)
+	return len(line), nil
+}
+
+func TestRunAPIClosesLeftRunsBeforeItServes(t *testing.T) {
+	pool := startupSettings(t, func(http.ResponseWriter, *http.Request) {})
+	addRun(t, pool)
+	logs := make(logLines, 10)
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+	ctx, stop := context.WithCancel(t.Context())
+	defer stop()
+	stopped := make(chan error, 1)
+	go func() { stopped <- runAPI(ctx, "127.0.0.1:0") }()
+
+	select {
+	case line := <-logs:
+		if !strings.Contains(line, "api listening") {
+			t.Fatal(line)
+		}
+	case err := <-stopped:
+		t.Fatalf("api did not start: %v", err)
+	}
+	wantRun(t, pool, "interrupted failed/pending")
+	stop()
+	if err := <-stopped; err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestRunAPIOnATakenAddressLeavesRunsAlone(t *testing.T) {
+	pool := startupSettings(t, func(http.ResponseWriter, *http.Request) {})
+	addRun(t, pool)
+	if err := runAPI(t.Context(), busyAddr(t)); err == nil {
+		t.Fatal("started on a taken address")
+	}
+	wantRun(t, pool, "running running/pending")
+}
+
+func TestRunAPIStopsWhenItCannotCloseLeftRuns(t *testing.T) {
+	pool := startupSettings(t, func(http.ResponseWriter, *http.Request) {})
+	if _, err := pool.Exec(t.Context(), `DROP TABLE runs CASCADE`); err != nil {
+		t.Fatal(err)
+	}
+	if err := runAPI(t.Context(), "127.0.0.1:0"); err == nil || !strings.Contains(err.Error(), "42P01") {
+		t.Fatalf("got %v, want the SQLSTATE", err)
 	}
 }
