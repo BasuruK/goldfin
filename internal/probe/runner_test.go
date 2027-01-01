@@ -1,10 +1,13 @@
 package probe
 
 import (
+	"bytes"
 	"context"
 	"fmt"
+	"log/slog"
 	"maps"
 	"net/http"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -146,6 +149,72 @@ func (c *staggeredCalls) answer(r *http.Request) (*http.Response, error) {
 	case <-time.After(time.Duration(c.Add(1)) * time.Second):
 		return okAnswer()
 	}
+}
+
+func captureLogs(t *testing.T) *bytes.Buffer {
+	var logs bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+	return &logs
+}
+
+func TestRunnerStopsWhenResultsCannotBeSaved(t *testing.T) {
+	logs := captureLogs(t)
+	synctest.Test(t, func(t *testing.T) {
+		var calls staggeredCalls
+		f := newRun(t, calls.answer, "a", "b", "c", "d", "e", "f", "g")
+		f.failWrites(t, "run_documents", "NEW.state IN ('completed', 'failed')", "IN (2, 3)") // The second result, then the first try to close its row.
+		f.failWrites(t, "runs", "true", "<= 2")                                               // The database is still down for the first two attempts to close.
+		started := time.Now()
+		(&runner{workflowHandler: f.workflowHandler}).executeRun(t.Context(), "r", f.graph, f.resolved)
+		// The first Document was saved and let a fifth start. The second was lost, so the other three stopped with it.
+		f.wantRun(t, "r", "interrupted 2/0/1/4")
+		var lost int
+		if err := f.pool.QueryRow(t.Context(), `SELECT count(*) FROM run_documents WHERE finished_at IS NOT NULL
+			AND failure_reason='Goldfin could not save this Run''s results, so the Run stopped.'`).Scan(&lost); err != nil || lost != 4 {
+			t.Fatalf("%d rows give the reason, want 4: %v", lost, err)
+		}
+		if calls.Load() != 5 {
+			t.Fatalf("%d LLM calls, want 5", calls.Load())
+		}
+		if took := time.Since(started); took != 9*time.Second { // Lost at 2 s, then waits of 1 s, 2 s and 4 s.
+			t.Fatalf("closed after %s", took)
+		}
+		if got := logs.String(); !strings.Contains(got, `msg="stopped a Run" runId=r`) || !strings.Contains(got, "runId=r sqlstate=P0001") || strings.Contains(got, "disk full") {
+			t.Fatalf("the log must say why without the database's text: %s", got)
+		}
+	})
+}
+
+func TestRunnerOutlastsAnOutageAtItsStartAndFinish(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newRun(t, nil, "a")
+		f.failWrites(t, "runs", "true", "<= 1")
+		f.exec(t, `ALTER TABLE run_documents RENAME TO gone`)
+		var run sync.WaitGroup
+		run.Go(func() {
+			(&runner{workflowHandler: f.workflowHandler}).executeRun(t.Context(), "r", f.graph, f.resolved)
+		})
+		time.Sleep(10 * time.Second) // The fake clock: several attempts have failed by now.
+		f.exec(t, `ALTER TABLE gone RENAME TO run_documents`)
+		run.Wait()
+		f.wantRun(t, "r", "completed 0/0/1/0")
+	})
+}
+
+func TestRunnerStopsRepeatingAtShutdown(t *testing.T) {
+	logs := captureLogs(t)
+	synctest.Test(t, func(t *testing.T) {
+		f := newRun(t, nil, "a")
+		f.exec(t, `ALTER TABLE run_documents RENAME TO gone`)
+		ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second) // Between the second attempt and the third.
+		defer cancel()
+		(&runner{workflowHandler: f.workflowHandler}).executeRun(ctx, "r", f.graph, f.resolved)
+		if attempts := strings.Count(logs.String(), "could not read or close"); attempts != 2 || f.calls.Load() != 0 || ctx.Err() == nil {
+			t.Fatalf("returned early, or after %d attempts and %d provider calls", attempts, f.calls.Load())
+		}
+	})
 }
 
 func TestRunnerDoesNotOverwriteARunClosedMeanwhile(t *testing.T) {
