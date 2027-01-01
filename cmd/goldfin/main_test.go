@@ -244,7 +244,11 @@ func TestProductionAPIServerExposesOCRProbeAndConnectors(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv := configureAPIServer(t.Context(), buildAPIMux(pool, box, &blobstore.Fake{}))
+	runs, err := probe.NewRuns(t.Context(), pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := configureAPIServer(t.Context(), buildAPIMux(runs, pool, box, &blobstore.Fake{}))
 	ln, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -267,6 +271,19 @@ func TestProductionAPIServerExposesOCRProbeAndConnectors(t *testing.T) {
 	defer func() { _ = list.Body.Close() }()
 	if list.StatusCode != http.StatusOK {
 		t.Fatalf("connectors list: %d", list.StatusCode)
+	}
+
+	runReq, err := http.NewRequestWithContext(t.Context(), http.MethodPost, base+"/api/v1/saved-workflows/none/runs", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	run, err := http.DefaultClient.Do(runReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = run.Body.Close() }()
+	if refused, err := io.ReadAll(run.Body); err != nil || run.StatusCode != http.StatusNotFound || !strings.Contains(string(refused), "Workflow not found.") {
+		t.Fatalf("starting a Run must be mounted: %d %s %v", run.StatusCode, refused, err)
 	}
 
 	ocrReq, err := http.NewRequestWithContext(t.Context(), http.MethodPost, base+"/api/v1/probes/ocr", strings.NewReader("not multipart"))
@@ -422,7 +439,7 @@ func TestRunAPIStopsWhenItCannotCloseLeftRuns(t *testing.T) {
 	}
 }
 
-// serving is a serveAPI with one Run executing. Nothing starts a Run over HTTP yet.
+// serving is a serveAPI with one Run executing. The Run is a stand-in, so a test decides when it ends.
 type serving struct {
 	pool    *pgxpool.Pool
 	runs    *probe.Runs

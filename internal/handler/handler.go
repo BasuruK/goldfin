@@ -22,3 +22,11 @@ func New(pool *pgxpool.Pool, box *secretbox.Box, store blobstore.Store, transpor
 	mux.Handle("/", api.NewHandler(pool, box, store))
 	return mux
 }
+
+// NewWithRuns adds the route that starts a Run to New's. Call it once per process: it owns the one runner.
+func NewWithRuns(runs *probe.Runs, pool *pgxpool.Pool, box *secretbox.Box, store blobstore.Store, transport http.RoundTripper) http.Handler {
+	mux := http.NewServeMux()
+	mux.Handle("POST "+api.SavedWorkflowsPath+"/{savedID}/runs", probe.NewRunHandler(runs, pool, box, store, transport))
+	mux.Handle("/", New(pool, box, store, transport))
+	return mux
+}
