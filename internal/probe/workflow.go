@@ -126,7 +126,7 @@ func (h *workflowHandler) serveWorkflowProbe(w http.ResponseWriter, r *http.Requ
 		rejectWorkflowExecution(w, err)
 		return
 	}
-	results, err := h.executeDocument(r.Context(), workflow.Graph{Name: wf.Name, Nodes: wf.Nodes}, resolved, doc.data, doc.mimeType)
+	results, err := h.executeDocument(r.Context(), workflow.Graph{Name: wf.Name, Nodes: wf.Nodes}, resolved, doc.data, doc.mimeType, nil)
 	if err != nil {
 		rejectWorkflowExecution(w, err)
 		return
