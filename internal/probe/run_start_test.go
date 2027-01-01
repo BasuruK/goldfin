@@ -5,7 +5,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
+	"net"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -180,6 +183,21 @@ func TestAnEditBetweenReadingAndSavingReachesNeitherTheCopyNorTheExecution(t *te
 	}
 }
 
+func TestARunSavedButNeverExecutedIsClosedAtTheNextStartup(t *testing.T) {
+	f := newStartable(t)
+	run, err := f.saveRun(t.Context(), f.prepare(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := NewRuns(t.Context(), f.pool); err != nil {
+		t.Fatal(err)
+	}
+	f.wantRun(t, run.ID, "interrupted 2/0/0/0")
+	if _, err := f.saveRun(t.Context(), f.prepare(t)); err != nil {
+		t.Fatalf("the Workflow is still blocked: %v", err)
+	}
+}
+
 // WaitUntilBlocked returns once that many connections wait for a lock that the given one holds.
 func WaitUntilBlocked(t *testing.T, pool *pgxpool.Pool, holder uint32, waiting int) {
 	t.Helper()
@@ -227,4 +245,124 @@ func TestSaveRunWaitsForADocumentDeleteAndSeesItsResult(t *testing.T) {
 		t.Fatalf("got %v, want the empty Dataset refused", err)
 	}
 	f.wantRuns(t, 0)
+}
+
+// LostCommit breaks the connection of a pool's first commit. Postgres gets that commit only when the test sends it.
+type LostCommit struct {
+	Pool   *pgxpool.Pool
+	lost   atomic.Bool
+	conn   net.Conn
+	commit []byte
+}
+
+func NewLostCommit(t *testing.T, pool *pgxpool.Pool) *LostCommit {
+	t.Helper()
+	l := &LostCommit{}
+	config := pool.Config()
+	dial := config.ConnConfig.DialFunc
+	config.ConnConfig.DialFunc = func(ctx context.Context, network, addr string) (net.Conn, error) {
+		conn, err := dial(ctx, network, addr)
+		return &losingConn{Conn: conn, lost: l}, err
+	}
+	var err error
+	if l.Pool, err = pgxpool.NewWithConfig(t.Context(), config); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(l.Pool.Close)
+	t.Cleanup(func() {
+		if l.conn != nil {
+			_ = l.conn.Close()
+		}
+	})
+	return l
+}
+
+// Send lets Postgres apply the lost commit, and returns once it has.
+func (l *LostCommit) Send(t *testing.T) {
+	t.Helper()
+	_ = l.conn.SetDeadline(time.Now().Add(5 * time.Second)) // pgx left an expired one.
+	if _, err := l.conn.Write(l.commit); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := l.conn.Read(make([]byte, 1)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+type losingConn struct {
+	net.Conn
+	lost   *LostCommit
+	broken atomic.Bool
+}
+
+func (c *losingConn) Write(p []byte) (int, error) {
+	if !c.broken.Load() && bytes.Contains(p, []byte("commit\x00")) && c.lost.lost.CompareAndSwap(false, true) {
+		c.lost.conn, c.lost.commit = c.Conn, bytes.Clone(p)
+		c.broken.Store(true)
+	}
+	if c.broken.Load() {
+		return 0, io.ErrUnexpectedEOF
+	}
+	return c.Conn.Write(p)
+}
+
+// Read keeps pgx's cleanup from taking the answer that Send waits for.
+func (c *losingConn) Read(p []byte) (int, error) {
+	if c.broken.Load() {
+		return 0, io.ErrUnexpectedEOF
+	}
+	return c.Conn.Read(p)
+}
+
+func (c *losingConn) Close() error {
+	if c.broken.Load() {
+		return nil // Postgres still holds the transaction open.
+	}
+	return c.Conn.Close()
+}
+
+func TestARunWhoseCommitGaveNoAnswerIsClosed(t *testing.T) {
+	for name, applied := range map[string]bool{"Postgres applies it late": true, "Postgres never gets it": false} {
+		t.Run(name, func(t *testing.T) {
+			f := newStartable(t)
+			start := f.prepare(t)
+			lost := NewLostCommit(t, f.pool)
+			h := *f.workflowHandler
+			h.pool = lost.Pool
+			run, err := h.saveRun(t.Context(), start)
+			if !errors.Is(err, refusedUnconfirmed) || run.ID == "" {
+				t.Fatalf("run = %+v, error = %v", run, err)
+			}
+			config := f.pool.Config()
+			config.ConnConfig.RuntimeParams["lock_timeout"] = "50" // So the first attempt fails, and a later one must close it.
+			if h.pool, err = pgxpool.NewWithConfig(t.Context(), config); err != nil {
+				t.Fatal(err)
+			}
+			defer h.pool.Close()
+			closed := make(chan struct{})
+			go func() {
+				defer close(closed)
+				(&runner{workflowHandler: &h}).closeUnconfirmedRun(t.Context(), "w", run.ID)
+			}()
+			select {
+			case <-closed:
+				t.Fatal("gave up while Postgres could still save the Run")
+			case <-time.After(300 * time.Millisecond):
+			}
+			if applied {
+				lost.Send(t)
+			} else {
+				_ = lost.conn.Close()
+			}
+			<-closed
+			if applied {
+				f.wantRun(t, run.ID, "interrupted 2/0/0/0")
+			} else {
+				f.wantRuns(t, 0)
+			}
+			if _, err := f.saveRun(t.Context(), start); err != nil {
+				t.Fatalf("the Workflow is still blocked: %v", err)
+			}
+		})
+	}
 }

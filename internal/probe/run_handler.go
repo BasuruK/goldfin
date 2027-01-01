@@ -48,15 +48,25 @@ func (h *runHandler) startRun(w http.ResponseWriter, r *http.Request) {
 		}
 	}()
 	run, err := h.saveRun(r.Context(), start)
-	if err != nil {
+	var background func(context.Context)
+	switch {
+	case err == nil:
+		background = func(ctx context.Context) { h.executeRun(ctx, run.ID, start.graph, start.resolved) }
+	case errors.Is(err, refusedUnconfirmed):
+		background = func(ctx context.Context) { h.closeUnconfirmedRun(ctx, workflowID, run.ID) }
+	default:
 		rejectRun(w, workflowID, err)
 		return
 	}
 	inBackground = true
 	go func() {
 		defer done()
-		h.executeRun(runCtx, run.ID, start.graph, start.resolved)
+		background(runCtx)
 	}()
+	if err != nil {
+		rejectRun(w, workflowID, err)
+		return
+	}
 	writeJSON(w, http.StatusCreated, run)
 }
 
@@ -69,7 +79,7 @@ func rejectRun(w http.ResponseWriter, workflowID string, err error) {
 	case errors.As(err, &reason):
 		message = string(reason)
 		switch reason {
-		case refusedStopping, refusedUnreadNode:
+		case refusedStopping, refusedUnreadNode, refusedUnconfirmed:
 		case refusedCredentialText:
 			status = http.StatusUnprocessableEntity
 		default:

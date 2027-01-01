@@ -15,6 +15,7 @@ const (
 	refusedNoDatasetNode refusal = "A Run needs a Workflow that starts from a Dataset node. Add one to its graph, then save."
 	refusedEmptyDataset  refusal = "This Workflow's Dataset has no Documents. Add one, then start the Run."
 	refusedUnreadNode    refusal = "Goldfin could not read a Connector or its Credential, so the Run did not start."
+	refusedUnconfirmed   refusal = "Goldfin could not confirm that the Run was saved, so it will not execute. Try again."
 )
 
 // runStart is a Run ready to be saved. Its graph, Connectors and definitions come from one read of the Workflow,
@@ -103,12 +104,14 @@ func namesCredential(name string, resolved map[string]nodeResolution) bool {
 	return false
 }
 
-// saveRun saves the Run with its Documents, all in one transaction.
+// saveRun saves the Run with its Documents, all in one transaction. With refusedUnconfirmed the Run may be saved all the
+// same: pass the returned ID to closeUnconfirmedRun.
 func (h *workflowHandler) saveRun(ctx context.Context, start runStart) (startedRun, error) {
 	// A browser that closes must not cut the commit off.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), workflowSaveBudget)
 	defer cancel()
 	run := startedRun{State: "running"}
+	committing := false
 	err := pgx.BeginFunc(ctx, h.pool, func(tx pgx.Tx) error {
 		// The deletes lock the same rows, so none can slip between this transaction's reads and its commit.
 		err := tx.QueryRow(ctx, `SELECT id FROM saved_workflows WHERE id=$1 FOR KEY SHARE`, start.workflowID).Scan(new(string))
@@ -137,8 +140,12 @@ func (h *workflowHandler) saveRun(ctx context.Context, start runStart) (startedR
 		if slices.ContainsFunc(append(names, run.DatasetName), func(name string) bool { return namesCredential(name, start.resolved) }) {
 			return refusedCredentialText
 		}
+		committing = true
 		return nil
 	})
+	if err != nil && committing {
+		err = refusedUnconfirmed
+	}
 	run.StartedAt = run.StartedAt.UTC()
 	return run, err
 }
@@ -160,4 +167,16 @@ func noRowsAs(err, missing error) error {
 		return missing
 	}
 	return err
+}
+
+// closeUnconfirmedRun closes a Run whose commit gave no answer. Postgres may have saved it or may still do so, and with
+// nothing executing it, it would block its Workflow until a restart.
+func (r *runner) closeUnconfirmedRun(ctx context.Context, workflowID, runID string) {
+	r.untilDone(ctx, runID, func(ctx context.Context) error {
+		// saveRun's transaction shares this lock, so this waits until Postgres has ended it either way.
+		if _, err := r.pool.Exec(ctx, `SELECT FROM saved_workflows WHERE id=$1 FOR UPDATE`, workflowID); err != nil {
+			return err
+		}
+		return r.interruptRun(ctx, runID)
+	})
 }
