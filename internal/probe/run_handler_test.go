@@ -18,6 +18,7 @@ import (
 	"github.com/BasuruK/goldfin/internal/probe"
 	"github.com/BasuruK/goldfin/internal/secretbox"
 	"github.com/BasuruK/goldfin/internal/testdb"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -31,6 +32,8 @@ type runAPI struct {
 	calls atomic.Int32
 	// answer, when set, holds each provider call until it receives.
 	answer chan struct{}
+	// serveWith replaces the pool that requests use.
+	serveWith func(*pgxpool.Pool)
 }
 
 func newRunAPI(t *testing.T) *runAPI {
@@ -57,7 +60,8 @@ func newRunAPI(t *testing.T) *runAPI {
 		}
 		return response(http.StatusOK, []byte(testLLMUsageBody)), nil
 	})
-	a.Handler = handler.NewWithRuns(a.runs, pool, box, store, transport)
+	a.serveWith = func(pool *pgxpool.Pool) { a.Handler = handler.NewWithRuns(a.runs, pool, box, store, transport) }
+	a.serveWith(pool)
 	datasetProbe(t, a, pool, fileLLM(t, a, `"f"`))
 	storeDocument(t, a, "d1", "%PDF-1.4\n1\n%%EOF")
 	storeDocument(t, a, "d1", "%PDF-1.4\n2\n%%EOF")
@@ -265,4 +269,57 @@ func TestShutdownStopsAStartedRunAndRefusesTheNext(t *testing.T) {
 		t.Fatalf("%d %s", code, body)
 	}
 	a.wantStates(t, "interrupted failed/failed")
+}
+
+func TestStartRunWithALostCommitExecutesNothingAndFreesTheWorkflow(t *testing.T) {
+	a := newRunAPI(t)
+	lost := probe.NewLostCommit(t, a.pool)
+	a.serveWith(lost.Pool)
+	if code, body := a.start(t); code != http.StatusServiceUnavailable || body != `{"message":"Goldfin could not confirm that the Run was saved, so it will not execute. Try again."}` {
+		t.Fatalf("%d %s", code, body)
+	}
+	lost.Send(t) // Postgres saves the Run after all.
+	a.wantStates(t, "interrupted pending/pending")
+	if a.calls.Load() != 0 {
+		t.Fatalf("%d provider calls for a Run reported as not started", a.calls.Load())
+	}
+	if code, body := a.start(t); code != http.StatusCreated {
+		t.Fatalf("the Workflow is still blocked: %d %s", code, body)
+	}
+	a.wantStates(t, "interrupted pending/pending, completed completed/completed")
+	a.wantNothingHeld(t)
+}
+
+// panicOnSave stands for a programming error while a Run is being saved.
+type panicOnSave struct{}
+
+func (panicOnSave) TraceQueryStart(ctx context.Context, _ *pgx.Conn, data pgx.TraceQueryStartData) context.Context {
+	if strings.HasPrefix(data.SQL, "INSERT INTO runs") {
+		panic("save")
+	}
+	return ctx
+}
+
+func (panicOnSave) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQueryEndData) {}
+
+func TestAPanicWhileSavingDoesNotHoldUpShutdown(t *testing.T) {
+	a := newRunAPI(t)
+	config := a.pool.Config()
+	config.ConnConfig.Tracer = panicOnSave{}
+	traced, err := pgxpool.NewWithConfig(t.Context(), config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer traced.Close()
+	a.serveWith(traced)
+	func() {
+		defer func() { // net/http recovers it the same way.
+			if recover() == nil {
+				t.Error("the save did not panic")
+			}
+		}()
+		a.start(t)
+	}()
+	a.wantNothingHeld(t)
+	a.wantStates(t, "")
 }
