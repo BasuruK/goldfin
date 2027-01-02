@@ -23,7 +23,8 @@ const (
 )
 
 // executeDocument runs one Document against a graph using Connectors resolved earlier.
-func (h *workflowHandler) executeDocument(ctx context.Context, graph workflow.Graph, resolved map[string]nodeResolution, data []byte, declaredMIME string) ([]workflowNodeProbe, error) {
+// afterNode, when set, gets every result so far as each node ends, and its error stops execution.
+func (h *workflowHandler) executeDocument(ctx context.Context, graph workflow.Graph, resolved map[string]nodeResolution, data []byte, declaredMIME string, afterNode func([]workflowNodeProbe) error) ([]workflowNodeProbe, error) {
 	order, err := workflow.ExecutionOrder(graph)
 	if err != nil {
 		return nil, err
@@ -32,10 +33,10 @@ func (h *workflowHandler) executeDocument(ctx context.Context, graph workflow.Gr
 	if err != nil {
 		return nil, err
 	}
-	return h.runWorkflowNodes(ctx, graph.Nodes, order, doc, resolved)
+	return h.runWorkflowNodes(ctx, graph.Nodes, order, doc, resolved, afterNode)
 }
 
-func (h *workflowHandler) runWorkflowNodes(ctx context.Context, nodes []workflow.Node, order []string, doc workflowDocument, resolved map[string]nodeResolution) ([]workflowNodeProbe, error) {
+func (h *workflowHandler) runWorkflowNodes(ctx context.Context, nodes []workflow.Node, order []string, doc workflowDocument, resolved map[string]nodeResolution, afterNode func([]workflowNodeProbe) error) ([]workflowNodeProbe, error) {
 	byID := make(map[string]workflow.Node, len(nodes))
 	names := make(map[string]string, len(nodes))
 	for _, node := range nodes {
@@ -52,6 +53,11 @@ func (h *workflowHandler) runWorkflowNodes(ctx context.Context, nodes []workflow
 	for _, nodeID := range order {
 		item := h.runWorkflowNode(ctx, nodeID, byID[nodeID], names, outputs, stopped, doc, resolved[nodeID])
 		results = append(results, item)
+		if afterNode != nil {
+			if err := afterNode(results); err != nil {
+				return nil, err
+			}
+		}
 		if item.Status == "failed" {
 			break
 		}
