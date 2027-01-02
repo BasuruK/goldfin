@@ -24,11 +24,16 @@ var (
 	errRunDocumentNotSaved = errors.New("could not save a Document of a Run")
 	// errRunDocumentNotHeld ends this Document only: it was not pending, its Run was not running, or it was cancelled or deleted since.
 	errRunDocumentNotHeld = errors.New("a Document of a Run is no longer held")
+	// errRunDocumentStopped means ctx ended first: the row stays pending, or running with its finished nodes, for the caller to close.
+	errRunDocumentStopped = errors.New("a Document of a Run was stopped")
 )
 
 // executeRunDocument executes one pending run_documents row with Connectors resolved when its Run started, and
 // saves the results after each node. A failed Document returns nil: the row says how it ended.
 func (h *workflowHandler) executeRunDocument(ctx context.Context, graph workflow.Graph, resolved map[string]nodeResolution, rowID string) error {
+	if ctx.Err() != nil {
+		return errRunDocumentStopped
+	}
 	started := time.Now()
 	// This locks the Run, then the Document. Any transaction that changes both must use that order, or it can deadlock.
 	documentID, err := h.writeRunDocument(ctx, `UPDATE run_documents SET state='running'
@@ -38,10 +43,15 @@ func (h *workflowHandler) executeRunDocument(ctx context.Context, graph workflow
 		return err
 	}
 	results, err := h.executeStoredDocument(ctx, graph, resolved, documentID, func(done []workflowNodeProbe) error {
+		// A stopped call surfaces as a failed node, but that node did not finish.
+		if ctx.Err() != nil && done[len(done)-1].Status == "failed" {
+			return errRunDocumentStopped
+		}
 		kept := slices.Clone(done)
 		clearHiddenWorkflowOutputs(kept, graph.Nodes, true)
 		for i := range kept {
 			// Postgres refuses NUL in jsonb, which would stop the whole Run.
+			kept[i].Error = strings.ReplaceAll(kept[i].Error, "\x00", "\uFFFD") // A TOON error can quote the answer.
 			kept[i].Text = strings.ReplaceAll(kept[i].Text, "\x00", "\uFFFD")
 			kept[i].StopReason = strings.ReplaceAll(kept[i].StopReason, "\x00", "\uFFFD")
 		}
@@ -49,8 +59,11 @@ func (h *workflowHandler) executeRunDocument(ctx context.Context, graph workflow
  WHERE id=$1 AND state='running' RETURNING document_id`, rowID, kept)
 		return err
 	})
-	if errors.Is(err, errRunDocumentNotSaved) || errors.Is(err, errRunDocumentNotHeld) {
+	switch {
+	case errors.Is(err, errRunDocumentNotSaved), errors.Is(err, errRunDocumentNotHeld):
 		return err
+	case err != nil && ctx.Err() != nil:
+		return errRunDocumentStopped
 	}
 	state, reason := describeEnding(results, err)
 	finished := time.Now()

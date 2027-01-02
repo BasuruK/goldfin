@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/BasuruK/goldfin/internal/blobstore"
@@ -142,6 +143,8 @@ func TestRunDocumentKeepsEveryNodeAndNamesTheOneThatFailed(t *testing.T) {
 		"NUL": {http.StatusOK, llmBody("completed", "a: \x00"), "completed||" + savedRead + ",llm:completed:a: \uFFFD,json:completed:{\n  \"a\": \"\\u0000\"\n},show:completed"},
 		"NUL stop reason": {http.StatusOK, strings.Replace(llmBody("incomplete", "x"), "max_output_tokens", `odd\u0000`, 1),
 			"completed||" + savedRead + ",llm:incomplete:x,json:incomplete:x,show:incomplete"},
+		"NUL in a node error": {http.StatusOK, llmBody("completed", "a: \"x\\\x00\""),
+			"failed|To JSON: Could not convert the TOON response to JSON.|" + savedRead + ",llm:completed:a: \"x\\\uFFFD\",json:failed"},
 		"provider error": {http.StatusInternalServerError, `{"error":{"message":"private"}}`,
 			"failed|Extract: LLM Connector returned HTTP 500.|" + savedRead + ",llm:failed"},
 		"node error that quotes the answer": {http.StatusOK, llmBody("completed", "private: 1\nprivate: 2"),
@@ -191,6 +194,56 @@ func TestRunDocumentThatCannotStartFailsWithAReason(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestRunDocumentNodeTimeoutFailsOnlyItsDocument(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var calls int
+		f := newRun(t, func(r *http.Request) (*http.Response, error) {
+			if calls++; calls > 1 {
+				return answer(http.StatusOK, llmBody("completed", "total: 5")), nil
+			}
+			<-r.Context().Done()
+			return nil, r.Context().Err()
+		}, "slow", "next", "ocr")
+		f.wantError(t, "slow", nil)
+		f.wantRow(t, "slow", "failed|Extract: LLM timed out.|"+savedRead+",llm:failed")
+		var ms int64
+		if err := f.pool.QueryRow(t.Context(), `SELECT duration_ms FROM run_documents WHERE id='row-slow'`).Scan(&ms); err != nil || ms != llm.CompletionBudget.Milliseconds() {
+			t.Fatalf("duration %d ms, %v", ms, err)
+		}
+		f.wantError(t, "next", nil)
+		calls, f.resolved["ocr"] = 0, foundryResolution("https://llm.example.test/v1", "m") // OCR now gets the slow answer.
+		f.wantError(t, "ocr", nil)
+		f.wantRow(t, "ocr", "failed|Read: OCR timed out.|s:completed,ocr:failed")
+	})
+}
+
+func TestRunDocumentStoppedKeepsFinishedNodesAndDoesNotEnd(t *testing.T) {
+	ctx, stop := context.WithCancel(t.Context())
+	f := newRun(t, func(r *http.Request) (*http.Response, error) {
+		stop()
+		<-r.Context().Done()
+		return nil, r.Context().Err()
+	}, "midway", "unreached")
+	for _, name := range []string{"midway", "unreached"} {
+		if err := f.execute(ctx, name); !errors.Is(err, errRunDocumentStopped) {
+			t.Fatalf("%s: %v", name, err)
+		}
+	}
+	f.wantRow(t, "midway", "running||"+savedRead)
+	f.wantRow(t, "unreached", "pending||")
+}
+
+func TestRunDocumentWhoseLastNodeFinishedBeforeTheStopCompletes(t *testing.T) {
+	f := newRun(t, nil, "a")
+	ctx, stop := context.WithCancel(t.Context())
+	f.store = storeGet{get: func() ([]byte, error) { stop(); return []byte(runPDF), nil }}
+	f.graph.Nodes = f.graph.Nodes[:1] // A source node makes no call, so it finishes after the stop.
+	if err := f.execute(ctx, "a"); err != nil {
+		t.Fatal(err)
+	}
+	f.wantRow(t, "a", "completed||s:completed")
 }
 
 func TestRunDocumentCancelledWhileANodeRunsIsNotOverwritten(t *testing.T) {
