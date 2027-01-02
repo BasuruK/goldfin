@@ -42,7 +42,9 @@ func (h *workflowHandler) executeRunDocument(ctx context.Context, graph workflow
 	if err != nil {
 		return err
 	}
-	results, err := h.executeStoredDocument(ctx, graph, resolved, documentID, func(done []workflowNodeProbe) error {
+	run := *h // The handler is shared with Probes, which never retry.
+	run.rateLimits = runRateLimits(graph)
+	results, err := run.executeStoredDocument(ctx, graph, resolved, documentID, func(done []workflowNodeProbe) error {
 		// A stopped call surfaces as a failed node, but that node did not finish.
 		if ctx.Err() != nil && done[len(done)-1].Status == "failed" {
 			return errRunDocumentStopped

@@ -40,6 +40,8 @@ type workflowHandler struct {
 	store blobstore.Store
 	ocr   ocrHandler
 	llm   llmHandler
+
+	rateLimits rateLimits // Zero on the shared handler; a Run sets it on its own copy.
 }
 
 type workflowProbeResponse struct {
@@ -282,13 +284,19 @@ func (h *workflowHandler) runOCRNode(ctx context.Context, document []byte, docum
 	var content string
 	switch resolved.provider {
 	case "azure_document_intelligence":
-		var extraction azureocr.Extraction
-		extraction, err = h.ocr.azureExecutor.Extract(execCtx, resolved.azure, doc)
-		content = extraction.Content
+		err = h.rateLimits.send(execCtx, func(wait retryWait) error {
+			config := resolved.azure
+			config.RetryPoll = wait
+			extraction, err := h.ocr.azureExecutor.Extract(execCtx, config, doc)
+			content = extraction.Content
+			return err
+		})
 	case "azure_foundry":
-		var extraction foundryocr.Extraction
-		extraction, err = h.ocr.foundryExecutor.Extract(execCtx, resolved.foundry, foundryocr.Document{Bytes: document, MIMEType: documentMIME})
-		content = extraction.Content
+		err = h.rateLimits.send(execCtx, func(retryWait) error {
+			extraction, err := h.ocr.foundryExecutor.Extract(execCtx, resolved.foundry, foundryocr.Document{Bytes: document, MIMEType: documentMIME})
+			content = extraction.Content
+			return err
+		})
 	default:
 		item.Status = "failed"
 		item.DurationMs = time.Since(started).Milliseconds()
@@ -322,7 +330,12 @@ func (h *workflowHandler) runLLMNode(ctx context.Context, item workflowNodeProbe
 	execCtx, execCancel := context.WithTimeout(ctx, llm.CompletionBudget)
 	defer execCancel()
 	cfg.Document = attachment
-	result, err := h.llm.executor.Complete(execCtx, cfg, input)
+	var result llm.Result
+	err := h.rateLimits.send(execCtx, func(retryWait) error {
+		var err error
+		result, err = h.llm.executor.Complete(execCtx, cfg, input)
+		return err
+	})
 	if err != nil {
 		item.Status = "failed"
 		item.DurationMs = time.Since(started).Milliseconds()
@@ -455,6 +468,8 @@ func workflowNodeOCRError(err error) string {
 		return "The Connector cannot run this node."
 	case errors.Is(err, azureocr.ErrInvalidInput), errors.Is(err, foundryocr.ErrInvalidInput):
 		return "Invalid OCR settings for this node."
+	case errors.Is(err, errRateLimited):
+		return "Rate limited."
 	case errors.Is(err, context.DeadlineExceeded):
 		return "OCR timed out."
 	case errors.Is(err, context.Canceled):
@@ -476,6 +491,8 @@ func workflowNodeLLMError(err error) string {
 		return "The Connector cannot run this node."
 	case errors.Is(err, llm.ErrInvalidInput):
 		return "Invalid LLM settings for this node."
+	case errors.Is(err, errRateLimited):
+		return "Rate limited."
 	case errors.Is(err, context.DeadlineExceeded):
 		return "LLM timed out."
 	case errors.Is(err, context.Canceled):
