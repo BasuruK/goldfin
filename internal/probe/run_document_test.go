@@ -143,6 +143,8 @@ func TestRunDocumentKeepsEveryNodeAndNamesTheOneThatFailed(t *testing.T) {
 		"NUL": {http.StatusOK, llmBody("completed", "a: \x00"), "completed||" + savedRead + ",llm:completed:a: \uFFFD,json:completed:{\n  \"a\": \"\\u0000\"\n},show:completed"},
 		"NUL stop reason": {http.StatusOK, strings.Replace(llmBody("incomplete", "x"), "max_output_tokens", `odd\u0000`, 1),
 			"completed||" + savedRead + ",llm:incomplete:x,json:incomplete:x,show:incomplete"},
+		"NUL in a node error": {http.StatusOK, llmBody("completed", "a: \"x\\\x00\""),
+			"failed|To JSON: Could not convert the TOON response to JSON.|" + savedRead + ",llm:completed:a: \"x\\\uFFFD\",json:failed"},
 		"provider error": {http.StatusInternalServerError, `{"error":{"message":"private"}}`,
 			"failed|Extract: LLM Connector returned HTTP 500.|" + savedRead + ",llm:failed"},
 		"node error that quotes the answer": {http.StatusOK, llmBody("completed", "private: 1\nprivate: 2"),
